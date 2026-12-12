@@ -1,6 +1,6 @@
 """The loop without Qt: look at the region, ask Claude when something new has settled, keep what to show.
 
-Rules: look only while DBD is the active window (then the region shows the game, not another program); at most
+Rules: look only while nothing lies over the region (then it shows the game, not another program); at most
 one request at a time, at least ``min_gap_s`` apart, at most ``daily_cap`` a day.
 """
 from __future__ import annotations
@@ -8,6 +8,7 @@ from __future__ import annotations
 import functools
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime
 
 from . import geometry
@@ -24,6 +25,10 @@ QUOTA_WAIT_S = 60.0              # after a "limit reached" answer, wait at least
 SERVICE_GAP_S = {"gemini": 6.5}  # Gemini's free tier allows about 10 requests a minute
 EMPTY_WAIT_S = 15.0              # after an answer without any message: wait, doubled each time in a row …
 EMPTY_MAX_S = 300.0              # … up to this (the area shows something that is not chat)
+EMPTY_SOON_S = 30.0              # but no longer than this while few requests were wasted today, or once the chat
+#                                  opens again – a real message must not wait for minutes (Saru, 12.12.2026)
+EMPTY_SHARE = 0.25               # "few": up to this share of the daily limit went to answers without a message
+REOPEN_S = 5.0                   # the chat counts as opened again when the area was without it for this long
 GONE_LOOKS = 2                   # looks in a row without chat text before the chat counts as gone
 BILLED_ERRORS = ("answer", "refused")   # the service answered (and charged), but nothing usable came back
 
@@ -62,6 +67,9 @@ class Engine:
         self.chat_seen = False       # the marked area shows chat text right now (the overlay follows this)
         self._gone = 0               # looks in a row without chat text
         self._empty = 0              # answers in a row that read no message at all
+        self._empty_at = None        # when the last of them came, while its pause runs
+        self._wasted = ("", 0)       # (day, answers without a message that day, since the program started)
+        self._no_chat_since = None   # since when the area shows no chat
 
     @_locked
     def region_on_screen(self, game) -> tuple[int, int, int, int] | None:
@@ -74,9 +82,11 @@ class Engine:
 
     @_locked
     def look(self, game, in_front: bool, grab, region_free=None) -> None:
-        """One tick. ``grab(box)`` returns the BGR picture of a screen box. With DBD behind another window the
-        region is read only when ``read_background`` is on and ``region_free(game, box)`` says nothing lies over
-        it – otherwise the picture could be another program's window, and that must never be sent."""
+        """One tick. ``grab(box)`` returns the BGR picture of a screen box. The region is read only while
+        ``region_free(game, box)`` says nothing lies over it, before and after the picture was taken – otherwise
+        it could be another program's window, and that must never be sent. That holds with DBD in front too: a
+        notification or a window kept on top lies over it all the same (0.13). With DBD behind another window
+        ``read_background`` must be on as well."""
         if self.settings["region"] is None:
             self.status = "no_region"
             self._chat_gone()
@@ -88,16 +98,16 @@ class Engine:
             self._chat_gone()
             return
         box = self.region_on_screen(game)
-        if not in_front:
-            if not self.settings["read_background"]:
-                self.status = "background"
-                self._chat_gone()
-                return
-            if region_free is None or not region_free(game, box):
-                self.status = "covered"
-                self._chat_gone()
-                return
-        img = grab(box)
+        if not in_front and not self.settings["read_background"]:
+            self.status = "background"
+            self._chat_gone()
+            return
+        free = region_free is not None and region_free(game, box)
+        img = grab(box) if free else None
+        if not free or (img is not None and not region_free(game, box)):     # … or something came up meanwhile
+            self.status = "covered"
+            self._chat_gone()
+            return
         if img is None:
             return
         if self._pending is not None and self._pending.shape[1:] != img.shape[1:]:
@@ -107,11 +117,12 @@ class Engine:
         fired = self.gate.look(img)
         mask = self.gate.last_mask
         if self.gate.stats.get("chat"):
+            self._chat_opened()
             self.chat_seen, self._gone = True, 0
         else:                                # one look without text can be a line scrolling or the chat fading in
             self._gone += 1
             if self._gone >= GONE_LOOKS:
-                self.chat_seen = False
+                self._chat_gone()
         # A fast chat: before lines scroll out of the area, keep a picture of them for the next request
         # (simulated 10.11.2026: 6 messages/s with a 4 s answer lost 27 of 60 without this). ``_ref`` is the text
         # of the oldest picture not yet safe; "far" = the chat moved KEEP_AT of the area since then.
@@ -137,8 +148,23 @@ class Engine:
         self._try_send()
 
     def _chat_gone(self):
-        """The area is not looked at (no game, covered, in the background): nothing of the chat is seen."""
+        """Nothing of the chat is seen: no text in the area, or it is not looked at (no game, covered, in the
+        background)."""
         self.chat_seen, self._gone = False, 0
+        if self._no_chat_since is None:
+            self._no_chat_since = self.clock()
+
+    def _chat_opened(self):
+        """The area shows chat. After a while without it, the pause after empty answers is cut short."""
+        since, self._no_chat_since = self._no_chat_since, None
+        if since is not None and self._empty_at is not None and self.clock() - since >= REOPEN_S:
+            self._not_before = min(self._not_before, self._empty_at + EMPTY_SOON_S)
+
+    def _empty_wait(self, day: str) -> float:
+        """How long to wait after another answer without a message."""
+        self._wasted = (day, self._wasted[1] + 1 if self._wasted[0] == day else 1)
+        few = self._wasted[1] <= EMPTY_SHARE * int(self.settings["daily_cap"])
+        return min(EMPTY_WAIT_S * 2 ** min(self._empty - 1, 10), EMPTY_SOON_S if few else EMPTY_MAX_S)
 
     @_locked
     def chat_shown(self) -> bool:
@@ -235,6 +261,7 @@ class Engine:
         """A finished request (in the Qt thread). True when the transcript changed."""
         n = self.now()
         self._open = max(0, self._open - 1)
+        self._empty_at = None
         if isinstance(outcome, TranslateError):
             if outcome.kind in BILLED_ERRORS:
                 self.settings.count_request(n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), 0.0)
@@ -257,8 +284,9 @@ class Engine:
             # the service found no message in what was sent: whatever the area shows, asking again at once only
             # costs – wait longer each time until an answer reads something
             self._empty += 1
-            self._not_before = self.clock() + min(EMPTY_WAIT_S * 2 ** (self._empty - 1), EMPTY_MAX_S)
-        added, replaced = self.transcript.add(outcome.lines)
+            self._empty_at = self.clock()
+            self._not_before = self._empty_at + self._empty_wait(n.strftime("%Y-%m-%d"))
+        added, replaced = self.transcript.add([replace(ln, at=n.strftime("%H:%M")) for ln in outcome.lines])
         self.last_counts = {"read": len(outcome.lines), "foreign": sum(1 for ln in outcome.lines if ln.translate),
                             "new": len(added), "replaced": len(replaced),
                             "seconds": round(float(getattr(outcome, "seconds", 0.0)), 2)}

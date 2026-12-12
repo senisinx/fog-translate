@@ -32,8 +32,9 @@ side. Unofficial fan tool, not affiliated with Behaviour Interactive.
 
 ## What it does – and what it doesn't
 
-- Reads **only screen pixels** of the marked area (like OBS or Discord screen sharing). With DBD in the background
-  only while no other window covers the chat (can be turned off).
+- Reads **only screen pixels** of the marked area (like OBS or Discord screen sharing). Only while
+  no other window covers the chat – since 0.13 also with DBD in front (a notification, a window kept on top).
+  Reading in the background can be turned off.
 - **No input to the game**, no access to the game process, no game files. It never writes into the chat.
 - The translation window is visible in screenshots and recordings; tick "Hide the translation in screenshots and
   recordings" if you don't want that. The program never reads its own translations.
@@ -87,11 +88,12 @@ picture once. Keys can also come from `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`.
 
 ## Using it
 
-- **Window:** the top line says what the program is doing (dot: grey = stopped, green = reading, yellow = waiting,
-  red = error), the line below names the next step – if something is missing, **Show me** leads to it, and the
-  button for the next step is blue. Below are three tabs: **Translations** (the translated messages), **Service**
-  (target language, service, model, key, daily limit, notice, test) and **Options** (translation window, behaviour,
-  language, appearance, assistant).
+- **Window** (new in 0.13): the sidebar has the three pages **Translations** (the translated messages with language
+  and time), **Service** (service, model, target language, key, notice, daily limit, test) and **Options**
+  (translation window, behaviour, language, appearance), below them usage, assistant and updates. The top says what
+  the program is doing (dot: grey = stopped, green = reading, yellow = waiting, red = error), the bottom names the
+  next step – if something is missing, **Show me** leads to it. The button whose turn it is is orange.
+- **Show last capture** opens exactly the picture that was sent last, beside the messages.
 - **Start** leads to the missing step instead of ending in an error: without the confirmed notice or a key it shows
   where to add it, without a marked area it opens the marking and starts afterwards. A key typed but not saved yet
   is taken along (Enter in the field saves it too).
@@ -110,7 +112,7 @@ picture once. Keys can also come from `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`.
   back with the chat. Can be switched off: "Show translations only while the chat is visible".
 - **Tray icon:** show window, start/stop, hide/show translations, quit. With "Keep running in the tray when I close
   the window" the program keeps translating after you close the window.
-- The bottom line shows how long the last answer took.
+- The strip above the messages shows whether the game was found and how long the last answer took.
 
 ## Updates
 

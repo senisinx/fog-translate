@@ -195,7 +195,7 @@ def test_the_language_change_stays_on_its_tab(app):
     win.tabs.setCurrentIndex(2)
     win.language.setCurrentIndex(win.language.findData("ja"))
     win._language_changed()
-    assert win.tabs.currentIndex() == 2 and win.tabs.tabText(1) != "Service"
+    assert win.tabs.currentIndex() == 2 and win.nav[1].text() != "Service" and win.nav[2].isChecked()
     win.close()
 
 
@@ -215,8 +215,12 @@ def test_the_last_sent_picture_can_be_shown(app):
     assert "Nothing sent" in win.status.text()
     win.engine.last_sent = np.zeros((40, 120, 3), np.uint8)
     win.show_last_picture()
-    assert win._picture_view.pixmap().width() == 120
-    win._picture_view.close()
+    assert win._picture_view.pixmap().width() == 120 and not win.drawer.isHidden() and win.shot_btn.isHidden()
+    win.engine.last_sent = np.zeros((40, 1200, 3), np.uint8)
+    win.show_last_picture()                           # a wide area is shown smaller, never cut off
+    assert win._picture_view.pixmap().width() < win.drawer.width() and "1200 × 40" in win.shot_title.text()
+    win._close_drawer()
+    assert win.drawer.isHidden() and not win.shot_btn.isHidden()
     win.close()
 
 
@@ -274,10 +278,10 @@ def test_a_check_that_finds_nothing_says_so_on_the_button_for_a_moment(app):
 
 
 def test_the_history_is_plain_text_even_if_the_service_sends_markup(app):
-    from fogtranslate.app import history_html
     from fogtranslate.lines import ChatLine
-    html = history_html([ChatLine("<b>Meg</b>", "<img src=x>", "ru", "<a href='x'>hi</a>", True)])
-    assert "<b>Meg" not in html and "<img" not in html and "<a href" not in html
+    from fogtranslate.widgets import message_html
+    html = message_html([ChatLine("<b>Meg</b>", "<img src=x>", "ru", "<a href='x'>hi</a>", True)])
+    assert "<b>Meg" not in html and "<img src=x" not in html and "<a href" not in html
     assert "&lt;a href" in html and "RU" in html
 
 
@@ -440,4 +444,55 @@ def test_local_models_are_asked_for_in_a_thread(app, monkeypatch):
         win._pump()
         time.sleep(0.01)
     assert asked == ["models"] and win.model.findData("llava:34b") >= 0 and win.local_btn.isEnabled()
+    win.close()
+
+
+def test_the_sidebar_changes_the_page_and_names_it(app):
+    win = MainWindow(Settings())
+    assert win.title.text() == "Translations" and win.nav[0].isChecked()
+    win.nav[2].click()
+    assert win.tabs.currentIndex() == 2 and win.title.text() == "Options" and not win.nav[0].isChecked()
+    win._go("key")                                    # "Show me" moves the mark in the sidebar too
+    assert win.nav[1].isChecked() and win.title.text() == "Service"
+    win.close()
+
+
+def test_the_service_list_works_like_a_list(app):
+    win = MainWindow(Settings())
+    changed = []
+    win.service.currentIndexChanged.connect(changed.append)
+    win.service.setCurrentIndex(win.service.currentIndex())
+    assert changed == []                              # the same again is no change
+    _pick(win, "gemini")
+    assert changed == [1] and win.service.currentData() == "gemini" and win.service.findData("x") == -1
+    win.settings.session_keys["gemini"] = "k"
+    win._service_ui()
+    assert [r.radio.text() for r in win.service.rows] == ["Claude", "Gemini", "Ollama"]
+    win.close()
+
+
+def test_a_long_message_wraps_and_a_short_status_is_a_pill(app):
+    win = MainWindow(Settings())
+    win._refresh()
+    assert not win.status.wordWrap() and not win.call.isHidden()
+    win._say("A window covers the chat – paused until it is visible again. " * 2)
+    assert win.status.wordWrap()
+    win.close()
+
+
+def test_reading_older_messages_is_not_interrupted_by_a_new_one(app):
+    win = MainWindow(Settings())
+    win.resize(700, 500)
+    win.show()
+    win.engine.answer(Result([ChatLine("P%d" % i, "текст %d" % (i * 7919), "ru", "t %d" % i, True)
+                              for i in range(30)], 0.0))
+    win._render_history()
+    app.processEvents()
+    bar = win.history.verticalScrollBar()
+    assert bar.maximum() > 400 and bar.value() == bar.maximum()        # at the end: follows
+    bar.setValue(200)
+    win.engine.answer(Result([ChatLine("New", "совсем другое", "ru", "something else", True)], 0.0))
+    win._render_history()
+    app.processEvents()
+    assert bar.value() == 200
     win.close()

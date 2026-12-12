@@ -8,23 +8,26 @@ from __future__ import annotations
 
 import sys
 
-from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
+from PySide6.QtCore import QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from . import qtgeom
+from . import qtgeom, theme
 from .i18n import tr
 from .lines import ChatLine
+from .widgets import language_code, paint_badge
 
-PAD = 10
-ROW_GAP = 2
-MSG_GAP = 8
+PAD = 12
+ROW_GAP = 1
+MSG_GAP = 10
 MAX_W = 720
-BG = QColor(12, 12, 16, 215)
-SENDER = QColor(150, 160, 175)
-TEXT = QColor(245, 245, 245)
-LANG = QColor(255, 196, 92)
-ORIGINAL = QColor(150, 150, 150)
+FOG = theme.COLOURS["dark"]              # always the dark design, whatever the windows use
+BG = QColor(FOG["bg"])
+BG.setAlpha(232)
+LINE = QColor(FOG["line2"])
+SENDER = QColor(FOG["muted"])
+TEXT = QColor("#eef3f3")
+ORIGINAL = QColor(FOG["muted"])
 
 
 def exclude_from_capture(widget, on: bool) -> bool:
@@ -56,19 +59,24 @@ class TranslationOverlay(QWidget):
         self._size = None                    # (content, size): the last measurement
 
     def set_font_px(self, px: int):
-        self.font_main = QFont("Segoe UI" if sys.platform == "win32" else "Sans")
+        self.font_main = QFont()
+        self.font_main.setFamilies(list(theme.FONTS) if sys.platform == "win32" else ["Sans"])
         self.font_main.setPixelSize(max(10, int(px)))
         self.font_small = QFont(self.font_main)
         self.font_small.setPixelSize(max(9, int(px * 0.75)))
         self._shown = self._size = None
 
+    def badge(self) -> tuple[int, int]:
+        """(side of the language badge, width of its column)"""
+        side = round(self.font_main.pixelSize() * 1.35)
+        return side, side + max(6, round(self.font_main.pixelSize() * 0.55))
+
     def rows(self, line: ChatLine):
-        """[(parts, font)] – parts = [(text, colour)]: header (tag + name), translation, original (small)."""
-        tag = [(line.language.upper() + "  ", LANG)] if line.translate else []
-        out = [(tag + [(line.sender or tr("System"), SENDER)], self.font_small)]
-        out.append(([(line.translation if line.translate else line.text, TEXT)], self.font_main))
+        """[(text, colour, font)]: the name, the translation, the original (small). The badge stands beside them."""
+        out = [(line.sender or tr("System"), SENDER, self.font_small),
+               (line.translation if line.translate else line.text, TEXT, self.font_main)]
         if self.show_original and line.translate and line.translation != line.text:
-            out.append(([(line.text, ORIGINAL)], self.font_small))
+            out.append((line.text, ORIGINAL, self.font_small))
         return out
 
     def _height(self, text: str, font, width: int) -> int:
@@ -76,17 +84,17 @@ class TranslationOverlay(QWidget):
         return fm.boundingRect(QRect(0, 0, width, 100000), int(Qt.TextFlag.TextWordWrap), text).height()
 
     def layout_size(self, lines) -> tuple[int, int]:
-        inner = MAX_W - 2 * PAD
+        indent = self.badge()[1]
+        inner = MAX_W - 2 * PAD - indent
         w = 0
         h = PAD
         for n, line in enumerate(lines):
-            for parts, font in self.rows(line):
-                text = "".join(t for t, _ in parts)
+            for text, _colour, font in self.rows(line):
                 fm = QFontMetrics(font)
                 w = max(w, min(inner, fm.horizontalAdvance(text) + 2))
                 h += self._height(text, font, inner) + ROW_GAP
             h += MSG_GAP if n < len(lines) - 1 else 0
-        return w + 2 * PAD, h + PAD - ROW_GAP
+        return w + 2 * PAD + indent, h + PAD - ROW_GAP
 
     def _content(self):
         return (tuple((x.sender, x.text, x.language, x.translation, x.translate) for x in self.lines),
@@ -131,27 +139,22 @@ class TranslationOverlay(QWidget):
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(Qt.PenStyle.NoPen)
+        p.setPen(QPen(LINE, 1))
         p.setBrush(BG)
-        p.drawRoundedRect(self.rect(), 8, 8)
-        width = self.width() - 2 * PAD
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 9, 9)
+        side, indent = self.badge()
+        left, width = PAD + indent, self.width() - 2 * PAD - indent
         y = PAD
-        for n, line in enumerate(self.lines):
-            for parts, font in self.rows(line):
+        for line in self.lines:
+            code = language_code(line.language) if line.translate else ""
+            if code:
+                paint_badge(p, QRectF(PAD, y + 2, side, side), code, theme.badge_colour(code, "dark"),
+                            FOG["on_badge"])
+            for text, colour, font in self.rows(line):
                 p.setFont(font)
-                text = "".join(t for t, _ in parts)
+                p.setPen(colour)
                 height = self._height(text, font, width)
-                if len(parts) == 1:
-                    p.setPen(parts[0][1])
-                    p.drawText(QRect(PAD, y, width, height), int(Qt.TextFlag.TextWordWrap), text)
-                else:                                # header: one short line in several colours
-                    fm = QFontMetrics(font)
-                    x = PAD
-                    for part, colour in parts:
-                        p.setPen(colour)
-                        p.drawText(x, y + fm.ascent(), fm.elidedText(part, Qt.TextElideMode.ElideRight,
-                                                                      PAD + width - x))
-                        x += fm.horizontalAdvance(part)
+                p.drawText(QRect(left, y, width, height), int(Qt.TextFlag.TextWordWrap), text)
                 y += height + ROW_GAP
             y += MSG_GAP
         p.end()

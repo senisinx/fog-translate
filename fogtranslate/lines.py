@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from difflib import SequenceMatcher
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 KEEP = 200               # remembered lines
 _SPACE = re.compile(r"\s+")
@@ -17,6 +17,7 @@ class ChatLine:
     language: str
     translation: str
     translate: bool          # False: already in the target language, or nothing to translate (gg, emoji, numbers)
+    at: str = field(default="", compare=False)      # "21:04", when it was first read
 
     def key(self) -> str:
         return normal(self.sender) + "\x1f" + normal(self.text)
@@ -93,8 +94,8 @@ class Transcript:
                 continue                                    # nothing better than what is shown
             keep = line if len(normal(line.text)) >= len(normal(self.entries[longest].text)) else self.entries[longest]
             if keep.sender == "" and self.entries[hits[0]].sender:
-                keep = ChatLine(self.entries[hits[0]].sender, keep.text, keep.language, keep.translation,
-                                keep.translate)
+                keep = replace(keep, sender=self.entries[hits[0]].sender)
+            keep = replace(keep, at=self.entries[hits[0]].at or keep.at)
             for i in hits:
                 replaced[self.entries[i].key()] = keep
             first = hits[0]

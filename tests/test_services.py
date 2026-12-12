@@ -68,8 +68,25 @@ def test_gemini_falls_back_to_the_older_schema_field_once():
 ])
 def test_gemini_errors_become_kinds(answer, kind):
     with pytest.raises(TranslateError) as e:
-        gemini.Translator("k", post=FakePost(answer)).request(_img())
+        gemini.Translator("k", post=FakePost(answer, answer), sleep=lambda s: None).request(_img())
     assert e.value.kind == kind
+
+
+def test_gemini_tries_once_more_when_it_is_overloaded_or_silent():
+    for first in ((503, {}), http.NetError("TimeoutError")):
+        post, waits = FakePost(first, _gemini_ok()), []
+        assert len(gemini.Translator("k", post=post, sleep=waits.append).request(_img()).lines) == 1
+        assert len(post.calls) == 2 and waits == [gemini.RETRY_WAIT_S]
+        assert post.calls[0][4] == gemini.TIMEOUT_S <= 15               # a hanging answer does not hold up the chat
+    post = FakePost((503, {}), (503, {}))
+    with pytest.raises(TranslateError) as e:
+        gemini.Translator("k", post=post, sleep=lambda s: None).request(_img())
+    assert (e.value.kind, e.value.detail) == ("busy", "503") and e.value.kind in services.ERRORS
+    post = FakePost((429, {}))                                          # a limit is never asked again at once
+    with pytest.raises(TranslateError):
+        gemini.Translator("k", post=post, sleep=lambda s: None).request(_img())
+    assert len(post.calls) == 1
+    assert gemini.Translator("k", "gemini-pro-latest", post=post).timeout == gemini.TIMEOUT_PRO_S
 
 
 def test_gemini_ignores_thought_parts_and_rejects_odd_model_names():

@@ -83,10 +83,11 @@ pytest.importorskip("PySide6.QtWidgets")
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from fogtranslate import theme  # noqa: E402
-from fogtranslate.app import MainWindow, history_html  # noqa: E402
+from fogtranslate.app import MainWindow  # noqa: E402
 from fogtranslate.config import Settings  # noqa: E402
 from fogtranslate.lines import ChatLine  # noqa: E402
 from fogtranslate.translate import Result  # noqa: E402
+from fogtranslate.widgets import message_html  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -158,7 +159,8 @@ def test_light_and_dark_are_set_and_saved(app):
             assert app.style().objectName().lower() == "fusion"
         win.theme.setCurrentIndex(win.theme.findData("auto"))
         win._theme_changed()
-        assert Settings()["theme"] == "auto" and app.style().objectName().lower() == theme._native[0].lower()
+        dark = app.styleHints().colorScheme().name == "Dark"                       # like Windows
+        assert Settings()["theme"] == "auto" and theme.is_dark(app) is dark
         assert theme.apply(app, "pink") == "auto"
     finally:
         theme.apply(app, "auto")
@@ -173,11 +175,45 @@ def test_the_message_list_is_readable_in_both_looks():
             return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
         hi, lo = sorted((lum(a), lum(b)), reverse=True)
         return (hi + 0.05) / (lo + 0.05)
-    for dark, colours in ((True, theme.DARK), (False, theme.LIGHT)):
-        for colour in theme.HISTORY[dark]:
-            assert contrast(colour, colours["Base"]) >= 4.5, (dark, colour)
-        assert contrast(colours["Text"], colours["Base"]) >= 7 and contrast(colours["ButtonText"], colours["Button"]) >= 7
-        assert contrast(colours["PlaceholderText"], colours["Base"]) >= 3
-    line = ChatLine("Meg", "привет", "ru", "hello", True)
-    assert theme.HISTORY[False][0] in history_html([line], theme.HISTORY[False])
-    assert theme.HISTORY[True][0] in history_html([line])
+    for name, c in theme.COLOURS.items():
+        for back in ("bg", "side", "surface", "subtle"):
+            assert contrast(c["text"], c[back]) >= 7, (name, back)
+            for colour in ("muted", "accent", "ok", "bad", "warn"):
+                assert contrast(c[colour], c[back]) >= 4.5, (name, colour, back)
+        assert contrast(c["muted"], c["soft"]) >= 4.5 and contrast(c["text"], c["warn_soft"]) >= 7, name
+        assert contrast(c["on_strong"], c["strong"]) >= 4.5 and contrast(c["on_strong"], c["strong2"]) >= 4.5, name
+        for badge in c["badges"]:
+            assert contrast(c["on_badge"], badge) >= 4.5, (name, badge)
+
+
+def test_a_message_shows_its_badge_its_time_and_the_original(app):
+    line = ChatLine("Meg", "привет", "ru", "hello", True, "21:04")
+    html = message_html([line])
+    assert 'src="lang:RU"' in html and "21:04" in html and "привет" in html
+    assert "lang:" not in message_html([ChatLine("Meg", "gg", "en", "", False)])
+    from fogtranslate.widgets import MessageList, language_code
+    assert language_code('zh-Hans"><x') == "ZH" and language_code("") == ""
+    from PySide6.QtCore import QUrl
+    ml = MessageList()
+    assert ml.loadResource(2, QUrl("lang:RU")).width() > 0
+    assert ml.loadResource(2, QUrl("file:///C:/x.png")) is None and ml.loadResource(2, QUrl("https://x/y.png")) is None
+
+
+def test_the_window_follows_windows_only_on_automatic(app, monkeypatch):
+    win = MainWindow(Settings())
+    built = []
+    monkeypatch.setattr(win, "rebuild", lambda: built.append(1))
+    try:
+        theme.apply(app, "auto")
+        win.windows_look_changed()
+        assert built == []                                     # nothing changed
+        theme._design = "dark" if theme._design == "light" else "light"       # as before Windows was switched
+        win.windows_look_changed()
+        assert built == [1]
+        win.settings["theme"] = "dark"
+        theme._design = "light"
+        win.windows_look_changed()
+        assert built == [1]
+    finally:
+        theme.apply(app, "auto")
+        win.close()

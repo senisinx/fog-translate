@@ -73,7 +73,7 @@ SCHEMA = {
 
 class TranslateError(Exception):
     """kind: key (no/invalid key), quota (rate limit or no credit), net (connection), refused, answer,
-    model (unknown model), server (local service not running), other."""
+    model (unknown model), server (local service not running), busy (the service has a problem), other."""
 
     def __init__(self, kind: str, detail: str = ""):
         super().__init__(kind)
