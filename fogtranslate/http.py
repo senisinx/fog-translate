@@ -51,7 +51,8 @@ def exchange(method: str, url: str, headers: dict | None = None, body=None, time
     except urllib.error.HTTPError as e:
         status, raw, got = e.code, (e.read(MAX_BYTES + 1) if e.fp else b""), e.headers
     except (urllib.error.URLError, OSError) as e:
-        raise NetError(type(e).__name__) from None
+        reason = getattr(e, "reason", None)          # what urllib wrapped: TimeoutError, gaierror, …
+        raise NetError(type(reason if isinstance(reason, BaseException) else e).__name__) from None
     if len(raw) > MAX_BYTES:
         raise NetError("too large")
     try:

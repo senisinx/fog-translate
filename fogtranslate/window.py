@@ -172,9 +172,15 @@ def overlaps(box, rects) -> bool:
     return any(rx < x + w and x < rx + rw and ry < y + h and y < ry + rh for rx, ry, rw, rh in rects)
 
 
+def still_there(game: GameWindow) -> bool:
+    """The window found up to a second ago is still the game, at the same place and not minimised – otherwise the
+    screen already shows what was behind it."""
+    return is_game(game.hwnd) and not user32.IsIconic(game.hwnd) and _client(game.hwnd) == game.client
+
+
 def region_free(game: GameWindow | None, box) -> bool:
-    """Nothing lies over ``box`` of the game window – then the screen shows the chat even with DBD behind."""
-    if game is None or box is None:
+    """Nothing lies over ``box`` of the game window – then the screen shows the chat, also with DBD behind."""
+    if game is None or box is None or not still_there(game):
         return False
     above = windows_above(game.hwnd)
     return above is not None and not overlaps(box, above)       # not walked to the end → counts as covered

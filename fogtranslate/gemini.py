@@ -6,6 +6,7 @@ free tier Google may use what is sent to improve its products – the UI says so
 from __future__ import annotations
 
 import base64
+import time
 
 from . import http
 from .i18n import N_
@@ -19,7 +20,9 @@ MODELS = {
     "gemini-pro-latest": N_("Gemini Pro (best quality, small free quota)"),
 }
 DEFAULT_MODEL = "gemini-flash-latest"
-TIMEOUT_S = 60.0
+TIMEOUT_S = 15.0                 # an answer takes about 2 s; one took 56 s and held up the whole chat (0.12)
+TIMEOUT_PRO_S = 45.0             # the Pro models think longer
+RETRY_WAIT_S = 1.0               # before the one retry (no answer, or the service is overloaded)
 _MODEL_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-.")
 
 
@@ -37,13 +40,16 @@ def _openapi(schema):
 
 
 class Translator:
-    def __init__(self, api_key: str, model: str = DEFAULT_MODEL, target: str = "de", post=http.request):
+    def __init__(self, api_key: str, model: str = DEFAULT_MODEL, target: str = "de", post=http.request,
+                 sleep=time.sleep):
         if not api_key:
             raise TranslateError("key")
         self._key = api_key
         self.model = model if valid_model(model) else DEFAULT_MODEL
         self.target = target
         self._post = post
+        self._sleep = sleep
+        self.timeout = TIMEOUT_PRO_S if "-pro" in self.model else TIMEOUT_S
         self._json_schema = True          # newer field; falls back once to responseSchema if refused
 
     def _body(self, picture: str) -> dict:
@@ -64,12 +70,19 @@ class Translator:
     def request(self, img) -> Result:
         picture = base64.standard_b64encode(png_bytes(img)).decode("ascii")
         url = HOST + "/v1beta/models/" + self.model + ":generateContent"
-        for _ in range(2):
+        retried = False
+        while True:
             try:
                 status, data = self._post("POST", url, {"x-goog-api-key": self._key}, self._body(picture),
-                                          TIMEOUT_S)
+                                          self.timeout)
             except http.NetError as e:
-                raise TranslateError("net", str(e)) from None
+                if retried:
+                    raise TranslateError("net", str(e)) from None
+                status, data = 0, {}
+            if (status == 0 or status >= 500) and not retried:
+                retried = True
+                self._sleep(RETRY_WAIT_S)
+                continue
             if status == 400 and self._json_schema and "responseJsonSchema" in _message(data):
                 self._json_schema = False
                 continue
@@ -104,4 +117,4 @@ def _error(status: int, data: dict) -> TranslateError:
         return TranslateError("quota", str(status))
     if status == 404:
         return TranslateError("model", str(status))
-    return TranslateError("other", str(status))
+    return TranslateError("busy" if status >= 500 else "other", str(status))

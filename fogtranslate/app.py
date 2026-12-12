@@ -7,11 +7,11 @@ import sys
 import time
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
-                               QLineEdit, QPushButton, QSpinBox, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
-from . import __version__, geometry, i18n, ollama, qtgeom, services, theme, translate, window
+from . import __version__, geometry, i18n, icon, ollama, qtgeom, services, theme, translate, window
 from .config import Settings
 from .engine import Engine
 from .lines import ChatLine
@@ -20,34 +20,19 @@ from .looper import Looper
 from .overlay import TranslationOverlay
 from .picker import RegionPicker
 from .statusview import HINTS, STATUS, View, view
+from .theme import px
 from .updateflow import UpdateFlow
+from .widgets import (Check, Choices, Combo, MessageList, NoWheelSpinBox, Switch, SwitchRow, box, button, column_page,
+                      label, margins, message_html, name_and_note, nav_icon, rule, stepper)
 
 log = logging.getLogger(__name__)
 
 ERRORS, NOTICES = services.ERRORS, services.NOTICES
 
 
-DOT = {"off": "#8a8f99", "on": "#3fb950", "wait": "#d29922", "bad": "#e5534b"}     # stopped, working, waiting, error
-# the button for the next step stands out (white on this blue: contrast 4.6)
-NEXT_STYLE = ("QPushButton { background: #2f6fdb; color: #ffffff; border: 2px solid #2f6fdb; border-radius: 4px; "
-              "padding: 4px 16px; font-weight: 600; } "
-              "QPushButton:hover { background: #3d7cea; border-color: #3d7cea; } "
-              "QPushButton:pressed { background: #2559b3; border-color: #2559b3; } "
-              "QPushButton:focus { border-color: #b9d2ff; }")
-
-
+DOT = {"off": "muted", "on": "ok", "wait": "warn", "bad": "bad"}     # stopped, working, waiting, error → colour
 THEME_LABELS = {"auto": N_("Automatic (Windows)"), "light": N_("Light"), "dark": N_("Dark")}
 MIN_CAP, MAX_CAP = 10, 5000
-
-
-class NoWheelSpinBox(QSpinBox):
-    """The mouse wheel never changes the limit while scrolling past it – only when the field has focus."""
-
-    def wheelEvent(self, event):
-        if self.hasFocus():
-            super().wheelEvent(event)
-        else:
-            event.ignore()
 
 
 class NoWorker:
@@ -80,153 +65,247 @@ class MainWindow(UpdateFlow, QWidget):
         self._preview_place = None   # the place the user chose, on screen, when the preview began
         self._start_after_pick = False   # Start was clicked without a chat area: start once it is marked
         self._build()
-        self.resize(560, 560)
+        self.resize(px(1100), px(720))
         self.pump_timer = QTimer(self, interval=200, timeout=self._pump)
         self.pump_timer.start()
         self._refresh()
 
     # ---------------------------------------------------------------- UI
     def _build(self):
-        """The window's contents, all made from the settings (built again on a language or theme change)."""
-        root = QVBoxLayout(self)
-        self._build_head(root)
-        self.tabs = QTabWidget()
-        root.addWidget(self.tabs, 1)
-        self.tabs.addTab(self._translations_tab(), tr("Translations"))
+        """The window's contents, all made from the settings (built again on a language or design change): the
+        sidebar, and beside it the head with the status, the page and the hint for the next step."""
+        self.setObjectName("window")
+        self.setStyleSheet(theme.sheet())
+        self._looks = {}             # widget → style last set (set only when it changes)
+        self._hint_step = ""
+        root = margins(QHBoxLayout(self), 0, 0, 0, 0, 0)
+        self.tabs = QStackedWidget()
+        self.tabs.addWidget(self._translations_tab())
         self.service_tab = self._service_tab()
-        self.tabs.addTab(self.service_tab, tr("Service"))
-        self.tabs.addTab(self._options_tab(), tr("Options"))
-        self._build_bottom(root)
+        self.tabs.addWidget(self.service_tab)
+        self.tabs.addWidget(self._options_tab())
+        root.addWidget(self._sidebar())
+        main = margins(QVBoxLayout(), 0, 0, 0, 0, 0)
+        root.addLayout(main, 1)
+        main.addWidget(self._head())
+        main.addWidget(self.tabs, 1)
+        main.addLayout(self._callout())
+        self.tabs.currentChanged.connect(self._tab_changed)
+        self._tab_changed(0)
         self._update_button()
         self._service_ui()
 
-    def _build_head(self, root):
-        """Status with its dot, the hint with "Show me", Start and "Mark chat area"."""
-        head = QHBoxLayout()
-        self.dot = QLabel()
-        self.dot.setFixedSize(12, 12)
-        head.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.status = QLabel()
-        self.status.setWordWrap(True)
-        font = self.status.font()
-        font.setPointSizeF(font.pointSizeF() * 1.2)
-        font.setBold(True)
-        self.status.setFont(font)
-        head.addWidget(self.status, 1)
-        root.addLayout(head)
-        hint_row = QHBoxLayout()
-        self.hint = QLabel()
-        self.hint.setWordWrap(True)
-        hint_row.addWidget(self.hint, 1)
-        self.hint_btn = QPushButton(tr("Show me"), clicked=self._hint_clicked)
-        self.hint.setMinimumHeight(self.hint_btn.sizeHint().height())
-        hint_row.addWidget(self.hint_btn)
-        root.addLayout(hint_row)
-        self._hint_step = ""
-        self._looks = {}             # widget → style last set (set only when it changes)
+    def _tab_changed(self, index: int):
+        self.nav[index].setChecked(True)
+        self.title.setText(self.nav[index].text())
 
-        row = QHBoxLayout()
-        self.run_btn = QPushButton(tr("Start"), clicked=self.toggle)
-        self.run_btn.setMinimumHeight(36)
-        self.pick_btn = QPushButton(tr("Mark chat area"), clicked=self.pick_region)
-        self.pick_btn.setMinimumHeight(36)
-        row.addWidget(self.run_btn, 2)
-        row.addWidget(self.pick_btn, 1)
-        root.addLayout(row)
+    def _sidebar(self):
+        """The pages at the top; costs, assistant and updates at the bottom."""
+        side = box("side")
+        side.setFixedWidth(px(228))
+        col = margins(QVBoxLayout(side), 10, 12, 10, 12, 2)
+        brand = margins(QHBoxLayout(), 8, 2, 8, 12, 9)
+        logo = QLabel()
+        logo.setPixmap(icon.pixmap(px(22)))
+        brand.addWidget(logo)
+        brand.addWidget(label("Fog Translate", "brand"), 1)
+        col.addLayout(brand)
+        self.nav = []
+        for n, (text, kind) in enumerate(((tr("Translations"), "messages"), (tr("Service"), "key"),
+                                          (tr("Options"), "options"))):
+            b = button(text, lambda n=n: self.tabs.setCurrentIndex(n), "nav")
+            b.setCheckable(True)
+            b.setAutoExclusive(True)
+            b.setIcon(nav_icon(kind, self.devicePixelRatioF()))
+            b.setIconSize(QSize(px(16), px(16)))
+            col.addWidget(b)
+            self.nav.append(b)
+        col.addStretch(1)
+        costs = margins(QVBoxLayout(), 9, 0, 9, 10, 6)
+        self.costs = label("", "muted", wrap=True)
+        self.today = QProgressBar()
+        self.today.setTextVisible(False)
+        costs.addWidget(self.costs)
+        costs.addWidget(self.today)
+        col.addLayout(costs)
+        self.setup_btn = button(tr("Setup assistant"), self.open_setup, "nav")
+        col.addWidget(self.setup_btn)
+        self.update_btn = button("", self.update_clicked, "nav")
+        self.update_btn.setToolTip("Fog Translate " + __version__)
+        col.addWidget(self.update_btn)
+        return side
+
+    def _head(self):
+        """The page's name, the status, "Mark chat area" and Start."""
+        head = box("head")
+        head.setMinimumHeight(px(54))
+        self.head_row = row = margins(QHBoxLayout(head), 28, 8, 20, 8, 10)
+        self.title = label("", "name")
+        row.addWidget(self.title)
+        self.pill = box("pill")
+        self.pill.setMinimumHeight(px(22))
+        inner = margins(QHBoxLayout(self.pill), 9, 2, 10, 2, 7)
+        self.dot = QLabel()
+        self.dot.setFixedSize(px(8), px(8))
+        inner.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.status = QLabel()
+        inner.addWidget(self.status, 1)
+        row.addWidget(self.pill, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addStretch(1)
+        self.pick_btn = button(tr("Mark chat area"), self.pick_region)
+        self.run_btn = button(tr("Start"), self.toggle)
+        row.addWidget(self.pick_btn)
+        row.addWidget(self.run_btn)
+        return head
+
+    def _callout(self):
+        """The one thing to do next, with "Show me"; hidden while everything runs."""
+        self.call_row = outer = margins(QVBoxLayout(), 28, 6, 20, 20, 0)
+        self.call = box("call")
+        row = margins(QHBoxLayout(self.call), 14, 10, 14, 10, 12)
+        self.hint = label("", "name", wrap=True)
+        row.addWidget(self.hint, 1)
+        self.hint_btn = button(tr("Show me"), self._hint_clicked)
+        row.addWidget(self.hint_btn)
+        outer.addWidget(self.call)
+        return outer
 
     def _translations_tab(self):
-        """Tab 1: what was translated."""
-        page = QWidget()
-        box = QVBoxLayout(page)
-        self.history = QTextBrowser()
-        self.history.setOpenLinks(False)
+        """Page 1: what was translated, and beside it the picture last sent."""
+        page = box("page")
+        col = margins(QVBoxLayout(page), 0, 0, 0, 0, 0)
+        cells = box("cells")
+        row = margins(QHBoxLayout(cells), 0, 0, 0, 0, 0)
+        self.cell_game, self.cell_service, self.cell_target, self.cell_last = (
+            label("–", "name") for _ in range(4))
+        for text, value in (("Dead by Daylight", self.cell_game), (tr("Service"), self.cell_service),
+                            (tr("Translate to:").rstrip(" :："), self.cell_target),
+                            (tr("Last answer"), self.cell_last)):
+            cell = box("cell")
+            inner = margins(QVBoxLayout(cell), 28 if value is self.cell_game else 20, 11, 12, 12, 1)
+            inner.addWidget(label(text, "muted"))
+            inner.addWidget(value)
+            row.addWidget(cell, 1)
+        col.addWidget(cells)
+        body = margins(QHBoxLayout(), 0, 0, 0, 0, 0)
+        left = margins(QVBoxLayout(), 28, 20, 20, 16, 10)
+        self.history = MessageList()
         self.history.setPlaceholderText(tr("Translated messages appear here."))
-        box.addWidget(self.history, 1)
-        under = QHBoxLayout()
-        under.addStretch(1)
-        self.shot_btn = QPushButton(tr("Show last capture"), clicked=self.show_last_picture)
-        under.addWidget(self.shot_btn)
-        box.addLayout(under)
+        left.addWidget(self.history, 1)
+        self.shot_btn = button(tr("Show last capture"), self.show_last_picture)
+        left.addWidget(self.shot_btn, 0, Qt.AlignmentFlag.AlignRight)
+        body.addLayout(left, 1)
+        body.addWidget(self._drawer())
+        col.addLayout(body, 1)
         return page
 
+    def _drawer(self):
+        """The picture last sent to the service; closed until asked for."""
+        self.drawer = box("drawer")
+        self.drawer.setFixedWidth(px(340))
+        col = margins(QVBoxLayout(self.drawer), 20, 14, 20, 16, 12)
+        top = QHBoxLayout()
+        self.shot_title = label("", "name", wrap=True)
+        top.addWidget(self.shot_title, 1)
+        top.addWidget(button(tr("Close"), self._close_drawer))
+        col.addLayout(top)
+        self._picture_view = QLabel()
+        self._picture_view.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        col.addWidget(self._picture_view)
+        col.addWidget(label(tr("Exactly this picture was sent. It is only kept in memory, never saved as a file."),
+                            "muted", wrap=True))
+        col.addStretch(1)
+        self.drawer.hide()
+        return self.drawer
+
+    def _close_drawer(self):
+        self.drawer.hide()
+        self.shot_btn.show()
+
+    def _field(self, text: str, *widgets):
+        """A name over its field."""
+        w = QWidget()
+        col = margins(QVBoxLayout(w), 0, 0, 0, 0, 6)
+        col.addWidget(label(text.rstrip(" :："), "name"))
+        row = margins(QHBoxLayout(), 0, 0, 0, 0, 8)
+        for n, part in enumerate(widgets):
+            row.addWidget(part, 1 if n == 0 else 0)
+        col.addLayout(row)
+        return w
+
     def _service_tab(self):
-        """Tab 2: the service and what it needs."""
+        """Page 2: the service and what it needs."""
         s = self.settings
-        page = QWidget()
-        box = QVBoxLayout(page)
-        grid = QGridLayout()
-        grid.addWidget(QLabel(tr("Translate to:")), 0, 0)
-        self.target = QComboBox()
+        page, col = column_page()
+        col.addWidget(label(tr("Service"), "name"))
+        self.service = Choices([(sid, tr(text)) for sid, (text, _cloud) in services.SERVICES.items()])
+        self.service.setCurrentIndex(self.service.findData(s["service"]))
+        self.service.currentIndexChanged.connect(self._service_changed)
+        col.addWidget(self.service)
+        col.addSpacing(px(8))
+        fields = margins(QHBoxLayout(), 0, 0, 0, 0, 14)
+        self.model = Combo()
+        self.model.setMinimumWidth(px(180))
+        self.model.activated.connect(self._settings_changed)
+        self._edit_hooked = None
+        self.local_btn = button(tr("Load local models"), self._load_local_models)
+        self.target = Combo()
         for code in translate.LANGUAGES:
             self.target.addItem("%s (%s)" % (tr(translate.LANGUAGES[code]), code.upper()), code)
         self.target.setCurrentIndex(list(translate.LANGUAGES).index(s["target"]))
         self.target.currentIndexChanged.connect(self._settings_changed)
-        grid.addWidget(self.target, 0, 1)
-        grid.addWidget(QLabel(tr("Service:")), 1, 0)
-        self.service = QComboBox()
-        for sid, (label, _cloud) in services.SERVICES.items():
-            self.service.addItem(tr(label), sid)
-        self.service.setCurrentIndex(list(services.SERVICES).index(s["service"]))
-        self.service.currentIndexChanged.connect(self._service_changed)
-        grid.addWidget(self.service, 1, 1)
-        grid.addWidget(QLabel(tr("Model:")), 2, 0)
-        model_row = QHBoxLayout()
-        self.model = QComboBox()
-        self.model.activated.connect(self._settings_changed)
-        self._edit_hooked = None
-        model_row.addWidget(self.model, 1)
-        self.local_btn = QPushButton(tr("Load local models"), clicked=self._load_local_models)
-        model_row.addWidget(self.local_btn)
-        grid.addLayout(model_row, 2, 1)
-        self.key_label = QLabel(tr("API key:"))
-        grid.addWidget(self.key_label, 3, 0)
-        key_row = QHBoxLayout()
+        fields.addWidget(self._field(tr("Model:"), self.model, self.local_btn), 3)
+        fields.addWidget(self._field(tr("Translate to:"), self.target), 2)
+        col.addLayout(fields)
+        col.addSpacing(px(8))
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.returnPressed.connect(self._save_key)
-        key_row.addWidget(self.key)
-        self.key_btn = QPushButton(tr("Save"), clicked=self._save_key)
-        key_row.addWidget(self.key_btn)
-        grid.addLayout(key_row, 3, 1)
-        self.key_link = QLabel()
+        self.key_btn = button(tr("Save"), self._save_key)
+        self.key_label = self._field(tr("API key:"), self.key, self.key_btn)
+        col.addWidget(self.key_label)
+        self.key_link = label("", "muted", wrap=True)
         self.key_link.setOpenExternalLinks(True)
         self.key_link.setTextFormat(Qt.TextFormat.RichText)
-        grid.addWidget(self.key_link, 4, 1)
-        grid.addWidget(QLabel(tr("Daily limit:")), 5, 0)
-        limit_row = QHBoxLayout()
+        col.addWidget(self.key_link)
+        col.addSpacing(px(4))
+        col.addWidget(rule())
+        self.notice = label("", "muted", wrap=True)
+        col.addWidget(self.notice)
+        self.accept = Check(tr("I understand"))
+        self.accept.toggled.connect(self._settings_changed)
+        col.addWidget(self.accept)
+        col.addWidget(rule())
         self.daily_cap = NoWheelSpinBox()
         self.daily_cap.setRange(MIN_CAP, MAX_CAP)
         self.daily_cap.setSingleStep(50)
         self.daily_cap.setSuffix(tr(" requests per day"))
         self.daily_cap.setValue(int(s["daily_cap"]))
         self.daily_cap.valueChanged.connect(self._cap_changed)
-        limit_row.addWidget(self.daily_cap)
-        limit_row.addStretch(1)
-        grid.addLayout(limit_row, 5, 1)
-        grid.setColumnStretch(1, 1)
-        box.addLayout(grid)
-        self.notice = QLabel()
-        self.notice.setWordWrap(True)
-        box.addWidget(self.notice)
-        self.accept = QCheckBox(tr("I understand"))
-        self.accept.toggled.connect(self._settings_changed)
-        box.addWidget(self.accept)
-        test_row = QHBoxLayout()
-        self.test_btn = QPushButton(tr("Test service"), clicked=self.test_service)
-        test_row.addWidget(self.test_btn)
-        test_row.addStretch(1)
-        box.addLayout(test_row)
-        box.addStretch(1)
+        row = QHBoxLayout()
+        row.addWidget(label(tr("Daily limit:").rstrip(" :："), "name"), 1)
+        row.addWidget(stepper(self.daily_cap))
+        col.addLayout(row)
+        col.addWidget(rule())
+        self.test_btn = button(tr("Test service"), self.test_service)
+        col.addWidget(self.test_btn, 0, Qt.AlignmentFlag.AlignRight)
+        col.addStretch(1)
         return page
 
+    def _switch(self, col, text: str, on: bool, changed) -> Switch:
+        switch = Switch(text)
+        switch.setChecked(on)
+        switch.toggled.connect(changed)
+        col.addWidget(SwitchRow(text, switch))
+        col.addWidget(rule())
+        return switch
+
     def _options_tab(self):
-        """Tab 3: everything that is set once."""
+        """Page 3: everything that is set once."""
         s = self.settings
-        page = QWidget()
-        box = QVBoxLayout(page)
-        group = QGroupBox(tr("Translation window"))
-        inner = QVBoxLayout(group)
-        look_row = QHBoxLayout()
+        page, col = column_page()
+        col.setSpacing(0)
+        col.addWidget(label(tr("Translation window"), "name"))
         self.font_px = NoWheelSpinBox()
         self.font_px.setRange(10, 48)
         self.font_px.setPrefix(tr("text size "))
@@ -240,84 +319,55 @@ class MainWindow(UpdateFlow, QWidget):
         self.show_s.setSuffix(tr(" s"))
         self.show_s.setValue(int(float(s["show_s"])))
         self.show_s.valueChanged.connect(self._look_changed)
-        self.preview_btn = QPushButton(tr("Preview"), clicked=self.preview_overlay)
-        look_row.addWidget(self.font_px)
-        look_row.addWidget(self.show_s)
-        look_row.addWidget(self.preview_btn)
-        look_row.addStretch(1)
-        inner.addLayout(look_row)
-        place_row = QHBoxLayout()
-        self.place_btn = QPushButton(tr("Choose position"), clicked=self.pick_spot)
-        self.unplace_btn = QPushButton(tr("Reset position"), clicked=self.reset_spot)
+        self.preview_btn = button(tr("Preview"), self.preview_overlay)
+        self.place_btn = button(tr("Choose position"), self.pick_spot)
+        self.unplace_btn = button(tr("Reset position"), self.reset_spot)
         self.unplace_btn.setEnabled(s["overlay_spot"] is not None)
-        place_row.addWidget(self.place_btn)
-        place_row.addWidget(self.unplace_btn)
-        place_row.addStretch(1)
-        inner.addLayout(place_row)
-        self.only_chat = QCheckBox(tr("Show translations only while the chat is visible"))
-        self.only_chat.setChecked(bool(s["hide_without_chat"]))
-        self.only_chat.toggled.connect(self._auto_changed)
-        inner.addWidget(self.only_chat)
-        self.show_all = QCheckBox(tr("Also show messages already in my language"))
-        self.show_all.setChecked(bool(s["show_all"]))
-        self.show_all.toggled.connect(self._settings_changed)
-        inner.addWidget(self.show_all)
-        self.hide_caps = QCheckBox(tr("Hide the translation in screenshots and recordings"))
-        self.hide_caps.setChecked(bool(s["hide_in_captures"]))
-        self.hide_caps.toggled.connect(self._settings_changed)
-        inner.addWidget(self.hide_caps)
+        for parts in ((stepper(self.font_px), stepper(self.show_s)),
+                      (self.preview_btn, self.place_btn, self.unplace_btn)):
+            row = margins(QHBoxLayout(), 0, 10, 0, 0, 10)
+            for part in parts:
+                row.addWidget(part)
+            row.addStretch(1)
+            col.addLayout(row)
+        col.addSpacing(px(12))
+        col.addWidget(rule())
+        self.only_chat = self._switch(col, tr("Show translations only while the chat is visible"),
+                                      bool(s["hide_without_chat"]), self._auto_changed)
+        self.show_all = self._switch(col, tr("Also show messages already in my language"),
+                                     bool(s["show_all"]), self._settings_changed)
+        self.hide_caps = self._switch(col, tr("Hide the translation in screenshots and recordings"),
+                                      bool(s["hide_in_captures"]), self._settings_changed)
         if s["hide_hotkey"]:
-            inner.addWidget(QLabel(tr("%s hides and shows the translations.") % s["hide_hotkey"]))
-        box.addWidget(group)
-        group = QGroupBox(tr("Program"))
-        inner = QVBoxLayout(group)
-        self.auto_start = QCheckBox(tr("Start automatically when Fog Translate opens"))
-        self.auto_start.setChecked(bool(s["auto_start"]))
-        self.auto_start.toggled.connect(self._auto_changed)
-        inner.addWidget(self.auto_start)
-        self.background = QCheckBox(tr("Also read while DBD is in the background (only while no window covers the chat)"))
-        self.background.setChecked(bool(s["read_background"]))
-        self.background.toggled.connect(self._settings_changed)
-        inner.addWidget(self.background)
-        self.to_tray = QCheckBox(tr("Keep running in the tray when I close the window"))
-        self.to_tray.setChecked(bool(s["close_to_tray"]))
-        self.to_tray.toggled.connect(self._settings_changed)
-        inner.addWidget(self.to_tray)
-        ui_row = QHBoxLayout()
-        self.language = QComboBox()
+            col.addSpacing(px(10))
+            col.addWidget(label(tr("%s hides and shows the translations.") % s["hide_hotkey"], "muted", wrap=True))
+        col.addSpacing(px(26))
+        col.addWidget(label(tr("Program"), "name"))
+        col.addSpacing(px(4))
+        self.auto_start = self._switch(col, tr("Start automatically when Fog Translate opens"),
+                                       bool(s["auto_start"]), self._auto_changed)
+        self.background = self._switch(
+            col, tr("Also read while DBD is in the background (only while no window covers the chat)"),
+            bool(s["read_background"]), self._settings_changed)
+        self.to_tray = self._switch(col, tr("Keep running in the tray when I close the window"),
+                                    bool(s["close_to_tray"]), self._settings_changed)
+        self.language = Combo()
         self.language.addItem(tr("Automatic (Windows)"), "auto")
         for code, name in i18n.LANGS.items():
             self.language.addItem(name, code)
         self.language.setCurrentIndex(max(0, self.language.findData(s["ui_language"])))
         self.language.activated.connect(self._language_changed)
-        self.theme = QComboBox()
-        for name, label in THEME_LABELS.items():
-            self.theme.addItem(tr(label), name)
+        self.theme = Combo()
+        for name, text in THEME_LABELS.items():
+            self.theme.addItem(tr(text), name)
         self.theme.setCurrentIndex(max(0, self.theme.findData(s["theme"])))
         self.theme.activated.connect(self._theme_changed)
-        ui_row.addWidget(QLabel(tr("Language:")))
-        ui_row.addWidget(self.language)
-        ui_row.addWidget(QLabel(tr("Appearance:")))
-        ui_row.addWidget(self.theme)
-        ui_row.addStretch(1)
-        inner.addLayout(ui_row)
-        box.addWidget(group)
-        last = QHBoxLayout()
-        self.setup_btn = QPushButton(tr("Setup assistant"), clicked=self.open_setup)
-        last.addWidget(self.setup_btn)
-        last.addStretch(1)
-        box.addLayout(last)
-        box.addStretch(1)
+        fields = margins(QHBoxLayout(), 0, 14, 0, 0, 14)
+        fields.addWidget(self._field(tr("Language:"), self.language), 1)
+        fields.addWidget(self._field(tr("Appearance:"), self.theme), 1)
+        col.addLayout(fields)
+        col.addStretch(1)
         return page
-
-    def _build_bottom(self, root):
-        """Costs and the update button."""
-        bottom = QHBoxLayout()
-        self.costs = QLabel()
-        bottom.addWidget(self.costs, 1)
-        self.update_btn = QPushButton("", clicked=self.update_clicked)
-        bottom.addWidget(self.update_btn)
-        root.addLayout(bottom)
 
     def _language_changed(self, _index=None):
         """Another language: build the window's contents again (they are all made from the settings)."""
@@ -331,7 +381,10 @@ class MainWindow(UpdateFlow, QWidget):
 
     def rebuild(self):
         tab = self.tabs.currentIndex()
-        QWidget().setLayout(self.layout())             # the old layout and its widgets go with this temporary parent
+        # the old layout and its widgets go with this parent – later: one of them may be what was just clicked
+        self._old = QWidget()
+        self._old.setLayout(self.layout())
+        self._old.deleteLater()
         self._build()
         self.tabs.setCurrentIndex(tab)                 # the language is chosen on a tab: stay there
         self.setWindowTitle("Fog Translate " + __version__)
@@ -348,6 +401,14 @@ class MainWindow(UpdateFlow, QWidget):
         # texts with a link keep the link colour they were made with (a pale link on white after dark → light,
         # Saru 11.11.2026): build the contents again, as for another language; the list's colours follow too
         self.rebuild()
+
+    def windows_look_changed(self):
+        """Windows went light or dark while the program runs: "auto" follows."""
+        if self.settings["theme"] == "auto":
+            before = theme.colours()
+            theme.apply(QApplication.instance(), "auto")
+            if theme.colours() is not before:
+                self.rebuild()
 
     def _auto_changed(self, _on=None):
         """Neither box changes what is sent, so the look thread keeps running."""
@@ -467,7 +528,6 @@ class MainWindow(UpdateFlow, QWidget):
         from PySide6.QtWidgets import QMenu, QSystemTrayIcon
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return False
-        from . import icon
         self.tray = QSystemTrayIcon(icon.icon(), self)
         self.tray.setToolTip("Fog Translate")
         menu = QMenu()
@@ -543,8 +603,8 @@ class MainWindow(UpdateFlow, QWidget):
         service = s["service"]
         self._filling = True
         self.model.clear()
-        for mid, label in services.model_choices(service):
-            self.model.addItem(tr(label), mid)
+        for mid, text in services.model_choices(service):
+            self.model.addItem(tr(text), mid)
         current = s[services.MODEL_SETTING[service]]
         i = self.model.findData(current)
         if i < 0:
@@ -559,6 +619,7 @@ class MainWindow(UpdateFlow, QWidget):
         cloud = services.is_cloud(service)
         for w in (self.key_label, self.key, self.key_btn, self.key_link):
             w.setVisible(cloud)
+        self._key_states()
         self.local_btn.setVisible(service == "ollama")
         self.key.clear()
         self.key.setPlaceholderText(tr("saved") if s.has_stored_key(service) else tr("Paste API key"))
@@ -569,6 +630,11 @@ class MainWindow(UpdateFlow, QWidget):
         self.accept.setVisible(cloud)
         self.accept.setChecked(s.accepted(service))
         self._filling = False
+
+    def _key_states(self):
+        """"saved" beside each service that has its key."""
+        for row, sid in zip(self.service.rows, services.SERVICES):
+            row.state.setText(tr("saved") if self.settings.has_stored_key(sid) else "")
 
     def _model_text(self) -> str:
         i = self.model.currentIndex()
@@ -640,6 +706,7 @@ class MainWindow(UpdateFlow, QWidget):
         stored = self.settings.set_api_key(service, text)
         self.key.clear()
         self.key.setPlaceholderText(tr("saved") if stored else tr("for this session only"))
+        self._key_states()
         if self.running:
             self._start_worker()
         self._refresh()
@@ -655,26 +722,27 @@ class MainWindow(UpdateFlow, QWidget):
         rgb = np.ascontiguousarray(np.asarray(img)[..., 2::-1])
         h, w = rgb.shape[:2]
         pic = QPixmap.fromImage(QImage(rgb.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy())
-        view = QLabel()
-        view.setWindowTitle(tr("Sent capture – %d × %d px") % (w, h))
-        view.setPixmap(pic)
-        view.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self._picture_view = view
-        view.show()
+        self.shot_title.setText(tr("Sent capture – %d × %d px") % (w, h))
+        room = int((self.drawer.width() - px(42)) * self.devicePixelRatioF())
+        if w > room:
+            pic = pic.scaledToWidth(room, Qt.TransformationMode.SmoothTransformation)
+        pic.setDevicePixelRatio(self.devicePixelRatioF())
+        self._picture_view.setPixmap(pic)
+        self.drawer.show()
+        self.shot_btn.hide()
 
     def _render_history(self):
         bar = self.history.verticalScrollBar()
-        at_end = bar.value() >= bar.maximum() - 4
-        self.history.setHtml(history_html(self.engine.messages()[-100:],
-                                          theme.history_colours(QApplication.instance())))
-        if at_end:
-            bar.setValue(bar.maximum())
+        before = bar.value()
+        at_end = before >= bar.maximum() - 4
+        self.history.setHtml(message_html(self.engine.messages()[-100:]))
+        bar.setValue(bar.maximum() if at_end else before)       # reading older messages: stay there
 
     def _say(self, text: str, seconds: float = 15.0):
         """A message in the status line that stays readable for a moment (the line is rewritten 5× a second)."""
         self._test_text = text
         self._test_until = datetime.now().timestamp() + seconds
-        self.status.setText(text)
+        self._show_status(text, "off")
 
     # ---------------------------------------------------------------- region
     def pick_region(self):
@@ -845,11 +913,14 @@ class MainWindow(UpdateFlow, QWidget):
             elif kind == "answer":
                 if self.engine.answer(value):
                     self._render_history()
+                if not self.drawer.isHidden():
+                    self.show_last_picture()               # open: always the latest
                 if self.engine.last_counts:
                     log.info("Answer in %(seconds).2f s: %(read)d messages read, %(foreign)d foreign, %(new)d new, "
                              "%(replaced)d replaced", self.engine.last_counts)
                 elif hasattr(value, "kind"):
-                    log.info("Answer: error %s", value.kind)
+                    # the detail is an HTTP status or the name of an error – never text of the chat or the key
+                    log.info("Answer: error %s (%s)", value.kind, value.detail or "-")
                 self.settings.save()
         if self._update_note[0] and self._update_note[1] <= time.monotonic():
             self._update_note = ("", 0.0)
@@ -888,7 +959,7 @@ class MainWindow(UpdateFlow, QWidget):
         now = datetime.now()
         if getattr(self, "_test_until", 0) > now.timestamp():
             text = self._test_text                       # the test's result stays readable for a moment
-        self.status.setText(text)
+        self._show_status(text, v.look)
         self.run_btn.setText(tr("Stop") if self.running else tr("Start"))
         step, look, goal = v.step, v.look, v.goal
         hint = tr(HINTS[v.hint]) if v.hint else ""
@@ -897,15 +968,43 @@ class MainWindow(UpdateFlow, QWidget):
         self.hint.setText(hint)
         self._hint_step = goal
         self.hint_btn.setVisible(bool(goal))
-        self._look(self.dot, "background: %s; border-radius: 6px;" % DOT[look])
-        self._look(self.pick_btn, NEXT_STYLE if step == "region" else "")
-        self._look(self.run_btn, NEXT_STYLE if not self.running and not step else "")
+        shown = bool(hint) and look != "on"
+        self.call.setVisible(shown)
+        self.call_row.setContentsMargins(px(28), px(6) if shown else 0, px(20), px(20) if shown else 0)
+        self._look(self.pick_btn, theme.button("primary") if step == "region" else "")
+        self._look(self.run_btn, theme.button("danger") if self.running else theme.button("" if step else "primary"))
         self._tray_texts()
+        self._show_cells()
         spent = float(self.settings["spent"].get(now.strftime("%Y-%m"), 0.0))
-        last = " · " + tr("last answer %.1f s") % e.last_seconds if e.last_seconds > 0 else ""
-        self.costs.setText((tr("Today %d / %d requests · this month about $%.2f (estimated)") + "%s")
-                           % (self.settings.requests_today(now.strftime("%Y-%m-%d")), int(self.settings["daily_cap"]),
-                              spent, last))
+        today, cap = self.settings.requests_today(now.strftime("%Y-%m-%d")), int(self.settings["daily_cap"])
+        self.today.setRange(0, cap)
+        self.today.setValue(min(today, cap))
+        self.costs.setText((tr("Today %d / %d requests · this month about $%.2f (estimated)")
+                            % (today, cap, spent)).replace(" · ", "\n", 1))
+
+    def _show_status(self, text: str, look: str):
+        """A short status is a pill beside the page's name; a long message gets the whole width and wraps."""
+        colour = theme.colours()[DOT[look]]
+        long = self.status.fontMetrics().horizontalAdvance(text) > px(300)
+        self.status.setWordWrap(long)
+        self.status.setText(text)
+        row = self.head_row
+        row.setStretch(row.indexOf(self.pill), 1 if long else 0)
+        row.setStretch(row.indexOf(self.pill) + 1, 0 if long else 1)           # the free space after it
+        self._look(self.dot, "background: %s; border-radius: %dpx;" % (colour, px(8) // 2))
+        self._look(self.pill, theme.fill(
+            "QFrame#pill { background: %s; border-radius: 10px; } QLabel { color: %s; font-size: 12.5px; "
+            "font-weight: 500; }" % ("transparent" if long else "$subtle", "$text" if long else colour)))
+
+    def _show_cells(self):
+        """The strip over the messages: game, service, language, speed."""
+        s, e = self.settings, self.engine
+        self.cell_game.setText("–" if not self.running else tr("Found") if self.game is not None else tr("Not found"))
+        model = s[services.MODEL_SETTING[s["service"]]]
+        names = dict(services.model_choices(s["service"]))
+        self.cell_service.setText(name_and_note(tr(names.get(model, model)))[0])
+        self.cell_target.setText(tr(translate.LANGUAGES[s["target"]]))
+        self.cell_last.setText("%.1f%s" % (e.last_seconds, tr(" s")) if e.last_seconds > 0 else "–")
 
     def _look(self, widget, style: str):
         if self._looks.get(widget) != style:
@@ -932,30 +1031,10 @@ def preview_lines() -> list:
     return [ChatLine("Fog Translate", "Так выглядит перевод.", "ru", tr("This is how a translation looks."), True)]
 
 
-def history_html(lines, colours=theme.HISTORY[True]) -> str:
-    """The message list as HTML – every text from the service escaped, so it can only ever be plain text.
-    ``colours`` = (language tag, sender, original) for the window's look."""
-    from html import escape
-    c_tag, c_sender, c_original = colours
-    parts = []
-    for ln in lines:
-        head = escape(ln.sender) if ln.sender else tr("System")
-        tag = ('<span style="color:%s; font-weight:600">%s</span>&nbsp;&nbsp;' % (c_tag, escape(ln.language.upper()))
-               if ln.translate else "")
-        body = escape(ln.translation if ln.translate else ln.text)
-        block = ('<div style="margin:0 0 10px 0">%s<span style="color:%s; font-weight:600">%s</span><br>'
-                 '<span style="font-size:15px">%s</span>' % (tag, c_sender, head, body))
-        if ln.translate and ln.translation != ln.text:
-            block += '<br><span style="color:%s; font-size:12px">%s</span>' % (c_original, escape(ln.text))
-        parts.append(block + "</div>")
-    return "".join(parts)
-
-
 def run(argv=None) -> int:
     import os
     # Qt coordinates = physical pixels, like the Win32 window rectangles and mss
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")
-    from . import icon
     icon.set_app_id()
     app = QApplication.instance() or QApplication(argv or sys.argv)
     app.setWindowIcon(icon.icon())
@@ -972,6 +1051,7 @@ def run(argv=None) -> int:
     win.setup_tray(app)
     if win.setup_hotkey(app):
         log.info("Hotkey %s hides/shows the translations", settings["hide_hotkey"])
+    app.styleHints().colorSchemeChanged.connect(lambda _s: QTimer.singleShot(0, win.windows_look_changed))
     win.show()
     from . import wizard
     if wizard.wanted(settings):

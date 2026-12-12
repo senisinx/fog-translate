@@ -11,11 +11,13 @@ import queue
 import threading
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-                               QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
-from . import i18n, services, translate
+from . import i18n, services, theme, translate
 from .i18n import N_, tr
+from .theme import px
+from .widgets import Check, ChoiceRow, Combo, box as surface, margins, rule
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +29,8 @@ ABOUT = {
     "ollama": N_("Free, nothing leaves your PC. Needs Ollama installed, a vision model pulled and a "
               "graphics card with about 8 GB."),
 }
+
+
 def wanted(settings) -> bool:
     """Show the assistant at start: never finished or skipped, and nothing is set up yet."""
     if settings["setup_done"]:
@@ -47,9 +51,11 @@ class SetupWizard(QWidget):
         self._results: queue.Queue = queue.Queue()
         self._timer = QTimer(self, interval=150, timeout=self._pump)
         self._build()
-        self.resize(560, 460)
+        self.resize(px(580), px(600))
 
     def _build(self):
+        self.setObjectName("window")
+        self.setStyleSheet(theme.sheet())
         self.pages = QStackedWidget()
         self.pages.addWidget(self._page_service())
         self.pages.addWidget(self._page_key())
@@ -58,14 +64,16 @@ class SetupWizard(QWidget):
         self.back_btn = QPushButton(tr("Back"), clicked=self.back)
         self.next_btn = QPushButton(tr("Next"), clicked=self.next)
         self.next_btn.setDefault(True)
+        self.next_btn.setStyleSheet(theme.button("primary"))
         self.skip_btn = QPushButton(tr("Skip setup"), clicked=self.skip)
-        buttons = QHBoxLayout()
+        buttons = margins(QHBoxLayout(), 22, 12, 22, 14, 8)
         buttons.addWidget(self.skip_btn)
         buttons.addStretch(1)
         buttons.addWidget(self.back_btn)
         buttons.addWidget(self.next_btn)
-        root = QVBoxLayout(self)
+        root = margins(QVBoxLayout(self), 0, 0, 0, 0, 0)
         root.addWidget(self.pages, 1)
+        root.addWidget(rule())
         root.addLayout(buttons)
         self._show_page(0)
 
@@ -79,24 +87,30 @@ class SetupWizard(QWidget):
         self.settings["ui_language"] = code
         self.settings.save()
         i18n.set_language(code)
-        QWidget().setLayout(self.layout())             # the old pages go with this temporary parent
+        self._old = QWidget()                          # the old pages go with this parent, once this click is over
+        self._old.setLayout(self.layout())
+        self._old.deleteLater()
         self._build()
         self.setWindowTitle(tr("Fog Translate – setup"))
         self._relang()
 
     # ---------------------------------------------------------------- pages
+    @staticmethod
+    def _big(text):
+        return "<span style='font-size:%dpx; font-weight:600'>%s</span>" % (px(19), text)
+
     def _title(self, text):
-        label = QLabel("<b style='font-size:16px'>%s</b>" % text)
+        label = QLabel(self._big(text))
         label.setTextFormat(Qt.TextFormat.RichText)
         return label
 
     def _page_service(self):
         page = QWidget()
-        box = QVBoxLayout(page)
+        box = margins(QVBoxLayout(page), 22, 20, 22, 12, 12)
         box.addWidget(self._title(tr("1 of 3 · Which translation service?")))
         top = QHBoxLayout()
         top.addWidget(QLabel(tr("Language:")))
-        self.language = QComboBox()
+        self.language = Combo()
         self.language.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.language.addItem(tr("Automatic (Windows)"), "auto")
         for code, name in i18n.LANGS.items():
@@ -112,19 +126,20 @@ class SetupWizard(QWidget):
         box.addWidget(intro)
         self.group = QButtonGroup(self)
         self.radios = {}
+        card = surface("card")
+        rows = margins(QVBoxLayout(card), 1, 1, 1, 1, 0)
         for sid, (label, _cloud) in services.SERVICES.items():
             radio = QRadioButton(tr(label))
             radio.setChecked(sid == self.settings["service"])
             self.group.addButton(radio)
             self.radios[sid] = radio
-            box.addWidget(radio)
-            about = QLabel(tr(ABOUT[sid]))
-            about.setWordWrap(True)
-            about.setContentsMargins(22, 0, 0, 8)
-            box.addWidget(about)
+            if len(self.radios) > 1:
+                rows.addWidget(rule())
+            rows.addWidget(ChoiceRow(radio, tr(ABOUT[sid]), below=True))
+        box.addWidget(card)
         lang = QHBoxLayout()
         lang.addWidget(QLabel(tr("Translate to:")))
-        self.target = QComboBox()
+        self.target = Combo()
         self.target.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         for code, name in translate.LANGUAGES.items():
             self.target.addItem("%s (%s)" % (tr(name), code.upper()), code)
@@ -137,7 +152,7 @@ class SetupWizard(QWidget):
 
     def _page_key(self):
         page = QWidget()
-        box = QVBoxLayout(page)
+        box = margins(QVBoxLayout(page), 22, 20, 22, 12, 12)
         self.key_title = self._title("")
         box.addWidget(self.key_title)
         self.key_help = QLabel()
@@ -156,7 +171,7 @@ class SetupWizard(QWidget):
         self.notice = QLabel()
         self.notice.setWordWrap(True)
         box.addWidget(self.notice)
-        self.accept = QCheckBox(tr("I understand"))
+        self.accept = Check(tr("I understand"))
         self.accept.toggled.connect(lambda _on: self._buttons())
         box.addWidget(self.accept)
         self.result = QLabel()
@@ -167,7 +182,7 @@ class SetupWizard(QWidget):
 
     def _page_finish(self):
         page = QWidget()
-        box = QVBoxLayout(page)
+        box = margins(QVBoxLayout(page), 22, 20, 22, 12, 12)
         box.addWidget(self._title(tr("3 of 3 · Almost done")))
         text = QLabel("%s<br><br><b>1.</b> %s<br><b>2.</b> %s<br><br>%s<br><br>%s" % (
             tr("Two steps are left, in the main window:"),
@@ -196,8 +211,7 @@ class SetupWizard(QWidget):
         cloud = services.is_cloud(service)
         name = services.SERVICES[service][0]
         name = tr(name)
-        self.key_title.setText("<b style='font-size:16px'>%s · %s</b>"
-                               % (tr("2 of 3"), tr("API key for %s") % name if cloud else name))
+        self.key_title.setText(self._big("%s · %s" % (tr("2 of 3"), tr("API key for %s") % name if cloud else name)))
         if cloud:
             url = services.KEY_URL[service]
             stored = self.settings.has_stored_key(service)

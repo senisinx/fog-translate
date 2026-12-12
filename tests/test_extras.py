@@ -92,7 +92,8 @@ def test_the_answer_time_is_shown(app):
     res.seconds = 1.84
     win.results.put(("answer", res))
     win._pump()
-    assert "last answer 1.8 s" in win.costs.text()
+    assert win.cell_last.text() == "1.8 s"
+    assert len(win.engine.messages()[0].at) == 5      # "21:04"
     assert win.engine.last_counts["seconds"] == 1.84
     win.close()
 

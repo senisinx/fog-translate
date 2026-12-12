@@ -179,7 +179,7 @@ def test_a_refusal_and_a_broken_answer_become_errors():
 
 @pytest.mark.parametrize("status,message,kind", [
     (401, "invalid x-api-key", "key"), (403, "", "key"), (429, "", "quota"), (404, "", "model"),
-    (400, "Your credit balance is too low", "quota"), (400, "bad image", "other"), (529, "Overloaded", "other"),
+    (400, "Your credit balance is too low", "quota"), (400, "bad image", "other"), (529, "Overloaded", "busy"),
 ])
 def test_http_errors_become_the_same_kinds_as_with_the_sdk(status, message, kind):
     fake = FakePost()
@@ -241,6 +241,7 @@ def _engine(**values):
     return eng, t
 
 
+FREE = lambda game, box: True                           # nothing lies over the area  # noqa: E731
 GAME = SimpleNamespace(client=(0, 0, 3440, 1440), minimized=False)
 
 
@@ -276,16 +277,16 @@ def test_requests_keep_the_minimum_gap_and_the_daily_cap():
     eng, t = _engine(min_gap_s=3.0, daily_cap=1)
     frames = iter([_chat(1), _chat(1), _chat(2), _chat(2), _chat(2)])
     grab = lambda box: next(frames)
-    eng.look(GAME, True, grab)
-    eng.look(GAME, True, grab)
+    eng.look(GAME, True, grab, FREE)
+    eng.look(GAME, True, grab, FREE)
     assert len(eng.worker.sent) == 1
     eng.answer(Result([READ], 0.01))
     t[0] = 1.0
-    eng.look(GAME, True, grab)
-    eng.look(GAME, True, grab)            # settled, but gap not over
+    eng.look(GAME, True, grab, FREE)
+    eng.look(GAME, True, grab, FREE)            # settled, but gap not over
     assert len(eng.worker.sent) == 1
     t[0] = 10.0
-    eng.look(GAME, True, grab)            # gap over – but the daily cap (1) is used up
+    eng.look(GAME, True, grab, FREE)            # gap over – but the daily cap (1) is used up
     assert len(eng.worker.sent) == 1 and eng.status == "cap"
 
 
@@ -360,16 +361,16 @@ def test_after_a_limit_answer_and_for_gemini_the_requests_wait_longer():
     eng, t = _engine(min_gap_s=3.0, service="gemini")
     frames = iter([_chat(1), _chat(1), _chat(2), _chat(2), _chat(2)])
     grab = lambda box: next(frames)
-    eng.look(GAME, True, grab)
-    eng.look(GAME, True, grab)
+    eng.look(GAME, True, grab, FREE)
+    eng.look(GAME, True, grab, FREE)
     assert len(eng.worker.sent) == 1
     eng.answer(TranslateError("quota"))
     t[0] = 30.0
-    eng.look(GAME, True, grab)
-    eng.look(GAME, True, grab)
+    eng.look(GAME, True, grab, FREE)
+    eng.look(GAME, True, grab, FREE)
     assert len(eng.worker.sent) == 1          # still waiting after the limit
     t[0] = 61.0
-    eng.look(GAME, True, grab)
+    eng.look(GAME, True, grab, FREE)
     assert len(eng.worker.sent) == 2
 
 
@@ -394,7 +395,7 @@ def test_the_look_thread_builds_the_translator_and_looks_without_the_window():
         return object()
 
     loop = Looper(eng, slow_make, q.put, 0.2, grabber_factory=Grabber, find_game=lambda: GAME,
-                  in_front=lambda g: True)
+                  in_front=lambda g: True, region_free=FREE)
     started = _time.monotonic()
     loop.start()
     assert _time.monotonic() - started < 0.1     # start() does not wait for the translator
@@ -583,11 +584,11 @@ def test_the_engine_sends_the_crop_of_new_lines():
     old = list(CHAT)
     new = old[1:] + ["Nea: kto kempit na hukah"]
     for frame in (old, old):
-        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f))
+        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     assert eng.worker.sent[-1].shape[0] == 260           # first time: everything
     eng.worker.busy = False
     for frame in (new, new):
-        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f))
+        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     assert len(eng.worker.sent) == 2 and eng.worker.sent[-1].shape[0] < 80
 
 
@@ -607,14 +608,14 @@ def test_a_line_that_could_not_be_sent_yet_is_not_lost_when_the_next_one_comes()
     one = base[1:] + ["Nea: kto kempit na hukah"]
     two = one[1:] + ["Ace: ya idu na generator"]
     for frame in (base, base):
-        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f))
+        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     assert len(eng.worker.sent) == 1                       # whole chat sent, gap starts
     eng.worker.busy = False
     for frame in (one, one, two, two):                     # both arrive inside the gap
-        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f))
+        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     assert len(eng.worker.sent) == 1
     t[0] = 6.0
-    eng.look(GAME, True, lambda box: _chat_lines(two))
+    eng.look(GAME, True, lambda box: _chat_lines(two), FREE)
     assert len(eng.worker.sent) == 2
     assert eng.worker.sent[-1].shape[0] == 260             # the whole area: both new lines are in it
 
@@ -624,19 +625,19 @@ def test_after_a_failed_request_the_chat_is_sent_again():
     base = list(CHAT)
     one = base[1:] + ["Nea: kto kempit na hukah"]
     for frame in (base, base):
-        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f))
+        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     eng.answer(Result([READ], 0.0))
     for frame in (one, one):
-        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f))
+        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     assert len(eng.worker.sent) == 2 and eng.worker.sent[-1].shape[0] < 80
     eng.answer(TranslateError("net"))                      # that crop never arrived
     t[0] = 5.0
-    eng.look(GAME, True, lambda box: _chat_lines(one))
-    eng.look(GAME, True, lambda box: _chat_lines(one))
+    eng.look(GAME, True, lambda box: _chat_lines(one), FREE)
+    eng.look(GAME, True, lambda box: _chat_lines(one), FREE)
     assert len(eng.worker.sent) == 2                       # short wait after an error, no hammering
     t[0] = 20.0
-    eng.look(GAME, True, lambda box: _chat_lines(one))
-    eng.look(GAME, True, lambda box: _chat_lines(one))
+    eng.look(GAME, True, lambda box: _chat_lines(one), FREE)
+    eng.look(GAME, True, lambda box: _chat_lines(one), FREE)
     assert len(eng.worker.sent) == 3 and eng.worker.sent[-1].shape[0] == 260   # everything again
 
 
@@ -646,16 +647,16 @@ def test_marking_the_area_again_while_pictures_wait_does_not_stop_the_translatio
     base = list(CHAT)
     one = base[1:] + ["Nea: kto kempit na hukah"]
     for frame in (base, base):
-        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f))
+        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     eng.worker.busy = False
     for frame in (one, one):                               # waits for the gap
-        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f))
+        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     assert eng._pending is not None
     eng.new_area()                                         # marked again: a narrower area
     t[0] = 6.0
     narrow = ["Meg: hi", "Nea: privet"]
     for _ in range(3):
-        eng.look(GAME, True, lambda box: _chat_lines(narrow, size=(300, 260)))
+        eng.look(GAME, True, lambda box: _chat_lines(narrow, size=(300, 260)), FREE)
     assert eng.worker.sent[-1].shape[1] == 300
 
 
@@ -664,21 +665,21 @@ def test_a_resized_window_drops_the_waiting_pictures_of_the_old_size():
     base = list(CHAT)
     one = base[1:] + ["Nea: kto kempit na hukah"]
     for frame in (base, base, one, one):
-        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f))
+        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     t[0] = 6.0
     for _ in range(3):                                     # no new_area(): only the size changed
-        eng.look(GAME, True, lambda box: _chat_lines(one, size=(300, 260)))
+        eng.look(GAME, True, lambda box: _chat_lines(one, size=(300, 260)), FREE)
     assert eng.worker.sent[-1].shape[1] == 300
 
 
 def test_the_daily_cap_counts_the_request_still_under_way():
     eng, t = _engine(min_gap_s=0.0, daily_cap=1)
-    eng.look(GAME, True, lambda box: _chat(1))
-    eng.look(GAME, True, lambda box: _chat(1))
+    eng.look(GAME, True, lambda box: _chat(1), FREE)
+    eng.look(GAME, True, lambda box: _chat(1), FREE)
     assert len(eng.worker.sent) == 1                       # answered, but not yet counted by the window
     t[0] = 10.0
     for seed in (2, 2, 2):
-        eng.look(GAME, True, lambda box, s=seed: _chat(s))
+        eng.look(GAME, True, lambda box, s=seed: _chat(s), FREE)
     assert len(eng.worker.sent) == 1 and eng.status == "cap"
 
 
@@ -710,6 +711,7 @@ def test_too_many_windows_above_dbd_count_as_covered(monkeypatch):
     fake = SimpleNamespace(GetWindow=lambda h, rel: h + 1, IsWindowVisible=lambda h: 0)
     monkeypatch.setattr(window, "IS_WIN", True)
     monkeypatch.setattr(window, "user32", fake, raising=False)
+    monkeypatch.setattr(window, "still_there", lambda game: True)
     for name, value in (("GW_HWNDPREV", 3), ("GWL_EXSTYLE", -20), ("WS_EX_TRANSPARENT", 0x20),
                         ("WS_EX_LAYERED", 0x80000)):
         monkeypatch.setattr(window, name, value, raising=False)
@@ -755,27 +757,27 @@ def test_the_chat_counts_as_seen_only_while_the_area_shows_text():
     eng, _ = _engine()
     empty = np.zeros_like(_chat(1))
     assert not eng.chat_seen and not eng.chat_shown()
-    eng.look(GAME, True, lambda box: _chat(1))
+    eng.look(GAME, True, lambda box: _chat(1), FREE)
     assert eng.chat_seen and eng.chat_shown()
-    eng.look(GAME, True, lambda box: empty)
+    eng.look(GAME, True, lambda box: empty, FREE)
     assert eng.chat_seen                               # one look without text is not "gone" yet
     for _ in range(GONE_LOOKS - 1):
-        eng.look(GAME, True, lambda box: empty)
+        eng.look(GAME, True, lambda box: empty, FREE)
     assert not eng.chat_seen and not eng.chat_shown()
-    eng.look(GAME, True, lambda box: _chat(1))
+    eng.look(GAME, True, lambda box: _chat(1), FREE)
     assert eng.chat_shown()                            # back at once when the chat is
 
 
 def test_no_chat_is_seen_without_the_game_or_under_another_window():
     eng, _ = _engine()
-    eng.look(GAME, True, lambda box: _chat(1))
+    eng.look(GAME, True, lambda box: _chat(1), FREE)
     eng.look(GAME, False, lambda box: _chat(1), region_free=lambda g, box: False)
     assert eng.status == "covered" and not eng.chat_seen
-    eng.look(GAME, True, lambda box: _chat(1))
+    eng.look(GAME, True, lambda box: _chat(1), FREE)
     eng.look(None, False, lambda box: _chat(1))
     assert eng.status == "no_game" and not eng.chat_seen
     eng, _ = _engine(read_background=False)
-    eng.look(GAME, True, lambda box: _chat(1))
+    eng.look(GAME, True, lambda box: _chat(1), FREE)
     eng.look(GAME, False, lambda box: _chat(1))
     assert eng.status == "background" and not eng.chat_seen
 
@@ -810,32 +812,35 @@ def test_a_picture_of_the_game_is_not_chat():
 def test_the_game_behind_a_closed_chat_is_never_sent_and_hides_the_translations():
     eng, t = _engine(min_gap_s=0.0)
     for n in range(12):                                # it keeps moving: every look differs
-        eng.look(GAME, True, lambda box, n=n: _scene(n))
+        eng.look(GAME, True, lambda box, n=n: _scene(n), FREE)
         t[0] += 0.5
     assert eng.worker.sent == [] and not eng.chat_seen and eng._pending is None
     for _ in range(2):
-        eng.look(GAME, True, lambda box: _chat_lines(CHAT, size=(300, 400)))
+        eng.look(GAME, True, lambda box: _chat_lines(CHAT, size=(300, 400)), FREE)
     assert len(eng.worker.sent) == 1 and eng.chat_seen                      # the chat opens: read at once
 
 
 def test_answers_without_any_message_slow_the_requests_down():
-    from fogtranslate.engine import EMPTY_MAX_S, EMPTY_WAIT_S
+    from fogtranslate.engine import EMPTY_MAX_S, EMPTY_SOON_S, EMPTY_WAIT_S
     eng, t = _engine(min_gap_s=0.0, daily_cap=5000)
     for _ in range(2):
-        eng.look(GAME, True, lambda box: _chat(1))
+        eng.look(GAME, True, lambda box: _chat(1), FREE)
     assert len(eng.worker.sent) == 1
     eng.answer(Result([], 0.0))                        # nothing read in what was sent
     assert eng._not_before - t[0] == EMPTY_WAIT_S
     for _ in range(4):
-        eng.look(GAME, True, lambda box: _chat(2))
+        eng.look(GAME, True, lambda box: _chat(2), FREE)
     assert len(eng.worker.sent) == 1                   # the next picture waits
     t[0] += EMPTY_WAIT_S + 0.1
-    eng.look(GAME, True, lambda box: _chat(2))
+    eng.look(GAME, True, lambda box: _chat(2), FREE)
     assert len(eng.worker.sent) == 2
     eng.answer(Result([], 0.0))
     assert eng._not_before - t[0] == 2 * EMPTY_WAIT_S  # twice in a row: twice as long
     for _ in range(10):
         eng.answer(Result([], 0.0))
+    assert eng._not_before - t[0] == EMPTY_SOON_S      # few wasted today: a real message never waits long
+    eng.settings["daily_cap"] = 40
+    eng.answer(Result([], 0.0))
     assert eng._not_before - t[0] == EMPTY_MAX_S       # never longer than this
     t[0] += EMPTY_MAX_S + 0.1
     eng.answer(Result([READ], 0.0))                    # a message was read: back to normal
@@ -923,3 +928,75 @@ def test_http_returns_errors_caps_answers_and_refuses_redirects(monkeypatch):
         server.shutdown()
     with pytest.raises(fhttp.NetError):
         fhttp.request("POST", "http://127.0.0.1:9/nothing", body={}, timeout=2)   # nobody listens
+
+
+def test_a_window_over_the_chat_is_never_sent_with_dbd_in_front_either():
+    eng, t = _engine(min_gap_s=0.0)
+    looked = []
+    for _ in range(6):
+        t[0] += 0.5
+        eng.look(GAME, True, lambda box: looked.append(box) or _chat(1), lambda g, box: False)
+    assert looked == [] and eng.worker.sent == [] and eng.status == "covered"
+    eng.look(GAME, True, lambda box: looked.append(box) or _chat(1))        # no check given = covered
+    assert looked == []
+    answers = iter([True, False] * 6)                                       # came up while the picture was taken
+    for _ in range(6):
+        t[0] += 0.5
+        eng.look(GAME, True, lambda box: looked.append(box) or _chat(1), lambda g, box: next(answers))
+    assert len(looked) == 6 and eng.worker.sent == [] and eng.status == "covered"
+    for _ in range(3):
+        t[0] += 0.5
+        eng.look(GAME, True, lambda box: _chat(1), FREE)
+    assert len(eng.worker.sent) == 1
+
+
+def test_a_game_window_that_moved_or_closed_is_not_read(monkeypatch):
+    from fogtranslate import window
+    game = window.GameWindow(7, (0, 0, 100, 100))
+    state = {"game": True, "iconic": 0, "client": (0, 0, 100, 100)}
+    monkeypatch.setattr(window, "is_game", lambda h: state["game"])
+    monkeypatch.setattr(window, "_client", lambda h: state["client"])
+    monkeypatch.setattr(window, "user32", SimpleNamespace(IsIconic=lambda h: state["iconic"]), raising=False)
+    monkeypatch.setattr(window, "windows_above", lambda h: [])
+    assert window.region_free(game, (0, 0, 10, 10))
+    for change in ({"game": False}, {"iconic": 1}, {"client": (50, 0, 100, 100)}):
+        before = dict(state)
+        state.update(change)
+        assert not window.region_free(game, (0, 0, 10, 10)), change
+        state.update(before)
+
+
+def test_the_chat_opening_again_ends_a_long_pause_after_empty_answers():
+    from fogtranslate.engine import EMPTY_MAX_S, EMPTY_SOON_S
+    eng, t = _engine(min_gap_s=0.0, daily_cap=10)
+    empty = np.full_like(_chat(1), 14)
+    for _ in range(2):
+        eng.look(GAME, True, lambda box: _chat(1), FREE)
+    for _ in range(8):
+        eng.answer(Result([], 0.0))
+    eng.settings["daily_cap"] = 5000
+    eng._not_before = t[0] + EMPTY_MAX_S                  # a long pause runs
+    for _ in range(4):                                    # a flicker of two seconds changes nothing
+        t[0] += 0.5
+        eng.look(GAME, True, lambda box: empty, FREE)
+    eng.look(GAME, True, lambda box: _chat(2), FREE)
+    assert eng._not_before == EMPTY_MAX_S
+    for _ in range(20):
+        t[0] += 0.5
+        eng.look(GAME, True, lambda box: empty, FREE)
+    sent = len(eng.worker.sent)
+    while len(eng.worker.sent) == sent:
+        t[0] += 0.5
+        eng.look(GAME, True, lambda box: _chat(3), FREE)
+    assert t[0] <= EMPTY_SOON_S + 1
+
+
+def test_an_open_chat_does_not_shorten_the_pause_after_an_error():
+    eng, t = _engine(min_gap_s=0.0)
+    eng.answer(Result([], 0.0))
+    eng.answer(TranslateError("quota"))
+    until = eng._not_before
+    eng._no_chat_since = t[0]
+    t[0] += 20
+    eng.look(GAME, True, lambda box: _chat(1), FREE)
+    assert eng._not_before == until

@@ -24,6 +24,7 @@ ERRORS = {
     "answer": N_("Could not read the service's answer."),
     "model": N_("Model not found – check the name (Ollama: \"ollama pull <model>\")."),
     "server": N_("Ollama is not running (or a different port is set)."),
+    "busy": N_("The service is overloaded or has a problem – trying again soon."),
     "other": N_("Unexpected error (see log)."),
 }
 NOTICES = {

@@ -57,7 +57,7 @@ def simulate(rate, n, latency, service="claude"):
         img = _chat_lines([msgs[i] for i in ids])
         frames[id(img)] = (img, ids)
         before = stats["requests"]
-        eng.look(GAME, True, lambda box: img)
+        eng.look(GAME, True, lambda box: img, lambda g, b: True)
         if stats["requests"] > before:
             done_at = t[0] + latency
         if done_at is not None and t[0] >= done_at:

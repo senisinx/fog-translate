@@ -34,8 +34,9 @@ nebeneinander.
 
 ## Was das Programm tut – und was nicht
 
-- Liest **nur Bildschirmpixel** des markierten Bereichs (wie OBS oder Discord-Bildschirmfreigabe). Ist DBD im
-  Hintergrund, nur solange kein anderes Fenster über dem Chat liegt (abschaltbar; im Zweifel gilt der Chat als verdeckt).
+- Liest **nur Bildschirmpixel** des markierten Bereichs (wie OBS oder Discord-Bildschirmfreigabe). Nur
+  solange kein anderes Fenster über dem Chat liegt, seit 0.13 auch mit DBD im Vordergrund (Benachrichtigung,
+  angeheftetes Fenster); im Zweifel gilt der Chat als verdeckt. Lesen im Hintergrund ist abschaltbar.
 - **Keine Eingaben ans Spiel**, kein Zugriff auf den Spielprozess, keine Spieldateien. Es schreibt nichts in den
   Chat.
 - Das Übersetzungsfenster ist in Screenshots und Aufnahmen sichtbar; wer das nicht will, setzt das Häkchen
@@ -45,6 +46,8 @@ nebeneinander.
 - **Internet:** nur zum gewählten Dienst (siehe unten). Gesendet wird das Bild des markierten Bereichs – **es kann
   Spielernamen und Nachrichten anderer Spieler zeigen** – und die Zielsprache. Nur wenn sich dort etwas geändert
   hat, höchstens alle 2 s (Gemini: 6,5 s), höchstens 300 Anfragen am Tag (einstellbar im Fenster: „Daily limit“, 10–5000; danach Pause bis Mitternacht).
+  Findet der Dienst keine Nachricht, macht das Programm eine Pause: höchstens 30 s, und erst wenn heute schon ein
+  Viertel des Tageslimits so verbraucht ist, bis zu 5 Minuten (geht der Chat neu auf, wieder höchstens 30 s).
 - Ein Cloud-Dienst sendet erst, wenn sein Hinweis bestätigt ist – auch beim Wechsel des Dienstes während des
   Laufens (sonst stoppt das Programm). Antworten, die der Dienst berechnet, aber nicht lesbar sind, zählen
   zum Tageslimit.
@@ -95,11 +98,12 @@ Bildausschnitt einmal. Keys gehen auch über `ANTHROPIC_API_KEY` bzw. `GEMINI_AP
 
 ## Bedienung
 
-- **Fenster:** Oben steht, was das Programm gerade tut (Punkt: grau = gestoppt, grün = liest, gelb = wartet, rot =
-  Fehler), darunter der nächste Schritt – fehlt etwas, führt **Show me** an die Stelle, und der Knopf für den
-  nächsten Schritt ist blau. Darunter drei Reiter: **Translations** (die übersetzten Nachrichten), **Service**
-  (Zielsprache, Dienst, Modell, Key, Tageslimit, Hinweis, Test) und **Options** (Übersetzungsfenster, Verhalten,
-  Sprache, Aussehen, Assistent).
+- **Fenster** (seit 0.13 neu): Links die Seitenleiste mit den drei Seiten **Translations** (die übersetzten
+  Nachrichten mit Sprache und Uhrzeit), **Service** (Dienst, Modell, Zielsprache, Key, Hinweis, Tageslimit, Test) und
+  **Options** (Übersetzungsfenster, Verhalten, Sprache, Aussehen), darunter Verbrauch, Assistent und Updates. Oben
+  steht, was das Programm gerade tut (Punkt: grau = gestoppt, grün = liest, gelb = wartet, rot = Fehler), unten der
+  nächste Schritt – fehlt etwas, führt **Show me** an die Stelle. Der Knopf, der jetzt dran ist, ist orange.
+- **Show last capture** öffnet neben den Nachrichten genau das Bild, das zuletzt gesendet wurde.
 - **Start** führt zum fehlenden Schritt, statt mit einem Fehler zu enden: ohne bestätigten Hinweis oder Key zeigt es
   die Stelle, ohne markierten Bereich öffnet es das Markieren und startet danach. Ein eingetippter, noch nicht
   gespeicherter Key wird dabei übernommen (Enter im Feld speichert ihn auch).
@@ -119,7 +123,7 @@ Bildausschnitt einmal. Keys gehen auch über `ANTHROPIC_API_KEY` bzw. `GEMINI_AP
   kommen mit dem Chat wieder. Abschaltbar: „Show translations only while the chat is visible“.
 - **Infobereich (Tray):** Fenster zeigen, Start/Stop, Übersetzungen aus/ein, Beenden. Mit „Keep running in the tray
   when I close the window“ läuft das Programm weiter, wenn du das Fenster schließt.
-- Unten steht, wie lange die letzte Antwort gebraucht hat.
+- Über den Nachrichten steht, ob das Spiel gefunden ist und wie lange die letzte Antwort gebraucht hat.
 
 ## Updates
 

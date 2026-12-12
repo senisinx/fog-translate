@@ -14,7 +14,7 @@ from PySide6.QtCore import QPoint, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from . import geometry
+from . import geometry, theme
 from .i18n import tr
 
 AMBER = QColor(255, 196, 92)
@@ -94,6 +94,8 @@ class RegionPicker(QWidget):
         super().__init__(None, Qt.WindowType.Window)
         self.setWindowTitle(title or tr("Mark chat area"))
         h, w = np.asarray(picture).shape[:2]
+        self.setObjectName("window")
+        self.setStyleSheet(theme.sheet())
         self.view = geometry.window_space(w, h)
         self._done = done
         self._finished = False
@@ -104,6 +106,7 @@ class RegionPicker(QWidget):
         hint.setWordWrap(True)
         self.save_btn = QPushButton(tr("Save"), clicked=self.save)
         self.save_btn.setDefault(True)
+        self.save_btn.setStyleSheet(theme.button("primary"))
         cancel = QPushButton(tr("Cancel"), clicked=self.cancel)
         buttons = QHBoxLayout()
         buttons.addStretch(1)

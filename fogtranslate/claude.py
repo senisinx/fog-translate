@@ -135,4 +135,4 @@ def _error(status: int, data: dict) -> TranslateError:
         return TranslateError("model", str(status))
     if status == 400 and "credit" in _message(data).lower():
         return TranslateError("quota", "credit")
-    return TranslateError("other", str(status))
+    return TranslateError("busy" if status >= 500 else "other", str(status))
