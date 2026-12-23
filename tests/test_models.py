@@ -1,0 +1,235 @@
+"""The model is found out from the service – the same way for Claude, Gemini and Ollama (0.14)."""
+import json
+
+import pytest
+
+from fogtranslate import claude, gemini, http, models, ollama, services
+from fogtranslate.config import Settings
+from fogtranslate.translate import Result, TranslateError
+
+
+def _yes(**more):
+    return {"image_input": {"supported": True}, "structured_outputs": {"supported": True},
+            "effort": {"supported": True, "low": {"supported": True}}, **more}
+
+
+def _claude(mid, line, created, lifecycle="active", **caps):
+    return {"id": mid, "line": line, "created_at": created, "lifecycle": lifecycle, "display_name": mid.title(),
+            "capabilities": _yes(**caps)}
+
+
+CLAUDE = {"data": [
+    _claude("claude-opus-6", "opus", "2027-05-01"), _claude("claude-fable-6", "fable", "2027-04-01"),
+    _claude("claude-haiku-7", "haiku", "2027-03-01", image_input={"supported": False}),
+    _claude("claude-haiku-6", "haiku", "2027-02-01"), _claude("claude-sonnet-6", "sonnet", "2027-01-01"),
+    _claude("claude-haiku-5-5", "haiku", "2026-10-07", "deprecated"),
+    _claude("claude-haiku-4-5", "haiku", "2025-10-01", "retired")]}
+GEMINI = {"models": [
+    {"name": "models/" + n, "displayName": n, "supportedGenerationMethods": ["generateContent"]} for n in (
+        "gemini-2.5-flash", "gemini-3.10-flash", "gemini-3.8-flash", "gemini-4-flash-preview", "gemini-3.5-flash-lite",
+        "gemini-3.1-pro-preview", "gemini-3.1-pro-preview-customtools", "gemini-9-flash-image", "gemini-9-flash-tts",
+        "gemini-4-live", "gemini-helium", "gemini-flash-latest", "gemma-3-27b-it")]
+    + [{"name": "models/gemini-embedding-001", "supportedGenerationMethods": ["embedContent"]}]}
+OLLAMA = {"models": [
+    {"name": "llama3:8b", "capabilities": ["completion"]}, {"name": "llava:34b", "capabilities": ["vision"]},
+    {"name": "big-vision:cloud", "capabilities": ["vision"]},
+    {"name": "far:1b", "capabilities": ["vision"], "remote_host": "https://ollama.com"},
+    {"name": "gemma3:4b", "capabilities": ["completion", "vision"]}]}
+SERVICES = {"claude": (claude, CLAUDE, "claude-haiku-6"), "gemini": (gemini, GEMINI, "gemini-3.10-flash"),
+            "ollama": (ollama, OLLAMA, "gemma3:4b")}
+
+
+def _found(service):
+    module, answer, _ = SERVICES[service]
+    return module.available("k" if service != "ollama" else 11434, lambda *a: (200, answer))
+
+
+class Service:
+    """Answers for the models in ``there``; every other one gets ``error``."""
+
+    def __init__(self, service, there, wanted=models.AUTO, error=("model", "404"), found=None):
+        module = SERVICES[service][0]
+        self.there, self.error, self.asked, self.lists = set(there), error, [], 0
+        self.found = _found(service) if found is None else found
+        self.chooser = models.Chooser(wanted, self.build, self.available, module.rank, module.offline)
+
+    def build(self, model):
+        outer = self
+
+        class T:
+            def request(self, img):
+                outer.asked.append(model)
+                if model not in outer.there:
+                    raise TranslateError(*outer.error)
+                return Result([], 0.0)
+        return T()
+
+    def available(self):
+        self.lists += 1
+        if isinstance(self.found, Exception):
+            raise self.found
+        return self.found
+
+
+@pytest.mark.parametrize("service", SERVICES)
+def test_automatic_takes_the_best_model_the_service_offers(service):
+    best = SERVICES[service][2]
+    s = Service(service, [best])
+    s.chooser.request(None)
+    s.chooser.request(None)
+    assert s.asked == [best, best] and s.lists == 1 and s.chooser.model == best and not s.chooser.replaced
+
+
+@pytest.mark.parametrize("service,gone,then", [
+    ("claude", "claude-haiku-5-1", "claude-haiku-6"), ("gemini", "gemini-1.5-flash", "gemini-3.10-flash"),
+    ("gemini", "gemini-2.0-flash-lite", "gemini-3.5-flash-lite"), ("claude", "claude-opus-4-1", "claude-opus-6"),
+    ("ollama", "removed:7b", "gemma3:4b")])
+def test_a_model_the_user_picked_that_is_gone_is_replaced_by_its_like(service, gone, then):
+    s = Service(service, [then], gone)
+    s.chooser.request(None)
+    assert s.asked == [gone, then] and s.chooser.model == then and s.chooser.replaced == gone
+    s.chooser.request(None)
+    assert s.asked == [gone, then, then]
+
+
+@pytest.mark.parametrize("service,second", [("claude", "claude-haiku-5-5"), ("gemini", "gemini-3.8-flash"),
+                                            ("ollama", "llava:34b")])
+def test_a_listed_model_that_is_refused_makes_way_for_the_next(service, second):
+    s = Service(service, [second])                    # e.g. "no longer available to new users", but still listed
+    s.chooser.request(None)
+    assert s.asked == [SERVICES[service][2], second]
+
+
+@pytest.mark.parametrize("service", SERVICES)
+def test_a_model_that_goes_away_while_running_is_replaced(service):
+    best = SERVICES[service][2]
+    s = Service(service, [best])
+    s.chooser.request(None)
+    s.there = {x["id"] for x in s.found} - {best}
+    s.chooser.request(None)
+    assert s.chooser.model != best and s.lists == 2
+
+
+@pytest.mark.parametrize("service", SERVICES)
+def test_when_nothing_works_the_error_says_so_after_a_few_tries(service):
+    s = Service(service, [])
+    with pytest.raises(TranslateError) as e:
+        s.chooser.request(None)
+    assert e.value.kind == "model" and 1 <= len(s.asked) <= models.MAX_TRIES
+
+
+@pytest.mark.parametrize("kind", ["key", "quota", "net", "busy", "refused", "answer"])
+def test_other_errors_never_change_the_model(kind):
+    s = Service("claude", [], error=(kind, ""))
+    with pytest.raises(TranslateError) as e:
+        s.chooser.request(None)
+    assert e.value.kind == kind and s.asked == ["claude-haiku-6"]
+
+
+def test_a_new_model_that_does_not_take_our_request_stays_in_its_family():
+    s = Service("claude", ["claude-sonnet-6"], error=("other", "400"))
+    with pytest.raises(TranslateError):
+        s.chooser.request(None)
+    assert s.asked == ["claude-haiku-6", "claude-haiku-5-5"]          # not on to a dearer line
+    s = Service("claude", ["claude-haiku-6"], error=("other", "400"))
+    s.chooser.request(None)
+    s.there = set()
+    with pytest.raises(TranslateError):                               # it worked before: an odd picture, not the model
+        s.chooser.request(None)
+    assert s.asked == ["claude-haiku-6"] * 2
+
+
+def test_without_a_list_a_known_name_is_tried_and_without_ollama_nothing():
+    for service, name in (("claude", "claude-haiku-5-5"), ("gemini", "gemini-flash-latest")):
+        s = Service(service, [name], found=TranslateError("busy", "503"))
+        s.chooser.request(None)
+        assert s.asked == [name]
+    s = Service("ollama", [], found=TranslateError("server"))
+    with pytest.raises(TranslateError) as e:
+        s.chooser.request(None)
+    assert e.value.kind == "server" and s.asked == []
+
+
+def test_ranking():
+    c, g = _found("claude"), _found("gemini")
+    assert [m for _, m in claude.rank(c, "auto")] == ["claude-haiku-6", "claude-haiku-5-5", "claude-sonnet-6"]
+    assert [m for _, m in claude.rank(c, "claude-opus-latest")][:2] == ["claude-opus-6", "claude-sonnet-6"]
+    assert [m for _, m in gemini.rank(g, "auto")] == [
+        "gemini-3.10-flash", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-4-flash-preview",
+        "gemini-3.5-flash-lite", "gemini-helium"]                     # never Pro (costs) unasked
+    assert gemini.rank(g, "gemini-pro-latest")[0][1] == "gemini-3.1-pro-preview"
+    assert gemini.rank(g, "gemini-flash-lite-latest")[0][1] == "gemini-3.5-flash-lite"
+
+
+def test_a_model_ollama_runs_elsewhere_is_never_offered():
+    assert [m["id"] for m in _found("ollama")] == ["llava:34b", "gemma3:4b"]
+    assert ollama.installed_models(get=lambda *a: (200, OLLAMA)) == ["gemma3:4b", "llama3:8b", "llava:34b"]
+
+
+def test_an_older_ollama_is_asked_model_by_model():
+    def ask(method, url, headers, body, timeout):
+        if url.endswith("/api/tags"):
+            return 200, {"models": [{"name": "a:1"}, {"name": "b:1"}, {"name": "qwen2.5vl:3b"}]}
+        return 200, {"a:1": {"capabilities": ["vision"]}, "b:1": {"capabilities": ["completion"]}}.get(body["model"], {})
+    assert [m["id"] for m in ollama.available(11434, ask)] == ["a:1", "qwen2.5vl:3b"]
+
+
+@pytest.mark.parametrize("module", [claude, gemini])
+def test_the_list_costs_no_picture_and_keeps_the_key_in_the_header(module):
+    calls = []
+
+    def get(method, url, headers, body, timeout):
+        calls.append((method, url, headers, body))
+        return 401, {}
+    with pytest.raises(TranslateError) as e:
+        module.available("sk-secret", get)
+    method, url, headers, body = calls[0]
+    assert e.value.kind == "key" and method == "GET" and body is None and url.startswith(module.HOST + "/")
+    assert "sk-secret" not in url and "sk-secret" in json.dumps(headers)
+
+    def silent(*a):
+        raise http.NetError("TimeoutError")
+    with pytest.raises(TranslateError) as e:
+        module.available("k", silent)
+    assert e.value.kind == "net"
+    for junk in ({}, {"data": None, "models": None}, {"data": [1, {}], "models": [1, {}]}):
+        assert module.available("k", lambda *a: (200, junk)) == []
+
+
+def test_gemini_says_in_words_that_a_model_is_gone():
+    for status, text, kind in ((404, "", "model"), (400, "This model is no longer available to new users.", "model"),
+                               (400, "Invalid argument", "other")):
+        assert gemini._error(status, {"error": {"message": text}}).kind == kind
+
+
+def test_old_settings_become_automatic_once(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"claude_model": "claude-opus-5-5", "gemini_model": "gemini-flash-latest",
+                                "ollama_model": "gemma3:12b"}), encoding="utf-8")
+    s = Settings(str(tmp_path))
+    assert (s["claude_model"], s["gemini_model"], s["ollama_model"]) == ("claude-opus-latest", "auto", "gemma3:12b")
+    s["claude_model"] = "claude-haiku-5-5"            # picked by name from the list now: stays
+    s.save()
+    assert Settings(str(tmp_path))["claude_model"] == "claude-haiku-5-5"
+
+
+def test_a_fresh_installation_names_no_version():
+    s = Settings()
+    assert all(s[key] == models.AUTO for key in services.MODEL_SETTING.values())
+    for service in services.SERVICES:
+        assert services.model_choices(service)[0][0] == models.AUTO
+    assert all(models.is_open(m) for x in ("claude", "gemini") for m, _ in services.model_choices(x))
+
+
+def test_the_list_in_the_window(monkeypatch):
+    s = Settings()
+    assert services.list_models(s, "claude").kind == "key"
+    s.session_keys["claude"] = "k"
+    monkeypatch.setattr(claude, "available", lambda key: [{"id": "claude-x", "label": "Claude X"}])
+    assert services.list_models(s, "claude") == [("claude-x", "Claude X")]
+
+
+def test_costs_of_unknown_models_are_estimated_by_their_line():
+    usage = {"input_tokens": 1_000_000}
+    assert claude.cost_usd("claude-haiku-9", usage) == 0.10 and claude.cost_usd("claude-opus-9", usage) == 4.0
+    assert claude.cost_usd("claude-haiku-4-5-20251001", usage) == 1.0

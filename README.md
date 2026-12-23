@@ -55,7 +55,12 @@ nebeneinander.
 
 ## Dienste
 
-Am schnellsten übersetzen **Claude Haiku 5.5** und **Gemini Flash-Lite**; Claude Opus 5.5 liest schwierige
+**Modell: „Automatic“ (Standard, seit 0.14).** Das Programm fragt den gewählten Dienst, welche Modelle es gerade gibt,
+und nimmt das passende: bei Claude das neueste Haiku, bei Gemini das neueste Flash, bei Ollama ein installiertes
+Bildmodell. Gibt es ein Modell nicht mehr – auch ein selbst gewähltes –, nimmt es von selbst das nächste ähnliche und
+sagt, welches. „Load models“ zeigt alle Modelle, die der Dienst anbietet. Für die Liste wird kein Bild gesendet.
+
+Am schnellsten übersetzen **Claude Haiku** und **Gemini Flash-Lite**; Claude Opus liest schwierige
 Schriften am zuverlässigsten, braucht aber länger.
 
 | Dienst | Was du brauchst | Kosten | Daten |
@@ -65,8 +70,8 @@ Schriften am zuverlässigsten, braucht aber länger.
 | **Ollama** (lokal) | [Ollama](https://ollama.com) + Bildmodell, z. B. `ollama pull qwen2.5vl:7b` (≈ 6 GB, Grafikkarte ≥ 8 GB) oder `gemma3:4b` | gratis | bleiben auf dem PC |
 
 Bei Ollama spricht das Programm nur mit `127.0.0.1` (Port einstellbar, Standard 11434), auch an einem
-eingestellten Proxy vorbei – das Bild verlässt den PC nicht. „Load local models“
-füllt die Liste mit den installierten Modellen.
+eingestellten Proxy vorbei – das Bild verlässt den PC nicht. „Load models“
+füllt die Liste mit den installierten Modellen; Cloud-Modelle von Ollama werden dabei ausgelassen.
 
 Seit 0.12 spricht das Programm Claude direkt an (ohne das Anthropic-SDK): 16 Pakete weniger, schnellerer Start.
 Schreiben alle gleichzeitig, gehen mehrere Chat-Bilder in einer Anfrage in Spalten nebeneinander statt in einer

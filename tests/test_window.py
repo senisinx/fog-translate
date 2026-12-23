@@ -23,10 +23,10 @@ def _pick(win, service):
 def test_switching_services(app):
     win = MainWindow(Settings())
     _pick(win, "ollama")
-    assert win.key.isHidden() and not win.local_btn.isHidden() and win.accept.isHidden()
+    assert win.key.isHidden() and not win.models_btn.isHidden() and win.accept.isHidden()
     assert win.model.isEditable()
     _pick(win, "gemini")
-    assert not win.key.isHidden() and win.local_btn.isHidden()
+    assert not win.key.isHidden() and not win.models_btn.isHidden()
     assert "aistudio.google.com" in win.key_link.text()
     win.model.setCurrentIndex(win.model.findData("gemini-flash-lite-latest"))
     win.model.activated.emit(win.model.currentIndex())
@@ -436,14 +436,14 @@ def test_local_models_are_asked_for_in_a_thread(app, monkeypatch):
         gate.wait(5)
         return ["gemma3:4b", "llava:34b"]
     monkeypatch.setattr(ollama, "installed_models", slow)
-    win._load_local_models()                          # returns at once although the server has not answered
-    assert not win.local_btn.isEnabled()
+    win._load_models()                          # returns at once although the server has not answered
+    assert not win.models_btn.isEnabled()
     gate.set()
     deadline = time.monotonic() + 5
     while win.model.findData("llava:34b") < 0 and time.monotonic() < deadline:
         win._pump()
         time.sleep(0.01)
-    assert asked == ["models"] and win.model.findData("llava:34b") >= 0 and win.local_btn.isEnabled()
+    assert asked == ["models"] and win.model.findData("llava:34b") >= 0 and win.models_btn.isEnabled()
     win.close()
 
 
@@ -495,4 +495,30 @@ def test_reading_older_messages_is_not_interrupted_by_a_new_one(app):
     win._render_history()
     app.processEvents()
     assert bar.value() == 200
+    win.close()
+
+
+def test_the_window_says_when_the_users_model_is_gone_and_which_one_is_used(app):
+    from types import SimpleNamespace
+    win = MainWindow(Settings())
+    said = []
+    win._say = lambda text, *a: said.append(text)
+    win.running = True
+    win.engine.worker = SimpleNamespace(busy=False, translator=SimpleNamespace(model="gemini-9-flash", replaced="old-1"))
+    win._show_cells()
+    win._show_cells()
+    assert len(said) == 1 and "old-1" in said[0] and "gemini-9-flash" in said[0]        # once, not 5× a second
+    assert win.cell_service.text() == "gemini-9-flash"
+    win.running = False
+    win.close()
+
+
+def test_a_failed_model_list_is_told_and_changes_nothing(app):
+    from fogtranslate.translate import TranslateError
+    win = MainWindow(Settings())
+    before = win.model.count()
+    win._models_loaded("claude", TranslateError("key"))
+    assert win.model.count() == before and win.models_btn.isEnabled()
+    win._models_loaded("claude", [("claude-x-9", "Claude X 9")])
+    assert win.model.findData("claude-x-9") > 0 and win.settings["claude_model"] == "auto"
     win.close()

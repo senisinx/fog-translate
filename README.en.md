@@ -44,7 +44,12 @@ side. Unofficial fan tool, not affiliated with Behaviour Interactive.
 
 ## Services
 
-Fastest are **Claude Haiku 5.5** and **Gemini Flash-Lite**; Claude Opus 5.5 reads difficult scripts most
+**Model: "Automatic" (default, since 0.14).** The program asks the chosen service which models it has right now and takes
+the right one: the newest Haiku for Claude, the newest Flash for Gemini, an installed vision model for Ollama. If a
+model is gone – also one you picked yourself – it takes the next similar one and tells you which. "Load models" shows
+every model the service offers. No picture is sent for the list.
+
+Fastest are **Claude Haiku** and **Gemini Flash-Lite**; Claude Opus reads difficult scripts most
 reliably but takes longer.
 
 | Service | What you need | Cost | Data |
@@ -54,8 +59,8 @@ reliably but takes longer.
 | **Ollama** (local) | [Ollama](https://ollama.com) + a vision model, e.g. `ollama pull qwen2.5vl:7b` (≈ 6 GB, GPU with 8 GB+) or `gemma3:4b` | free | stays on your PC |
 
 With Ollama the program only talks to `127.0.0.1` (port configurable, default 11434), never through a proxy –
-the picture never leaves your PC. "Load local models" fills
-the list with your installed models.
+the picture never leaves your PC. "Load models" fills
+the list with your installed models; Ollama's cloud models are left out.
 
 Since 0.12 the program talks to Claude directly (without the Anthropic SDK): 16 fewer packages, a faster start.
 When everybody types at once, several chat pictures go into one request side by side in columns instead of one

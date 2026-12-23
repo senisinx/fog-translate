@@ -6,6 +6,7 @@ free tier Google may use what is sent to improve its products – the UI says so
 from __future__ import annotations
 
 import base64
+import re
 import time
 
 from . import http
@@ -14,12 +15,16 @@ from .translate import SCHEMA, SYSTEM, Result, TranslateError, answer_lines, ins
 
 NAME = "gemini"
 HOST = "https://generativelanguage.googleapis.com"
-MODELS = {
-    "gemini-flash-latest": N_("Gemini Flash (recommended)"),
+CHOICES = {                      # besides "Automatic", which is the newest Flash
     "gemini-flash-lite-latest": N_("Gemini Flash-Lite (fastest, weaker)"),
-    "gemini-pro-latest": N_("Gemini Pro (best quality, small free quota)"),
+    "gemini-pro-latest": N_("Gemini Pro (best quality, paid only)"),
 }
-DEFAULT_MODEL = "gemini-flash-latest"
+DEFAULT_MODEL = "gemini-flash-latest"      # Google's own alias – used only when there is no list to be had
+FAMILIES = ("flash", "flash-lite", "pro")
+_NAME = re.compile(r"gemini-(\d+(?:\.\d+)?)-(flash-lite|flash|pro)(-\d{3})?(-preview(?:-[\d-]+)?)?")
+_NOT_CHAT = ("image", "tts", "live", "audio", "embedding", "robotics", "computer", "customtools", "pro", "video",
+             "latest", "thinking", "exp")      # words in the names of models for something else (or of no use here)
+LIST_TIMEOUT_S = 10.0
 TIMEOUT_S = 15.0                 # an answer takes about 2 s; one took 56 s and held up the whole chat (0.12)
 TIMEOUT_PRO_S = 45.0             # the Pro models think longer
 RETRY_WAIT_S = 1.0               # before the one retry (no answer, or the service is overloaded)
@@ -28,6 +33,50 @@ _MODEL_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-.")
 
 def valid_model(name: str) -> bool:
     return bool(name) and len(name) <= 64 and set(name) <= _MODEL_CHARS
+
+
+def available(api_key: str, get=http.request) -> list[dict]:
+    """The models that answer ``generateContent`` and read pictures as far as the name tells (the list does not
+    say), newest first; TranslateError."""
+    try:
+        status, data = get("GET", HOST + "/v1beta/models?pageSize=1000", {"x-goog-api-key": api_key}, None,
+                           LIST_TIMEOUT_S)
+    except http.NetError as e:
+        raise TranslateError("net", str(e)) from None
+    if status != 200:
+        raise _error(status, data)
+    found = []
+    for m in data.get("models") if isinstance(data.get("models"), list) else []:
+        if not isinstance(m, dict) or "generateContent" not in (m.get("supportedGenerationMethods") or []):
+            continue
+        name = str(m.get("name", "")).removeprefix("models/")
+        hit = _NAME.fullmatch(name)
+        if hit:
+            family, version, stable = hit[2], tuple(int(x) for x in hit[1].split(".")), not hit[4]
+        elif valid_model(name) and name.startswith("gemini-") and not any(w in name for w in _NOT_CHAT + FAMILIES):
+            family, version, stable = "other", (0,), "preview" not in name      # a new kind of name
+        else:
+            continue
+        found.append({"id": name, "label": str(m.get("displayName") or name)[:60], "family": family,
+                      "version": version, "stable": stable})
+    return sorted(found, key=lambda m: (m["version"], m["stable"], -len(m["id"])), reverse=True)
+
+
+def _family(wanted: str) -> str:
+    return next((f for f in ("flash-lite", "flash", "pro") if "-" + f in wanted), "flash")
+
+
+def rank(found: list[dict], wanted: str) -> list[tuple[str, str]]:
+    """Best first: the wanted family (finished models before previews), then the free ones, never Pro unasked."""
+    first = _family(wanted)
+    families = (first, *(f for f in ("flash", "flash-lite", "other") if f != first))
+    return [(f, m["id"]) for f in families for stable in (True, False) for m in found
+            if m["family"] == f and m["stable"] is stable]
+
+
+def offline(wanted: str) -> list[tuple[str, str]]:
+    family = _family(wanted)
+    return [(family, "gemini-" + family + "-latest")]
 
 
 def _openapi(schema):
@@ -115,6 +164,8 @@ def _error(status: int, data: dict) -> TranslateError:
         return TranslateError("key", str(status))
     if status == 429:
         return TranslateError("quota", str(status))
-    if status == 404:
+    gone = re.search(r"\bmodel", _message(data), re.I) and re.search(r"not found|no longer|not supported|deprecated",
+                                                                      _message(data), re.I)
+    if status == 404 or (status == 400 and gone and "response" not in _message(data)):
         return TranslateError("model", str(status))
     return TranslateError("busy" if status >= 500 else "other", str(status))

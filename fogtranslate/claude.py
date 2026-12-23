@@ -19,22 +19,80 @@ NAME = "claude"
 HOST = "https://api.anthropic.com"
 URL = HOST + "/v1/messages"
 API_VERSION = "2026-10-21"              # the ``anthropic-version`` header the SDK 2.7.0 sent
-MODELS = {                       # id → (label, $ per 1M input, $ per 1M output)
-    "claude-opus-5-5": (N_("Claude Opus 5.5 (best quality)"), 4.00, 20.00),
-    "claude-sonnet-5-5": (N_("Claude Sonnet 5.5 (faster)"), 2.00, 10.00),
-    "claude-haiku-5-5": (N_("Claude Haiku 5.5 (recommended: fastest, cheapest)"), 0.10, 0.50),
+CHOICES = {                      # besides "Automatic", which is the newest Haiku: fast and cheap (Saru, 10.11.2026)
+    "claude-sonnet-latest": N_("Claude Sonnet (better, dearer)"),
+    "claude-opus-latest": N_("Claude Opus (best quality)"),
 }
-DEFAULT_MODEL = "claude-haiku-5-5"      # fast and cheap – a chat should not wait (Saru, 10.11.2026)
+LINES = ("haiku", "sonnet", "opus")     # by price; dearer lines are used only when picked by name
+OFFLINE = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6"}   # no list to be had
+PRICES = {                       # $ per 1M input, $ per 1M output – by line, for the estimate (exceptions by id)
+    "haiku": (0.10, 0.50), "sonnet": (2.00, 10.00), "opus": (4.00, 20.00), "fable": (8.00, 40.00),
+    "claude-haiku-4-5": (1.00, 5.00), "claude-sonnet-4-6": (3.00, 15.00),
+}
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-FALLBACK_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")   # models that take the server-side fallbacks
+FALLBACK_MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5")   # models that take the server-side fallbacks
 TIMEOUT_S = 60.0
+LIST_TIMEOUT_S = 10.0
+_MODEL_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-.")
 RETRY_STATUS = (408, 409, 429)          # … and every 5xx – what the SDK retried
 RETRY_WAIT_S = 0.5                      # the SDK's first back-off (with up to 25 % jitter)
 MAX_RETRY_AFTER_S = 8.0                 # a longer "retry-after" is not waited for: the engine pauses instead
 
 
+def valid_model(name: str) -> bool:
+    return name.startswith("claude-") and len(name) <= 64 and set(name) <= _MODEL_CHARS
+
+
+def _line(name: str) -> str:
+    """The line in a name – only for a model that is in no list any more (the list has the field ``line``)."""
+    return next((w for w in (*LINES, "fable") if w in name), "")
+
+
+def available(api_key: str, get=http.request) -> list[dict]:
+    """The models this key can use that read pictures and answer in our form (newest first); TranslateError."""
+    try:
+        status, data = get("GET", HOST + "/v1/models?limit=1000",
+                           {"Authorization": "Bearer " + api_key, "anthropic-version": API_VERSION}, None,
+                           LIST_TIMEOUT_S)
+    except http.NetError as e:
+        raise TranslateError("net", str(e)) from None
+    if status != 200:
+        raise _error(status, data)
+
+    def can(caps, *path):
+        for name in path:
+            caps = caps.get(name) if isinstance(caps, dict) else None
+        return isinstance(caps, dict) and caps.get("supported") is True
+    found = []
+    for m in data.get("data") if isinstance(data.get("data"), list) else []:
+        caps = m.get("capabilities") if isinstance(m, dict) else None
+        if (caps and valid_model(str(m.get("id", ""))) and m.get("lifecycle", "active") != "retired"
+                and can(caps, "image_input") and can(caps, "structured_outputs") and can(caps, "effort", "low")):
+            found.append({"id": m["id"], "label": str(m.get("display_name") or m["id"])[:60], "line": m.get("line") or "",
+                          "active": m.get("lifecycle", "active") == "active", "created": str(m.get("created_at", ""))})
+    return sorted(found, key=lambda m: m["created"], reverse=True)
+
+
+def rank(found: list[dict], wanted: str) -> list[tuple[str, str]]:
+    """Best first: the wanted line, then cheaper ones; "Automatic" is Haiku and, only without one, Sonnet."""
+    line = next((m["line"] for m in found if m["id"] == wanted), "") or _line(wanted)
+    lines = (line, *(x for x in reversed(LINES) if line not in LINES or LINES.index(x) < LINES.index(line)))
+    if not line:
+        lines = LINES[:2]
+    elif line == LINES[0]:
+        lines = LINES[:2]
+    return [(x, m["id"]) for x in lines for on in (True, False) for m in found
+            if m["line"] == x and m["active"] is on]
+
+
+def offline(wanted: str) -> list[tuple[str, str]]:
+    line = _line(wanted) or LINES[0]
+    return [(line, OFFLINE.get(line, OFFLINE["opus"]))]
+
+
 def cost_usd(model: str, usage) -> float:
-    _, p_in, p_out = MODELS.get(model, MODELS[DEFAULT_MODEL])
+    p_in, p_out = next((p for name, p in PRICES.items() if name.startswith("claude-") and model.startswith(name)),
+                       PRICES.get(_line(model), PRICES["fable"]))
     u = usage if isinstance(usage, dict) else {}
     n_in = (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0) * 1.25
     n_in += (u.get("cache_read_input_tokens") or 0) * 0.1
@@ -44,11 +102,11 @@ def cost_usd(model: str, usage) -> float:
 class Translator:
     """``post`` (like ``http.exchange``) and ``sleep`` are injectable for tests."""
 
-    def __init__(self, api_key: str, model: str = DEFAULT_MODEL, target: str = "de", post=None, sleep=time.sleep):
+    def __init__(self, api_key: str, model: str = OFFLINE["haiku"], target: str = "de", post=None, sleep=time.sleep):
         if not api_key:
             raise TranslateError("key")
         self._key = api_key
-        self.model = model if model in MODELS else DEFAULT_MODEL
+        self.model = model if valid_model(model) else OFFLINE["haiku"]
         self.target = target
         self._post = post or http.exchange
         self._sleep = sleep

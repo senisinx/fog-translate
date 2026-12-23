@@ -7,7 +7,7 @@ import os
 import sys
 import tempfile
 
-from . import geometry, i18n, services, theme, translate
+from . import geometry, i18n, models, services, theme, translate
 
 log = logging.getLogger(__name__)
 APP_DIR = "FogTranslate"
@@ -18,9 +18,10 @@ DEFAULTS = {
     "region_space": "",              # "window" – a region saved before 0.7.1 (16:9 space, clipped) is dropped
     "target": "de",
     "service": services.DEFAULT,     # claude | gemini | ollama
-    "claude_model": services.DEFAULT_MODEL["claude"],
-    "gemini_model": services.DEFAULT_MODEL["gemini"],
-    "ollama_model": services.DEFAULT_MODEL["ollama"],
+    "claude_model": models.AUTO,       # "auto", a family ("…-latest") or one certain model
+    "gemini_model": models.AUTO,
+    "ollama_model": models.AUTO,
+    "models_open": True,             # False/missing: saved before 0.14 → services.OLD_MODELS
     "ollama_port": 11434,
     "claude_key": "",                # "dpapi:…" only
     "gemini_key": "",                # "dpapi:…" only
@@ -97,9 +98,13 @@ class Settings:
             self.values["target"] = "de"
         if self.values["service"] not in services.SERVICES:
             self.values["service"] = services.DEFAULT
+        old = isinstance(data, dict) and not data.get("models_open")
+        self.values["models_open"] = True
         for service, key in services.MODEL_SETTING.items():
+            if old:
+                self.values[key] = services.OLD_MODELS.get(self.values[key], self.values[key])
             if not services.valid_model(service, self.values[key]):
-                self.values[key] = services.DEFAULT_MODEL[service]
+                self.values[key] = models.AUTO
         self.values["accepted"] = [x for x in self.values["accepted"] if x in services.SERVICES]
         # 0.8.2: faster defaults – values still at the old defaults (saved by earlier versions) move along
         if float(self.values["look_s"]) == 1.0:

@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 
-from fogtranslate import gemini, http, ollama, services
+from fogtranslate import gemini, http, models, ollama, services
 from fogtranslate.config import Settings
 from fogtranslate.translate import SCHEMA, TranslateError
 
@@ -130,7 +130,7 @@ def test_the_chosen_service_is_built_from_the_settings():
     s["service"] = "ollama"
     s["ollama_port"] = 12000
     t = services.make(s)
-    assert isinstance(t, ollama.Translator) and t.url == "http://127.0.0.1:12000/api/chat"
+    assert isinstance(t, models.Chooser) and t._build("gemma3:4b").url == "http://127.0.0.1:12000/api/chat"
     s["service"] = "gemini"
     with pytest.raises(TranslateError) as e:
         services.make(s)                          # no key yet
@@ -148,7 +148,7 @@ def test_settings_of_version_0_1_are_taken_over(tmp_path):
     (tmp_path / "settings.json").write_text(json.dumps(
         {"api_key": "dpapi:abc", "model": "claude-haiku-5-5", "accepted": True}), encoding="utf-8")
     s = Settings(str(tmp_path))
-    assert s["claude_key"] == "dpapi:abc" and s["claude_model"] == "claude-haiku-5-5"
+    assert s["claude_key"] == "dpapi:abc" and s["claude_model"] == "auto"
     assert s["accepted"] == ["claude"] and s["service"] == "claude"
 
 

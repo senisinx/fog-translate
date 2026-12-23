@@ -30,16 +30,51 @@ def base_url(port: int) -> str:
     return "http://%s:%d" % (HOST, port)
 
 
+def _pulled(port: int, get) -> list[dict]:
+    """The models in the local Ollama; TranslateError("server") if it does not run. Models that Ollama passes on
+    to a server ("…-cloud") are left out: the picture must not leave the PC."""
+    try:
+        status, data = get("GET", base_url(port) + "/api/tags", None, None, 5.0)
+    except http.NetError as e:
+        raise TranslateError("server", str(e)) from None
+    if status != 200:
+        raise TranslateError("server", str(status))
+    return [m for m in data.get("models") or [] if isinstance(m, dict) and valid_model(str(m.get("name", "")))
+            and not (m.get("remote_host") or m.get("remote_model") or m["name"].endswith("cloud"))]
+
+
+def available(port: int = DEFAULT_PORT, ask=http.request) -> list[dict]:
+    """The pulled models that read pictures; TranslateError("server")."""
+    found = []
+    for m in _pulled(port, ask):
+        caps = m.get("capabilities")
+        if not isinstance(caps, list):                   # an older Ollama says it only model by model
+            try:
+                caps = ask("POST", base_url(port) + "/api/show", None, {"model": m["name"]}, 5.0)[1].get("capabilities")
+            except http.NetError:
+                caps = None
+        known = m["name"].split(":")[0] in {s.split(":")[0] for s in SUGGESTED}
+        if "vision" in caps if isinstance(caps, list) else known:
+            found.append({"id": m["name"], "label": m["name"]})
+    return found
+
+
+def rank(found: list[dict], wanted: str) -> list[tuple[str, str]]:
+    """The suggested models first, in our order, then any other that reads pictures."""
+    names = [m["id"] for m in found]
+    return [("", n) for n in sorted(names, key=lambda n: SUGGESTED.index(n) if n in SUGGESTED else len(SUGGESTED))]
+
+
+def offline(wanted: str) -> list[tuple[str, str]]:
+    return []
+
+
 def installed_models(port: int = DEFAULT_PORT, get=http.request) -> list[str]:
     """Names of the models pulled in the local Ollama; [] if it does not run."""
     try:
-        status, data = get("GET", base_url(port) + "/api/tags", None, None, 5.0)
-    except http.NetError:
+        return sorted(m["name"] for m in _pulled(port, get))
+    except TranslateError:
         return []
-    if status != 200:
-        return []
-    names = [m.get("name", "") for m in data.get("models", []) if isinstance(m, dict)]
-    return sorted(n for n in names if valid_model(n))
 
 
 class Translator:

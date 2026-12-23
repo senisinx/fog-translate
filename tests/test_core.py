@@ -353,7 +353,7 @@ def test_broken_settings_fall_back_to_defaults(tmp_path):
                                             '"service": "x", "ollama_port": 0, "accepted": ["x", "gemini"]}',
                                             encoding="utf-8")
     s = Settings(str(tmp_path))
-    assert s["region"] is None and s["target"] == "de" and s["claude_model"] == "claude-haiku-5-5"
+    assert s["region"] is None and s["target"] == "de" and s["claude_model"] == "auto"
     assert s["service"] == "claude" and s["ollama_port"] == 11434 and s["accepted"] == ["gemini"]
 
 

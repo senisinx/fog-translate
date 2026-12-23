@@ -14,7 +14,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from . import i18n, services, theme, translate
+from . import i18n, models, ollama, services, theme, translate
 from .i18n import N_, tr
 from .theme import px
 from .widgets import Check, ChoiceRow, Combo, box as surface, margins, rule
@@ -223,7 +223,8 @@ class SetupWizard(QWidget):
         else:
             self.key_help.setText(tr("Install Ollama from %s, then run %s in a command prompt. No key is needed.") % (
                 '<a href="https://ollama.com">ollama.com</a>',
-                "<code>ollama pull %s</code>" % self.settings["ollama_model"]))
+                "<code>ollama pull %s</code>" % (ollama.DEFAULT_MODEL if models.is_open(self.settings["ollama_model"])
+                                                  else self.settings["ollama_model"])))
             self.notice.setText(tr("Nothing leaves your PC with Ollama."))
         self.key.setVisible(cloud)
         self.accept.setVisible(cloud)
