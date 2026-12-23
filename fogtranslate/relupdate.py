@@ -1,7 +1,8 @@
-"""Updating the installed .exe from this repository's GitHub releases – standard library only, only on click.
+"""Updating the installed .exe from this repository's GitHub releases – standard library only.
 
 The job ``release`` (.github/workflows/build.yml) publishes ``v<version>`` with ``FogTranslate-Setup-<version>.exe``
-and ``….exe.sha256``. Three clicks, nothing before the first:
+and ``….exe.sha256``. Three steps – by the button, or after the start as the
+user chose (``update_mode``: a pop-up asks, it installs by itself, or no look at all; ``updateflow.py``):
 1. "Check for updates" reads ``API`` (the latest release of this repository, nothing else).
 2. "Download update" fetches the setup – only from ``DOWNLOAD_PREFIX``, at most ``MAX_BYTES``, kept only when its
    SHA-256 is the one the release states (the ``.sha256`` file and, when GitHub lists one, the asset's digest).

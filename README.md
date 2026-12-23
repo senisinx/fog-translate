@@ -134,14 +134,19 @@ Bildausschnitt einmal. Keys gehen auch über `ANTHROPIC_API_KEY`, `GEMINI_API_KE
 
 ## Updates
 
-Knopf **Check for updates** unten rechts – das Programm fragt GitHub nur auf diesen Klick. Das Ergebnis steht
+Knopf **Check for updates** unten rechts – das Programm fragt GitHub. Das Ergebnis steht
 oben in der Statuszeile; gibt es nichts Neues, zeigt auch der Knopf kurz „Up to date“ (oder „Check failed“).
 
 - Mit `git clone` installiert: zeigt, ob es Neues gibt; **Update and restart** holt es (nur wenn im
   Ordner nichts geändert wurde) und startet neu. `start.bat` installiert geänderte Pakete dabei automatisch. Ein Klon
   unter dem alten GitHub-Kontonamen wird dabei auf `github.com/senisinx/fog-translate` umgestellt.
 - Als ZIP installiert: zeigt die neue Versionsnummer und öffnet die Download-Seite.
-- Mit dem Setup installiert (.exe): drei Klicks auf denselben Knopf, nichts passiert von selbst. **Check for
+- Mit dem Setup installiert (.exe), seit 0.15 wie bei Fog Scout: Kurz nach dem Start fragt das Programm einmal GitHub
+  nach dem neuesten Release. Unter „Options“ → **When there is an update** legst du fest, was dann geschieht: **Show a
+  pop-up** (Standard: „Install“ lädt, prüft und installiert ohne weitere Rückfrage, „Later“ fragt beim nächsten Start
+  wieder), **Install automatically** (ohne Klick, je Version höchstens ein Versuch, danach das Pop-up) oder **Do not
+  look for updates**. Solange Dead by Daylight läuft, warten Pop-up und Installation.
+- Von Hand geht es weiter mit drei Klicks auf denselben Knopf. **Check for
   updates** fragt nur das neueste Release dieses Repositorys ab. **Download update** lädt das Setup von dort
   (nur `github.com/senisinx/fog-translate/releases/download/…`) nach `%LOCALAPPDATA%\FogTranslate\update` und
   behält es nur, wenn die SHA-256 zur Prüfsumme des Releases passt. **Install and restart** prüft die Datei noch

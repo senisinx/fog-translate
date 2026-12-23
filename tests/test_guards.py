@@ -30,7 +30,7 @@ def test_no_input_or_process_apis():
 
 
 NETWORK = {"claude.py", "gemini.py", "openai.py", "ollama.py", "http.py",     # the services and their HTTP helper
-           "update.py", "relupdate.py"}                         # GitHub, only on the user's click
+           "update.py", "relupdate.py"}                         # GitHub: on click, the .exe once after the start
 
 
 def test_only_the_services_talk_to_the_network():

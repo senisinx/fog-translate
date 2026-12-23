@@ -21,7 +21,7 @@ from .overlay import TranslationOverlay
 from .picker import RegionPicker
 from .statusview import HINTS, STATUS, View, view
 from .theme import px
-from .updateflow import UpdateFlow
+from .updateflow import MODES, UpdateFlow
 from .widgets import (Check, Choices, Combo, MessageList, NoWheelSpinBox, Switch, SwitchRow, box, button, column_page,
                       label, margins, message_html, name_and_note, nav_icon, rule, stepper)
 
@@ -57,6 +57,7 @@ class MainWindow(UpdateFlow, QWidget):
         self.overlay = TranslationOverlay(settings["font_px"])
         self.overlay.hide_in_captures = bool(settings["hide_in_captures"])
         self.picker = None
+        self.wizard = None
         self._init_update_state()
         self.overlay_hidden = False  # hotkey / tray: translations hidden until toggled again
         self.tray = None
@@ -367,6 +368,14 @@ class MainWindow(UpdateFlow, QWidget):
         fields = margins(QHBoxLayout(), 0, 14, 0, 0, 14)
         fields.addWidget(self._field(tr("Language:"), self.language), 1)
         fields.addWidget(self._field(tr("Appearance:"), self.theme), 1)
+        self.update_mode = Combo()
+        for name, text in MODES.items():
+            self.update_mode.addItem(tr(text), name)
+        self.update_mode.setCurrentIndex(self.update_mode.findData(s["update_mode"]))
+        self.update_mode.activated.connect(self._mode_changed)
+        self.update_field = self._field(tr("When there is an update:"), self.update_mode)
+        self.update_field.setVisible(self._self_updating())           # git and ZIP: only the button
+        fields.addWidget(self.update_field, 1)
         col.addLayout(fields)
         col.addStretch(1)
         return page
@@ -910,6 +919,8 @@ class MainWindow(UpdateFlow, QWidget):
                 self._update_checked(value)
             elif kind == "release":
                 self._release_checked(value)
+            elif kind == "offer":
+                self._offer_found(value)
             elif kind == "downloaded":
                 self._release_downloaded(value)
             elif kind == "test":
@@ -1072,4 +1083,5 @@ def run(argv=None) -> int:
         win.open_setup()
     else:
         win.auto_start_now()
+    win.look_after_start()
     return app.exec()

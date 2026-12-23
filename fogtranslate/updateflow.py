@@ -1,5 +1,6 @@
 """The update button of the control window: check → (download → install | update and restart), each on its own
-click, never by itself (hard rule in CLAUDE.md). Git/ZIP installations use ``update.py``, the installed .exe
+click. The installed .exe also looks once after the start (0.15, as in Fog Scout) and then, by ``update_mode``, asks
+in a pop-up or installs by itself – only while DBD is not running. Git/ZIP installations use ``update.py``, the installed .exe
 ``relupdate.py``. A mix-in of ``app.MainWindow``: it uses the window's ``results`` queue, ``update_btn``, ``_say``,
 ``running``/``toggle`` and ``quit``."""
 from __future__ import annotations
@@ -8,12 +9,17 @@ import logging
 import sys
 import time
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from . import __version__
 from .i18n import N_, tr
 
 log = logging.getLogger(__name__)
+
+MODES = {"ask": N_("Show a pop-up"), "auto": N_("Install automatically"), "off": N_("Do not look for updates")}
+LOOK_AFTER_MS = {"ask": 20000, "auto": 5000}     # auto restarts the program – before anything has begun in it
+WAIT_MS = 15000                                  # until the next look whether it is a quiet moment
 
 
 class UpdateFlow:
@@ -22,6 +28,11 @@ class UpdateFlow:
         self._release = None         # installed .exe: the release found, then (path, sha256) once downloaded
         self._setup_file = None
         self._downloading = False
+        self._offer = None           # release found after the start, not asked about or fetched yet
+        self._agreed = ""            # "ask" (pop-up answered) | "auto": install without another click once downloaded
+        self._offer_held = self._offer_told = False
+        self._offer_box = None
+        self._offer_timer = QTimer(self, singleShot=True, interval=WAIT_MS, timeout=self._offer_due)
         self._update_note = ("", 0.0)    # the check's result on the button itself, until then (where the click was)
 
     UPDATE_TEXT = {
@@ -55,8 +66,119 @@ class UpdateFlow:
         from . import update
         return update.frozen() and sys.platform == "win32"
 
+    # ---- after the start: look once, then a pop-up or by itself
+    def look_after_start(self):
+        mode = self.settings["update_mode"]
+        if self._self_updating() and mode != "off":
+            QTimer.singleShot(LOOK_AFTER_MS[mode], self._quiet_check)
+
+    def _quiet_check(self):
+        if self.settings["update_mode"] == "off" or self._release is not None or self._downloading:
+            return
+        from . import relupdate
+        import threading
+        threading.Thread(target=lambda: self.results.put(("offer", relupdate.check(__version__))), name="update",
+                         daemon=True).start()
+
+    def _offer_found(self, value):
+        """Nothing new or no connection: only the log says so – nobody asked."""
+        state, rel, detail = value
+        log.info("Update-Prüfung nach dem Start: %s %s", state, detail)
+        if state != "available" or self._release is not None:
+            return
+        self._release = self._offer = rel
+        self._update_button()
+        self._offer_due()
+
+    def _quiet_moment(self) -> bool:
+        """Nothing a pop-up or a restart would interrupt: no DBD, no marking, no assistant, no check by hand."""
+        from . import window
+        return (window.find_game() is None and self.picker is None and self._offer_box is None
+                and getattr(self, "wizard", None) is None and not self._downloading)
+
+    def _offer_due(self):
+        """The next step of a found update, in a quiet moment – else looked at again every ``WAIT_MS``."""
+        self._offer_timer.stop()
+        mode = self.settings["update_mode"]
+        if self._agreed == "auto" and mode != "auto":              # switched off while it was downloading
+            self._offer, self._agreed = self._release, ""
+        if not self._agreed and (self._offer is None or mode == "off"):
+            self._offer = None
+            return
+        if self._agreed and self._setup_file is None:
+            return                                                  # still downloading: _release_downloaded goes on
+        if not self._quiet_moment():
+            self._offer_held = True
+            self._offer_timer.start()
+        elif self._offer_held:                                      # quiet again: only if it stays so (DBD restarts)
+            self._offer_held = False
+            self._offer_timer.start()
+        elif self._agreed:
+            self._offer_install()
+        elif mode == "auto" and self.settings["update_tried"] != self._offer.version:
+            self._offer_accept("auto")
+        else:
+            self._offer_ask()
+
+    def _offer_accept(self, how: str):
+        self._offer, self._agreed = None, how
+        if self._setup_file is not None:
+            self._offer_due()
+        else:
+            self._release_download()
+
+    def _offer_install(self):
+        by_itself, self._agreed = self._agreed == "auto", ""
+        if by_itself:
+            # a setup that fails starts this version again: without this note on disk it would try for ever
+            self.settings["update_tried"] = self._release.version
+            try:
+                self.settings.save()
+            except OSError:
+                self._offer = self._release
+                self._offer_ask()
+                return
+        self._release_install()
+
+    def _offer_ask(self):
+        """The pop-up. With the window in the tray or minimised only a note; it follows once the window is open."""
+        rel = self._offer
+        if not self.isVisible() or self.isMinimized():
+            if self.tray is not None and not self._offer_told:
+                self._offer_told = True
+                self.tray.showMessage(tr("Update available"),
+                                      tr("Fog Translate %s is here – open the window to install it.") % rel.version)
+            self._offer_timer.start()
+            return
+        text = tr("Fog Translate %s is here (installed: %s). Download and install it now? The program closes and "
+                  "starts again.") % (rel.version, __version__)
+        if self.settings["update_tried"] == rel.version:
+            text = tr("The automatic installation of this update did not finish.") + "\n\n" + text
+        self._offer = None                                          # asked once per start; the button stays
+        box = self._offer_box = QMessageBox(self)
+        box.setWindowTitle(tr("Update available"))
+        box.setText(text)
+        yes = box.addButton(tr("Install"), QMessageBox.ButtonRole.AcceptRole)
+        later = box.addButton(tr("Later"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(later)                                 # Enter typed elsewhere must not install anything
+        box.setEscapeButton(later)
+        box.finished.connect(lambda _r: self._offer_answered(box.clickedButton() is yes, rel))
+        box.open()
+
+    def _offer_answered(self, yes: bool, rel):
+        box, self._offer_box = self._offer_box, None
+        if box is not None:
+            box.deleteLater()
+        if yes and self._release is rel and not self._downloading:
+            self._offer_accept("ask")
+
+    def _mode_changed(self, _index=None):
+        self.settings["update_mode"] = self.update_mode.currentData()
+        self.settings.save()
+
     def update_clicked(self):
         from . import update
+        self._offer = None                                          # the button instead of the pop-up
         if self._setup_file is not None:
             self._release_install()
             return
@@ -135,6 +257,11 @@ class UpdateFlow:
     def _release_downloaded(self, value):
         self._downloading = False
         self._setup_file = value
+        if value is not None and self._agreed:
+            self._update_button()
+            self._offer_due()
+            return
+        self._agreed = ""
         if value is None:
             self._say(tr("Download failed or the file did not match its checksum – nothing was installed."))
         else:

@@ -43,6 +43,8 @@ DEFAULTS = {
     "overlay_spot": None,            # [x, y, w, h] like "region": translations start at its top left corner
     "close_to_tray": False,          # closing the window keeps the program running in the tray
     "setup_done": False,             # the setup assistant was finished or skipped
+    "update_mode": "ask",            # installed .exe, after the start: ask (pop-up) | auto (installs) | off (no look)
+    "update_tried": "",              # version last installed without a click – never tried twice (restart loop)
     "hide_hotkey": "Ctrl+Alt+T",     # hides/shows the translations ("" = none)
     "spent": {},                     # "YYYY-MM" → estimated USD
     "requests": {},                  # "YYYY-MM-DD" → count
@@ -115,6 +117,8 @@ class Settings:
             self.values["min_gap_s"] = DEFAULTS["min_gap_s"]
         if self.values["ui_language"] != "auto" and self.values["ui_language"] not in i18n.LANGS:
             self.values["ui_language"] = "auto"
+        if self.values["update_mode"] not in ("ask", "auto", "off"):
+            self.values["update_mode"] = "ask"
         if self.values["theme"] not in theme.THEMES:
             self.values["theme"] = "auto"
         if not 10 <= int(self.values["font_px"]) <= 48:
