@@ -9,7 +9,7 @@ from fogtranslate import i18n
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fogtranslate")
 PLACEHOLDER = re.compile(r"%(?:\.\d)?[sdf]|\$")
-NAMES = ("Fog Translate", "Dead by Daylight", "Ollama", "Claude", "Gemini", "Ctrl+Alt+T", "GitHub", "DPAPI")
+NAMES = ("Fog Translate", "Dead by Daylight", "Ollama", "Claude", "Gemini", "ChatGPT", "OpenAI", "Ctrl+Alt+T", "GitHub", "DPAPI")
 
 
 def texts():

@@ -55,18 +55,25 @@ nebeneinander.
 
 ## Dienste
 
-Am schnellsten übersetzen **Claude Haiku 5.5** und **Gemini Flash-Lite**; Claude Opus 5.5 liest schwierige
+**Modell: „Automatic“ (Standard, seit 0.14).** Das Programm fragt den gewählten Dienst, welche Modelle es gerade gibt,
+und nimmt das passende: bei Claude das neueste Haiku, bei Gemini das neueste Flash, bei ChatGPT das neueste
+GPT Luna, bei Ollama ein installiertes Bildmodell.
+Gibt es ein Modell nicht mehr – auch ein selbst gewähltes –, nimmt es von selbst das nächste ähnliche und
+sagt, welches. „Load models“ zeigt alle Modelle, die der Dienst anbietet. Für die Liste wird kein Bild gesendet.
+
+Am schnellsten übersetzen **Claude Haiku** und **Gemini Flash-Lite**; Claude Opus liest schwierige
 Schriften am zuverlässigsten, braucht aber länger.
 
 | Dienst | Was du brauchst | Kosten | Daten |
 |---|---|---|---|
 | **Claude** (Anthropic) | API-Key von https://console.anthropic.com | je Anfrage grob 0,5–1 Cent (Opus), Haiku ein Bruchteil | gehen an Anthropic |
 | **Gemini** (Google) | kostenloser API-Key von https://aistudio.google.com/apikey | kostenlose Stufe (ca. 10 Anfragen/min, Tageskontingent; Verfügbarkeit je nach Region) | gehen an Google; in der kostenlosen Stufe darf Google sie zur Produktverbesserung nutzen |
+| **ChatGPT** (OpenAI, seit 0.14) | API-Key mit Guthaben von https://platform.openai.com/api-keys – ein ChatGPT-Abo enthält die API nicht | je Anfrage ein Bruchteil eines Cents (GPT Luna) | gehen an OpenAI |
 | **Ollama** (lokal) | [Ollama](https://ollama.com) + Bildmodell, z. B. `ollama pull qwen2.5vl:7b` (≈ 6 GB, Grafikkarte ≥ 8 GB) oder `gemma3:4b` | gratis | bleiben auf dem PC |
 
 Bei Ollama spricht das Programm nur mit `127.0.0.1` (Port einstellbar, Standard 11434), auch an einem
-eingestellten Proxy vorbei – das Bild verlässt den PC nicht. „Load local models“
-füllt die Liste mit den installierten Modellen.
+eingestellten Proxy vorbei – das Bild verlässt den PC nicht. „Load models“
+füllt die Liste mit den installierten Modellen; Cloud-Modelle von Ollama werden dabei ausgelassen.
 
 Seit 0.12 spricht das Programm Claude direkt an (ohne das Anthropic-SDK): 16 Pakete weniger, schnellerer Start.
 Schreiben alle gleichzeitig, gehen mehrere Chat-Bilder in einer Anfrage in Spalten nebeneinander statt in einer
@@ -94,7 +101,7 @@ Sprache (Übersetzungen zur Orientierung; maßgeblich ist der englische Text in 
    den ganzen Chat ziehen (etwas breiter als die längste Zeile), **Save** – danach startet es von selbst (sonst **Start**).
 
 Test ohne Spiel: `.venv\Scripts\python -m fogtranslate --test chat.png [--service gemini]` übersetzt einen
-Bildausschnitt einmal. Keys gehen auch über `ANTHROPIC_API_KEY` bzw. `GEMINI_API_KEY`.
+Bildausschnitt einmal. Keys gehen auch über `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` bzw. `OPENAI_API_KEY`.
 
 ## Bedienung
 

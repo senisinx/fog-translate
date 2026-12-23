@@ -14,7 +14,7 @@ Copyright (c) 2026 senisinx. Alle Rechte vorbehalten.
 
 3. Inoffiziell. Fog Translate ist ein inoffizielles Fan-Tool. Es ist nicht mit Behaviour
    Interactive (Dead by Daylight), Epic Games (Easy Anti-Cheat), Anthropic, Google,
-   Ollama oder deren Partnern verbunden und wurde von ihnen weder geprüft noch
+   OpenAI, Ollama oder deren Partnern verbunden und wurde von ihnen weder geprüft noch
    genehmigt. „Dead by Daylight“ und zugehörige Namen sind Marken ihrer jeweiligen
    Inhaber.
 
@@ -26,12 +26,13 @@ Copyright (c) 2026 senisinx. Alle Rechte vorbehalten.
    Verwarnung, Sperre oder dem Verlust eines Spielkontos führt. Ob du das Programm
    benutzt, entscheidest du selbst; die Regeln des Spiels einzuhalten, liegt bei dir.
 
-5. Übersetzungsdienste und Daten anderer. Mit Claude (Anthropic) oder Gemini (Google)
-   wird ein Bild des markierten Chat-Bereichs an den jeweiligen Anbieter geschickt –
-   mit deinem eigenen Konto und API-Key. Das Bild kann Namen und Nachrichten anderer
-   Spieler zeigen. Für die Nutzung dieser Dienste, ihre Kosten und die Einhaltung ihrer
-   Bedingungen sowie des Datenschutzes gegenüber Mitspielern bist du verantwortlich.
-   Mit Ollama bleibt das Bild auf deinem Rechner. Übersetzungen können falsch sein.
+5. Übersetzungsdienste und Daten anderer. Mit Claude (Anthropic), Gemini (Google) oder
+   ChatGPT (OpenAI) wird ein Bild des markierten Chat-Bereichs an den jeweiligen
+   Anbieter geschickt – mit deinem eigenen Konto und API-Key. Das Bild kann Namen und
+   Nachrichten anderer Spieler zeigen. Für die Nutzung dieser Dienste, ihre Kosten und
+   die Einhaltung ihrer Bedingungen sowie des Datenschutzes gegenüber Mitspielern bist
+   du verantwortlich. Mit Ollama bleibt das Bild auf deinem Rechner. Übersetzungen
+   können falsch sein.
 
 6. Ohne Gewähr. Das Programm wird so, wie es ist, ohne jede Gewährleistung
    bereitgestellt – insbesondere ohne Gewähr für Richtigkeit, Verfügbarkeit oder

@@ -11,7 +11,7 @@ from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from . import __version__, geometry, i18n, icon, ollama, qtgeom, services, theme, translate, window
+from . import __version__, geometry, i18n, icon, qtgeom, services, theme, translate, window
 from .config import Settings
 from .engine import Engine
 from .lines import ChatLine
@@ -49,6 +49,8 @@ class MainWindow(UpdateFlow, QWidget):
         self.setWindowTitle("Fog Translate " + __version__)
         self.results: queue.Queue = queue.Queue()      # thread → window, emptied by a QTimer (no Qt signal)
         self.engine = Engine(settings, NoWorker())
+        self._told_gone = ""
+        self._listed: dict[str, list] = {}             # service → (id, name) it offered when last asked
         self.running = False
         self.looper: Looper | None = None
         self.game = None
@@ -248,13 +250,13 @@ class MainWindow(UpdateFlow, QWidget):
         self.model.setMinimumWidth(px(180))
         self.model.activated.connect(self._settings_changed)
         self._edit_hooked = None
-        self.local_btn = button(tr("Load local models"), self._load_local_models)
+        self.models_btn = button(tr("Load models"), self._load_models)
         self.target = Combo()
         for code in translate.LANGUAGES:
             self.target.addItem("%s (%s)" % (tr(translate.LANGUAGES[code]), code.upper()), code)
         self.target.setCurrentIndex(list(translate.LANGUAGES).index(s["target"]))
         self.target.currentIndexChanged.connect(self._settings_changed)
-        fields.addWidget(self._field(tr("Model:"), self.model, self.local_btn), 3)
+        fields.addWidget(self._field(tr("Model:"), self.model, self.models_btn), 3)
         fields.addWidget(self._field(tr("Translate to:"), self.target), 2)
         col.addLayout(fields)
         col.addSpacing(px(8))
@@ -605,6 +607,9 @@ class MainWindow(UpdateFlow, QWidget):
         self.model.clear()
         for mid, text in services.model_choices(service):
             self.model.addItem(tr(text), mid)
+        for mid, text in self._listed.get(service, []):
+            if self.model.findData(mid) < 0:
+                self.model.addItem(text, mid)
         current = s[services.MODEL_SETTING[service]]
         i = self.model.findData(current)
         if i < 0:
@@ -616,11 +621,12 @@ class MainWindow(UpdateFlow, QWidget):
         if edit is not None and edit is not self._edit_hooked:
             edit.editingFinished.connect(self._settings_changed)
             self._edit_hooked = edit
+        if edit is not None:
+            edit.setCursorPosition(0)                      # a long name shows its beginning
         cloud = services.is_cloud(service)
         for w in (self.key_label, self.key, self.key_btn, self.key_link):
             w.setVisible(cloud)
         self._key_states()
-        self.local_btn.setVisible(service == "ollama")
         self.key.clear()
         self.key.setPlaceholderText(tr("saved") if s.has_stored_key(service) else tr("Paste API key"))
         if cloud:
@@ -674,29 +680,37 @@ class MainWindow(UpdateFlow, QWidget):
             self._start_worker()
         self._refresh()
 
-    def _load_local_models(self):
-        """Ask the local Ollama for its models – in a thread (up to 5 s without a server; 0.12: the window froze)."""
-        port, put = int(self.settings["ollama_port"]), self.results.put
-        self.local_btn.setEnabled(False)
+    def _load_models(self):
+        """Ask the chosen service for its models – in a thread (up to 10 s without an answer)."""
+        self._take_typed_key()
+        settings, service, put = self.settings, self.settings["service"], self.results.put
+        self.models_btn.setEnabled(False)
         import threading
-        threading.Thread(target=lambda: put(("models", ollama.installed_models(port))), name="models",
-                         daemon=True).start()
+        threading.Thread(target=lambda: put(("models", (service, services.list_models(settings, service)))),
+                         name="models", daemon=True).start()
 
-    def _local_models_loaded(self, names):
-        self.local_btn.setEnabled(True)
-        if not names:
-            self._say(tr(ERRORS["server"]) + " " + tr("Or no model pulled yet."))
+    def _models_loaded(self, service, found):
+        self.models_btn.setEnabled(True)
+        if isinstance(found, translate.TranslateError):
+            self._say(tr(ERRORS.get(found.kind, found.kind)))
             return
-        self._filling = True
-        current = self._model_text()
-        self.model.clear()
-        for n in names:
-            self.model.addItem(n, n)
-        i = self.model.findData(current)
-        self.model.setCurrentIndex(i if i >= 0 else 0)
-        self._filling = False
-        self._settings_changed()
-        self._say(tr("%d local models found.") % len(names))
+        if not found:
+            self._say(tr(ERRORS["server"]) + " " + tr("Or no model pulled yet.") if service == "ollama"
+                      else tr(ERRORS["model"]))
+            return
+        self._listed[service] = found
+        if self.settings["service"] == service:
+            self._service_ui()
+        self._say(tr("%d models found.") % len(found))
+
+    def _model_in_use(self) -> str:
+        """The model the running translator found ("" = not known yet); says so once if the user's is gone."""
+        chooser = getattr(self.engine.worker, "translator", None) if self.running else None
+        gone = getattr(chooser, "replaced", "")
+        if gone and gone != self._told_gone:
+            self._say(tr("%s is no longer available – using %s instead.") % (gone, chooser.model), 30)
+        self._told_gone = gone or self._told_gone
+        return getattr(chooser, "model", "")
 
     def _save_key(self):
         text = self.key.text().strip()
@@ -901,7 +915,7 @@ class MainWindow(UpdateFlow, QWidget):
             elif kind == "test":
                 self._tested(value)
             elif kind == "models":
-                self._local_models_loaded(value)
+                self._models_loaded(*value)
             elif kind == "tick":
                 self.game = value
             elif kind == "started":
@@ -1000,8 +1014,8 @@ class MainWindow(UpdateFlow, QWidget):
         """The strip over the messages: game, service, language, speed."""
         s, e = self.settings, self.engine
         self.cell_game.setText("–" if not self.running else tr("Found") if self.game is not None else tr("Not found"))
-        model = s[services.MODEL_SETTING[s["service"]]]
-        names = dict(services.model_choices(s["service"]))
+        model = self._model_in_use() or s[services.MODEL_SETTING[s["service"]]]
+        names = {**dict(services.model_choices(s["service"])), **dict(self._listed.get(s["service"], []))}
         self.cell_service.setText(name_and_note(tr(names.get(model, model)))[0])
         self.cell_target.setText(tr(translate.LANGUAGES[s["target"]]))
         self.cell_last.setText("%.1f%s" % (e.last_seconds, tr(" s")) if e.last_seconds > 0 else "–")

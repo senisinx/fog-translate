@@ -1,4 +1,4 @@
-"""The one small HTTP helper for all services (Claude, Gemini, Ollama) – standard library only.
+"""The one small HTTP helper for all services (Claude, Gemini, OpenAI, Ollama) – standard library only.
 
 Redirects are refused (the services never need one, and a redirect could carry the key elsewhere); answers are
 capped at ``MAX_BYTES``. Requests to this PC (Ollama) never go through a proxy: the picture must not leave the PC.

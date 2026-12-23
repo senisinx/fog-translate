@@ -39,7 +39,7 @@ def _log_setup():
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="fogtranslate")
     ap.add_argument("--test", metavar="PICTURE", help="translate one picture (chat crop) once")
-    ap.add_argument("--service", choices=("claude", "gemini", "ollama"), help="service for --test")
+    ap.add_argument("--service", choices=("claude", "gemini", "openai", "ollama"), help="service for --test")
     ap.add_argument("--selftest", metavar="RESULT.json", help="check the program, write the result, exit")
     args = ap.parse_args(argv)
     if args.selftest:

@@ -44,18 +44,24 @@ side. Unofficial fan tool, not affiliated with Behaviour Interactive.
 
 ## Services
 
-Fastest are **Claude Haiku 5.5** and **Gemini Flash-Lite**; Claude Opus 5.5 reads difficult scripts most
+**Model: "Automatic" (default, since 0.14).** The program asks the chosen service which models it has right now and takes
+the right one: the newest Haiku for Claude, the newest Flash for Gemini, the newest GPT Luna for ChatGPT, an installed vision model for Ollama. If a
+model is gone – also one you picked yourself – it takes the next similar one and tells you which. "Load models" shows
+every model the service offers. No picture is sent for the list.
+
+Fastest are **Claude Haiku** and **Gemini Flash-Lite**; Claude Opus reads difficult scripts most
 reliably but takes longer.
 
 | Service | What you need | Cost | Data |
 |---|---|---|---|
 | **Claude** (Anthropic) | API key from https://console.anthropic.com | roughly 0.5–1 cent per request (Opus), Haiku a fraction of that | sent to Anthropic |
 | **Gemini** (Google) | free API key from https://aistudio.google.com/apikey | free tier (about 10 requests/min, daily quota; availability depends on your region) | sent to Google; on the free tier Google may use it to improve its products |
+| **ChatGPT** (OpenAI, since 0.14) | API key with credit from https://platform.openai.com/api-keys – a ChatGPT subscription does not include the API | a fraction of a cent per request (GPT Luna) | sent to OpenAI |
 | **Ollama** (local) | [Ollama](https://ollama.com) + a vision model, e.g. `ollama pull qwen2.5vl:7b` (≈ 6 GB, GPU with 8 GB+) or `gemma3:4b` | free | stays on your PC |
 
 With Ollama the program only talks to `127.0.0.1` (port configurable, default 11434), never through a proxy –
-the picture never leaves your PC. "Load local models" fills
-the list with your installed models.
+the picture never leaves your PC. "Load models" fills
+the list with your installed models; Ollama's cloud models are left out.
 
 Since 0.12 the program talks to Claude directly (without the Anthropic SDK): 16 fewer packages, a faster start.
 When everybody types at once, several chat pictures go into one request side by side in columns instead of one
@@ -84,7 +90,7 @@ the chosen language (translations for convenience; the English text in `LICENSE`
    than the longest line), **Save** – it then starts by itself (otherwise **Start**).
 
 Test without the game: `.venv\Scripts\python -m fogtranslate --test chat.png [--service gemini]` translates one
-picture once. Keys can also come from `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`.
+picture once. Keys can also come from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY`.
 
 ## Using it
 
