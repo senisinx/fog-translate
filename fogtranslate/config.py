@@ -17,14 +17,16 @@ DEFAULTS = {
     "region": None,                  # [x, y, w, h] relative to the whole game window (client area)
     "region_space": "",              # "window" – a region saved before 0.7.1 (16:9 space, clipped) is dropped
     "target": "de",
-    "service": services.DEFAULT,     # claude | gemini | ollama
+    "service": services.DEFAULT,     # claude | gemini | openai | ollama
     "claude_model": models.AUTO,       # "auto", a family ("…-latest") or one certain model
     "gemini_model": models.AUTO,
+    "openai_model": models.AUTO,
     "ollama_model": models.AUTO,
     "models_open": True,             # False/missing: saved before 0.14 → services.OLD_MODELS
     "ollama_port": 11434,
     "claude_key": "",                # "dpapi:…" only
     "gemini_key": "",                # "dpapi:…" only
+    "openai_key": "",                # "dpapi:…" only
     "accepted": [],                  # cloud services whose notice the user confirmed
     "look_s": 0.5,                   # seconds between looks at the region (a look costs ~16 ms)
     "min_gap_s": 2.0,                # at least this long between two requests
@@ -147,7 +149,7 @@ class Settings:
             raise
 
     # ---- keys
-    ENV_KEYS = {"claude": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
+    ENV_KEYS = {"claude": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY", "openai": "OPENAI_API_KEY"}
 
     def api_key(self, service: str) -> str:
         from . import secret

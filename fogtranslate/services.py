@@ -1,24 +1,27 @@
 """The translation services the user can choose, and building the chosen one from the settings."""
 from __future__ import annotations
 
-from . import claude, gemini, models, ollama
+from . import claude, gemini, models, ollama, openai
 from .i18n import N_
 from .translate import TranslateError
 
 SERVICES = {                     # id → (label, sends to the internet)
     "claude": ("Claude (Anthropic)", True),
     "gemini": (N_("Gemini (Google, free tier available)"), True),
+    "openai": ("ChatGPT (OpenAI)", True),
     "ollama": (N_("Ollama (local, offline)"), False),
 }
 DEFAULT = "claude"
-KEY_SETTING = {"claude": "claude_key", "gemini": "gemini_key"}
-MODEL_SETTING = {"claude": "claude_model", "gemini": "gemini_model", "ollama": "ollama_model"}
-MODULES = {"claude": claude, "gemini": gemini, "ollama": ollama}
+KEY_SETTING = {"claude": "claude_key", "gemini": "gemini_key", "openai": "openai_key"}
+MODEL_SETTING = {"claude": "claude_model", "gemini": "gemini_model", "openai": "openai_model",
+                 "ollama": "ollama_model"}
+MODULES = {"claude": claude, "gemini": gemini, "openai": openai, "ollama": ollama}
 # before 0.14 the settings held names of models – the former defaults and choices become what they stood for
 OLD_MODELS = {"claude-haiku-5-5": models.AUTO, "claude-sonnet-5-5": "claude-sonnet-latest",
               "claude-opus-5-5": "claude-opus-latest", "gemini-flash-latest": models.AUTO,
               ollama.DEFAULT_MODEL: models.AUTO}
-KEY_URL = {"claude": "https://console.anthropic.com/settings/keys", "gemini": "https://aistudio.google.com/apikey"}
+KEY_URL = {"claude": "https://console.anthropic.com/settings/keys", "gemini": "https://aistudio.google.com/apikey",
+           "openai": "https://platform.openai.com/api-keys"}
 
 
 ERRORS = {
@@ -38,6 +41,8 @@ NOTICES = {
     "gemini": N_("The picture of the marked area (it can show player names and other players' messages) is sent to "
                "Google for translation. On the free tier Google may use the data to improve its products, and "
                "humans may read it."),
+    "openai": N_("The picture of the marked area (it can show player names and other players' messages) is sent to "
+               "OpenAI for translation – with your own API key, at your own cost."),
     "ollama": N_("Ollama runs on your PC – the picture never leaves it. Install Ollama (ollama.com) and pull a vision "
                "model, e.g. \"ollama pull qwen2.5vl:7b\" (about 6 GB, needs a GPU with 8 GB or more) or "
                "\"gemma3:4b\" for smaller cards."),

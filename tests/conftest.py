@@ -14,6 +14,7 @@ def _own_data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("FOGTRANSLATE_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
 
 @pytest.fixture(autouse=True)

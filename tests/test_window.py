@@ -467,7 +467,7 @@ def test_the_service_list_works_like_a_list(app):
     assert changed == [1] and win.service.currentData() == "gemini" and win.service.findData("x") == -1
     win.settings.session_keys["gemini"] = "k"
     win._service_ui()
-    assert [r.radio.text() for r in win.service.rows] == ["Claude", "Gemini", "Ollama"]
+    assert [r.radio.text() for r in win.service.rows] == ["Claude", "Gemini", "ChatGPT", "Ollama"]
     win.close()
 
 

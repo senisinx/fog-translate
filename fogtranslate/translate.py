@@ -1,6 +1,6 @@
 """What every translation service shares: the instruction, the answer format, parsing and the request thread.
 
-A service (``claude``, ``gemini``, ``ollama``) reads the chat picture and translates it in one step. Sent: the
+A service (``claude``, ``gemini``, ``openai``, ``ollama``) reads the chat picture and translates it in one step. Sent: the
 picture of the marked region only (PNG in memory, never a file), the target language and the fixed instruction
 ``SYSTEM``. Answer: JSON in the form ``SCHEMA``, turned into ``ChatLine``s; answers are only shown as plain text.
 """

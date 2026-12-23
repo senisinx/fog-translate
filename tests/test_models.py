@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from fogtranslate import claude, gemini, http, models, ollama, services
+from fogtranslate import claude, gemini, http, models, ollama, openai, services
 from fogtranslate.config import Settings
 from fogtranslate.translate import Result, TranslateError
 
@@ -35,8 +35,12 @@ OLLAMA = {"models": [
     {"name": "big-vision:cloud", "capabilities": ["vision"]},
     {"name": "far:1b", "capabilities": ["vision"], "remote_host": "https://ollama.com"},
     {"name": "gemma3:4b", "capabilities": ["completion", "vision"]}]}
+OPENAI = {"data": [
+    {"id": "gpt-6-luna"}, {"id": "gpt-6.10-luna", "shutdown_date": None}, {"id": "gpt-7-luna", "shutdown_date": "2099-01-01"},
+    {"id": "gpt-8-luna", "shutdown_date": "2026-12-11"}, {"id": "gpt-6.1-terra"}, {"id": "gpt-6.2-sol"},
+    {"id": "gpt-6.3-astra"}, {"id": "gpt-5.4-nano-2026-03-17"}, {"id": "gpt-9-luna-audio"}, {"id": "whisper-1"}]}
 SERVICES = {"claude": (claude, CLAUDE, "claude-haiku-6"), "gemini": (gemini, GEMINI, "gemini-3.10-flash"),
-            "ollama": (ollama, OLLAMA, "gemma3:4b")}
+            "openai": (openai, OPENAI, "gpt-6.10-luna"), "ollama": (ollama, OLLAMA, "gemma3:4b")}
 
 
 def _found(service):
@@ -83,6 +87,7 @@ def test_automatic_takes_the_best_model_the_service_offers(service):
 @pytest.mark.parametrize("service,gone,then", [
     ("claude", "claude-haiku-5-1", "claude-haiku-6"), ("gemini", "gemini-1.5-flash", "gemini-3.10-flash"),
     ("gemini", "gemini-2.0-flash-lite", "gemini-3.5-flash-lite"), ("claude", "claude-opus-4-1", "claude-opus-6"),
+    ("openai", "gpt-5-nano", "gpt-5.4-nano-2026-03-17"), ("openai", "gpt-4o", "gpt-6.10-luna"),
     ("ollama", "removed:7b", "gemma3:4b")])
 def test_a_model_the_user_picked_that_is_gone_is_replaced_by_its_like(service, gone, then):
     s = Service(service, [then], gone)
@@ -93,7 +98,7 @@ def test_a_model_the_user_picked_that_is_gone_is_replaced_by_its_like(service, g
 
 
 @pytest.mark.parametrize("service,second", [("claude", "claude-haiku-5-5"), ("gemini", "gemini-3.8-flash"),
-                                            ("ollama", "llava:34b")])
+                                            ("openai", "gpt-6-luna"), ("ollama", "llava:34b")])
 def test_a_listed_model_that_is_refused_makes_way_for_the_next(service, second):
     s = Service(service, [second])                    # e.g. "no longer available to new users", but still listed
     s.chooser.request(None)
@@ -140,7 +145,8 @@ def test_a_new_model_that_does_not_take_our_request_stays_in_its_family():
 
 
 def test_without_a_list_a_known_name_is_tried_and_without_ollama_nothing():
-    for service, name in (("claude", "claude-haiku-5-5"), ("gemini", "gemini-flash-latest")):
+    for service, name in (("claude", "claude-haiku-5-5"), ("gemini", "gemini-flash-latest"),
+                          ("openai", "gpt-6-luna")):
         s = Service(service, [name], found=TranslateError("busy", "503"))
         s.chooser.request(None)
         assert s.asked == [name]
@@ -151,6 +157,10 @@ def test_without_a_list_a_known_name_is_tried_and_without_ollama_nothing():
 
 
 def test_ranking():
+    o = _found("openai")
+    assert [m for _, m in openai.rank(o, "auto")] == ["gpt-6.10-luna", "gpt-6-luna", "gpt-7-luna",
+                                                      "gpt-5.4-nano-2026-03-17", "gpt-6.1-terra"]
+    assert [m for _, m in openai.rank(o, "gpt-sol-latest")][:2] == ["gpt-6.2-sol", "gpt-6.1-terra"]
     c, g = _found("claude"), _found("gemini")
     assert [m for _, m in claude.rank(c, "auto")] == ["claude-haiku-6", "claude-haiku-5-5", "claude-sonnet-6"]
     assert [m for _, m in claude.rank(c, "claude-opus-latest")][:2] == ["claude-opus-6", "claude-sonnet-6"]
@@ -174,7 +184,7 @@ def test_an_older_ollama_is_asked_model_by_model():
     assert [m["id"] for m in ollama.available(11434, ask)] == ["a:1", "qwen2.5vl:3b"]
 
 
-@pytest.mark.parametrize("module", [claude, gemini])
+@pytest.mark.parametrize("module", [claude, gemini, openai])
 def test_the_list_costs_no_picture_and_keeps_the_key_in_the_header(module):
     calls = []
 
@@ -218,7 +228,7 @@ def test_a_fresh_installation_names_no_version():
     assert all(s[key] == models.AUTO for key in services.MODEL_SETTING.values())
     for service in services.SERVICES:
         assert services.model_choices(service)[0][0] == models.AUTO
-    assert all(models.is_open(m) for x in ("claude", "gemini") for m, _ in services.model_choices(x))
+    assert all(models.is_open(m) for x in ("claude", "gemini", "openai") for m, _ in services.model_choices(x))
 
 
 def test_the_list_in_the_window(monkeypatch):

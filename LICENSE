@@ -16,7 +16,7 @@ DEUTSCH
 
 3. Inoffiziell. Fog Translate ist ein inoffizielles Fan-Tool. Es ist nicht mit Behaviour
    Interactive (Dead by Daylight), Epic Games (Easy Anti-Cheat), Anthropic, Google,
-   Ollama oder deren Partnern verbunden und wurde von ihnen weder geprüft noch
+   OpenAI, Ollama oder deren Partnern verbunden und wurde von ihnen weder geprüft noch
    genehmigt. „Dead by Daylight“ und zugehörige Namen sind Marken ihrer jeweiligen
    Inhaber.
 
@@ -28,12 +28,13 @@ DEUTSCH
    Verwarnung, Sperre oder dem Verlust eines Spielkontos führt. Ob du das Programm
    benutzt, entscheidest du selbst; die Regeln des Spiels einzuhalten, liegt bei dir.
 
-5. Übersetzungsdienste und Daten anderer. Mit Claude (Anthropic) oder Gemini (Google)
-   wird ein Bild des markierten Chat-Bereichs an den jeweiligen Anbieter geschickt –
-   mit deinem eigenen Konto und API-Key. Das Bild kann Namen und Nachrichten anderer
-   Spieler zeigen. Für die Nutzung dieser Dienste, ihre Kosten und die Einhaltung ihrer
-   Bedingungen sowie des Datenschutzes gegenüber Mitspielern bist du verantwortlich.
-   Mit Ollama bleibt das Bild auf deinem Rechner. Übersetzungen können falsch sein.
+5. Übersetzungsdienste und Daten anderer. Mit Claude (Anthropic), Gemini (Google) oder
+   ChatGPT (OpenAI) wird ein Bild des markierten Chat-Bereichs an den jeweiligen
+   Anbieter geschickt – mit deinem eigenen Konto und API-Key. Das Bild kann Namen und
+   Nachrichten anderer Spieler zeigen. Für die Nutzung dieser Dienste, ihre Kosten und
+   die Einhaltung ihrer Bedingungen sowie des Datenschutzes gegenüber Mitspielern bist
+   du verantwortlich. Mit Ollama bleibt das Bild auf deinem Rechner. Übersetzungen
+   können falsch sein.
 
 6. Ohne Gewähr. Das Programm wird so, wie es ist, ohne jede Gewährleistung
    bereitgestellt – insbesondere ohne Gewähr für Richtigkeit, Verfügbarkeit oder
@@ -63,7 +64,8 @@ ENGLISH
 
 3. Unofficial. Fog Translate is an unofficial fan tool. It is not affiliated with
    Behaviour Interactive (Dead by Daylight), Epic Games (Easy Anti-Cheat), Anthropic,
-   Google, Ollama or their partners, and it has not been reviewed or approved by them.
+   Google, OpenAI, Ollama or their partners, and it has not been reviewed or approved
+   by them.
    "Dead by Daylight" and related names are trademarks of their respective owners.
 
 4. At your own risk. You use the program at your own risk. Fog Translate only reads
@@ -74,12 +76,12 @@ ENGLISH
    account. Whether you use it is your decision; following the game's rules is your
    responsibility.
 
-5. Translation services and other people's data. With Claude (Anthropic) or Gemini
-   (Google), a picture of the marked chat area is sent to that provider – with your own
-   account and API key. The picture can show other players' names and messages. You are
-   responsible for using these services, their costs, following their terms, and for
-   data protection towards other players. With Ollama the picture stays on your
-   computer. Translations can be wrong.
+5. Translation services and other people's data. With Claude (Anthropic), Gemini
+   (Google) or ChatGPT (OpenAI), a picture of the marked chat area is sent to that
+   provider – with your own account and API key. The picture can show other players'
+   names and messages. You are responsible for using these services, their costs,
+   following their terms, and for data protection towards other players. With Ollama the
+   picture stays on your computer. Translations can be wrong.
 
 6. No warranty. The program is provided "as is", without warranty of any kind,
    including accuracy, availability or fitness for a particular purpose.

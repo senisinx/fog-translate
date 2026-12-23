@@ -29,7 +29,7 @@ def test_no_input_or_process_apis():
             assert not re.search(r"\b" + word + r"\b", text), (name, word)
 
 
-NETWORK = {"claude.py", "gemini.py", "ollama.py", "http.py",     # the services and their HTTP helper
+NETWORK = {"claude.py", "gemini.py", "openai.py", "ollama.py", "http.py",     # the services and their HTTP helper
            "update.py", "relupdate.py"}                         # GitHub, only on the user's click
 
 
@@ -45,8 +45,10 @@ def test_each_service_reaches_only_its_own_host():
     import fogtranslate.claude as claude
     import fogtranslate.gemini as gemini
     import fogtranslate.ollama as ollama
+    import fogtranslate.openai as openai
     assert claude.HOST == "https://api.anthropic.com" and claude.URL.startswith(claude.HOST + "/")
     assert gemini.HOST == "https://generativelanguage.googleapis.com"
+    assert openai.HOST == "https://api.openai.com" and openai.URL.startswith(openai.HOST + "/")
     assert ollama.HOST == "127.0.0.1"
     assert ollama.base_url(99999) == "http://127.0.0.1:11434"
 
@@ -143,7 +145,7 @@ def test_the_setup_shows_the_terms_in_the_chosen_language():
         assert text.startswith("Fog Translate – ") and "Copyright (c) 2026 senisinx." in text.splitlines()[1], code
         assert re.findall(r"^(\d)\. ", text, re.M) == list("12345678"), code
         for name in ("GitHub", "Behaviour Interactive", "Dead by Daylight", "Easy Anti-Cheat", "Anthropic", "Google",
-                     "Ollama", "Claude", "Gemini", "THIRD_PARTY.md"):
+                     "Ollama", "Claude", "Gemini", "OpenAI", "ChatGPT", "THIRD_PARTY.md"):
             assert name in text, (code, name)
         if code == "en":
             assert text.split("\n", 2)[2] == en

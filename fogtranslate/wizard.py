@@ -26,6 +26,8 @@ ABOUT = {
               "recommended model a request costs a fraction of a cent."),
     "gemini": N_("Has a free tier: a free API key from Google AI Studio is enough. On the free tier "
               "Google may use the pictures to improve its products."),
+    "openai": N_("ChatGPT through the OpenAI API. Needs a paid API key – a ChatGPT subscription does not include it. "
+              "With the recommended model a request costs a fraction of a cent."),
     "ollama": N_("Free, nothing leaves your PC. Needs Ollama installed, a vision model pulled and a "
               "graphics card with about 8 GB."),
 }
