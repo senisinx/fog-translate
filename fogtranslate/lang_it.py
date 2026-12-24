@@ -191,5 +191,5 @@ T = {
     "Fog Translate %s is here (installed: %s). Download and install it now? The program closes and starts again.": "È disponibile Fog Translate %s (installata: %s). Scaricarlo e installarlo ora? Il programma si chiude e si riavvia.",
     "The automatic installation of this update did not finish.": "L'installazione automatica di questo aggiornamento non è stata completata.",
     "No API credit at the service – add credit there (a ChatGPT or Claude subscription is separate).": "Nessun credito API presso il servizio – aggiungilo lì (un abbonamento a ChatGPT o Claude è separato).",
-    "This API key may not send requests – give it full permissions at the service (not \"Read only\").": "Questa chiave API non può inviare richieste – assegnale tutti i permessi presso il servizio (non \"Read only\").",
+    "This API key may not send requests – check its permissions at the service.": "Questa chiave API non può inviare richieste – controlla i suoi permessi presso il servizio.",
 }

@@ -146,7 +146,7 @@ class Translator:
 def _error(status: int, data: dict) -> TranslateError:
     err = data.get("error") if isinstance(data.get("error"), dict) else {}
     code = str(err.get("code") or "")
-    if status in (401, 403):                                # a "Read only" key: may list models, not ask them
+    if status in (401, 403):                                # a key can be limited to certain permissions
         scope = re.search(r"insufficient permissions|missing scopes", str(err.get("message", "")), re.I)
         return TranslateError("scope" if scope else "key", str(status))
     if status == 429:                                       # too many requests, a spend limit, or no credit
