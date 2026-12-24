@@ -33,6 +33,7 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 FALLBACK_MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5")   # models that take the server-side fallbacks
 TIMEOUT_S = 60.0
 LIST_TIMEOUT_S = 10.0
+STAND_IN: dict = {}                      # overloaded: only another model of the same line steps in
 _MODEL_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-.")
 RETRY_STATUS = (408, 409, 429)          # … and every 5xx – what the SDK retried
 RETRY_WAIT_S = 0.5                      # the SDK's first back-off (with up to 25 % jitter)
@@ -192,5 +193,5 @@ def _error(status: int, data: dict) -> TranslateError:
     if status == 404:
         return TranslateError("model", str(status))
     if status == 400 and "credit" in _message(data).lower():
-        return TranslateError("quota", "credit")
+        return TranslateError("credit", str(status))
     return TranslateError("busy" if status >= 500 else "other", str(status))

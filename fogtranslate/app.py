@@ -526,7 +526,7 @@ class MainWindow(UpdateFlow, QWidget):
         else:
             self._test_text = (tr("Test OK – %d of 3 messages read in %.1f s.")
                                % (min(3, len(outcome.lines)), outcome.seconds))
-        log.info("Test: %s", self._test_text)
+        log.info("Test: %s (%s)", self._test_text, getattr(outcome, "detail", "") or "-")
         self._test_until = datetime.now().timestamp() + 15
 
     def toggle_overlay(self):

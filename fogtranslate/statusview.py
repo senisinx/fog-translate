@@ -57,7 +57,7 @@ def view(status: str, error: str, running: bool, step: str, no_text: bool) -> Vi
     look, hint, goal = "off", "", ""
     if status == "error":
         look = "bad"
-        if error == "key" and not step:
+        if error in ("key", "scope") and not step:
             hint, goal = "bad_key", "key"
     elif running:
         look = "wait"

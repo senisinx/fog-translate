@@ -48,6 +48,8 @@ side. Unofficial fan tool, not affiliated with Behaviour Interactive.
 the right one: the newest Haiku for Claude, the newest Flash for Gemini, the newest GPT Luna for ChatGPT, an installed vision model for Ollama. If a
 model is gone – also one you picked yourself – it takes the next similar one and tells you which. "Load models" shows
 every model the service offers. No picture is sent for the list.
+If a model is overloaded or does not answer (since 0.15.1), another one steps in for ten minutes with "Automatic" – never
+a dearer one. ChatGPT needs API credit (separate from a ChatGPT subscription) and a key that is not "Read only".
 
 Fastest are **Claude Haiku** and **Gemini Flash-Lite**; Claude Opus reads difficult scripts most
 reliably but takes longer.

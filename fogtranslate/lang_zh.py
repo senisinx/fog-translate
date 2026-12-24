@@ -190,4 +190,6 @@ T = {
     "Fog Translate %s is here – open the window to install it.": "Fog Translate %s 已发布，打开窗口即可安装。",
     "Fog Translate %s is here (installed: %s). Download and install it now? The program closes and starts again.": "Fog Translate %s 已发布（当前安装：%s）。现在下载并安装吗？程序会关闭并重新启动。",
     "The automatic installation of this update did not finish.": "此更新的自动安装未完成。",
+    "No API credit at the service – add credit there (a ChatGPT or Claude subscription is separate).": "该服务的 API 余额不足，请在服务网站充值（ChatGPT 或 Claude 订阅是单独的）。",
+    "This API key may not send requests – give it full permissions at the service (not \"Read only\").": "此 API 密钥无权发送请求，请在服务网站授予全部权限（不要选 \"Read only\"）。",
 }

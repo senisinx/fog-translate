@@ -27,6 +27,8 @@ KEY_URL = {"claude": "https://console.anthropic.com/settings/keys", "gemini": "h
 ERRORS = {
     "key": N_("API key missing or invalid."),
     "quota": N_("Rate limit, quota or credit of the service reached."),
+    "credit": N_("No API credit at the service – add credit there (a ChatGPT or Claude subscription is separate)."),
+    "scope": N_("This API key may not send requests – give it full permissions at the service (not \"Read only\")."),
     "net": N_("No connection to the service."),
     "refused": N_("The service declined this request."),
     "answer": N_("Could not read the service's answer."),
@@ -91,12 +93,12 @@ def make(settings):
     if service == "ollama":
         port = int(settings["ollama_port"])
         return models.Chooser(model, lambda m: ollama.Translator(m, target, port), lambda: ollama.available(port),
-                              ollama.rank, ollama.offline)
+                              ollama.rank, ollama.offline, ollama.STAND_IN)
     key = settings.api_key(service)
     if not key:
         raise TranslateError("key")
     return models.Chooser(model, lambda m: module.Translator(key, m, target), lambda: module.available(key),
-                          module.rank, module.offline)
+                          module.rank, module.offline, module.STAND_IN)
 
 
 def test_request(settings, make_translator=None):

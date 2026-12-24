@@ -48,7 +48,9 @@ def test_the_request_and_its_cost():
 
 
 @pytest.mark.parametrize("answer,kind", [
-    ((401, {}), "key"), ((429, {"error": {"code": "credit_balance_exhausted"}}), "quota"),
+    ((401, {}), "key"), ((429, {"error": {"code": "credit_balance_exhausted"}}), "credit"),
+    ((429, {"error": {"code": "rate_limit_exceeded"}}), "quota"),
+    ((401, {"error": {"message": "You have insufficient permissions for this operation. Missing scopes: x"}}), "scope"),
     ((404, {"error": {"code": "model_not_found"}}), "model"), ((400, {"error": {"code": "model_not_found"}}), "model"),
     ((400, {}), "other"), ((503, {}), "busy"), (http.NetError("TimeoutError"), "net"),
     (_ok({"type": "refusal", "refusal": "no"}), "refused"),

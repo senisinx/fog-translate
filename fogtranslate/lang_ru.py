@@ -190,4 +190,6 @@ T = {
     "Fog Translate %s is here – open the window to install it.": "Вышла версия Fog Translate %s — откройте окно, чтобы установить её.",
     "Fog Translate %s is here (installed: %s). Download and install it now? The program closes and starts again.": "Вышла версия Fog Translate %s (установлена: %s). Загрузить и установить сейчас? Программа закроется и запустится снова.",
     "The automatic installation of this update did not finish.": "Автоматическая установка этого обновления не завершилась.",
+    "No API credit at the service – add credit there (a ChatGPT or Claude subscription is separate).": "На счёте API сервиса нет средств — пополните его там (подписка ChatGPT или Claude оплачивается отдельно).",
+    "This API key may not send requests – give it full permissions at the service (not \"Read only\").": "Этот ключ API не может отправлять запросы — дайте ему полные права на сайте сервиса (не \"Read only\").",
 }
