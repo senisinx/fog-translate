@@ -271,7 +271,7 @@ class Engine:
             # the picture of that request never arrived: forget what counts as sent, so the whole chat goes out
             # again – after a pause, so a lasting error (no key, no network) is not hammered every 2 s
             self._forget()
-            wait = QUOTA_WAIT_S if outcome.kind == "quota" else ERROR_WAIT_S
+            wait = QUOTA_WAIT_S if outcome.kind in ("quota", "credit") else ERROR_WAIT_S
             self._not_before = self.clock() + wait
             return False
         assert isinstance(outcome, Result)

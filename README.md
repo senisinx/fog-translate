@@ -60,6 +60,9 @@ und nimmt das passende: bei Claude das neueste Haiku, bei Gemini das neueste Fla
 GPT Luna, bei Ollama ein installiertes Bildmodell.
 Gibt es ein Modell nicht mehr – auch ein selbst gewähltes –, nimmt es von selbst das nächste ähnliche und
 sagt, welches. „Load models“ zeigt alle Modelle, die der Dienst anbietet. Für die Liste wird kein Bild gesendet.
+Ist ein Modell überlastet oder antwortet es nicht (seit 0.15.1), springt bei „Automatic“ für zehn Minuten ein anderes
+ein – nie ein teureres. ChatGPT braucht API-Guthaben (ein ChatGPT-Abo zählt nicht dazu) und einen Key, der nicht nur
+„Read only“ ist.
 
 Am schnellsten übersetzen **Claude Haiku** und **Gemini Flash-Lite**; Claude Opus liest schwierige
 Schriften am zuverlässigsten, braucht aber länger.

@@ -33,6 +33,7 @@ CACHED_SHARE = 0.1                      # what cached input costs of the full pr
 MAX_TOKENS = 8192                       # the model's thinking counts as output too
 TIMEOUT_S = 30.0
 LIST_TIMEOUT_S = 10.0
+STAND_IN: dict = {}                      # overloaded: only another model of the same line steps in
 RETRY_WAIT_S = 1.0                      # before the one retry (no answer, or the service is overloaded)
 _MODEL_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-.")
 _NAME = re.compile(r"gpt-(\d+(?:\.\d+)?)-(%s)(-\d{4}-\d\d-\d\d)?" % "|".join(LINES))
@@ -144,10 +145,13 @@ class Translator:
 
 def _error(status: int, data: dict) -> TranslateError:
     err = data.get("error") if isinstance(data.get("error"), dict) else {}
-    if status in (401, 403):
-        return TranslateError("key", str(status))
-    if status == 429:                                       # too many requests, or no credit
-        return TranslateError("quota", str(status))
-    if status == 404 or err.get("code") == "model_not_found":
+    code = str(err.get("code") or "")
+    if status in (401, 403):                                # a "Read only" key: may list models, not ask them
+        scope = re.search(r"insufficient permissions|missing scopes", str(err.get("message", "")), re.I)
+        return TranslateError("scope" if scope else "key", str(status))
+    if status == 429:                                       # too many requests, a spend limit, or no credit
+        kind = "credit" if code in ("credit_balance_exhausted", "insufficient_quota") else "quota"
+        return TranslateError(kind, "429 " + re.sub(r"[^a-z_]", "", code)[:40])
+    if status == 404 or code == "model_not_found":
         return TranslateError("model", str(status))
     return TranslateError("busy" if status >= 500 else "other", str(status))

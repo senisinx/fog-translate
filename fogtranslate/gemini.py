@@ -25,6 +25,7 @@ _NAME = re.compile(r"gemini-(\d+(?:\.\d+)?)-(flash-lite|flash|pro)(-\d{3})?(-pre
 _NOT_CHAT = ("image", "tts", "live", "audio", "embedding", "robotics", "computer", "customtools", "pro", "video",
              "latest", "thinking", "exp")      # words in the names of models for something else (or of no use here)
 LIST_TIMEOUT_S = 10.0
+STAND_IN = {"flash": ("flash", "flash-lite"), "pro": ("pro", "flash", "flash-lite")}   # overloaded: never a dearer one
 TIMEOUT_S = 15.0                 # an answer takes about 2 s; one took 56 s and held up the whole chat (0.12)
 TIMEOUT_PRO_S = 45.0             # the Pro models think longer
 RETRY_WAIT_S = 1.0               # before the one retry (no answer, or the service is overloaded)
@@ -76,7 +77,7 @@ def rank(found: list[dict], wanted: str) -> list[tuple[str, str]]:
 
 def offline(wanted: str) -> list[tuple[str, str]]:
     family = _family(wanted)
-    return [(family, "gemini-" + family + "-latest")]
+    return [(f, "gemini-" + f + "-latest") for f in (family, *STAND_IN.get(family, ())[1:])]
 
 
 def _openapi(schema):
@@ -99,10 +100,15 @@ class Translator:
         self._post = post
         self._sleep = sleep
         self.timeout = TIMEOUT_PRO_S if "-pro" in self.model else TIMEOUT_S
+        self.retry = True                 # once more when overloaded (off when another model steps in instead)
+        # Flash thinks at "medium" by default, which takes too long for a chat; Flash-Lite hardly thinks as it is
+        self._think_less = "-flash" in self.model and "-lite" not in self.model
         self._json_schema = True          # newer field; falls back once to responseSchema if refused
 
     def _body(self, picture: str) -> dict:
-        config = {"responseMimeType": "application/json", "temperature": 0.2}
+        config = {"responseMimeType": "application/json"}
+        if self._think_less:
+            config["thinkingConfig"] = {"thinkingLevel": "low"}
         if self._json_schema:
             config["responseJsonSchema"] = SCHEMA
         else:
@@ -119,7 +125,7 @@ class Translator:
     def request(self, img) -> Result:
         picture = base64.standard_b64encode(png_bytes(img)).decode("ascii")
         url = HOST + "/v1beta/models/" + self.model + ":generateContent"
-        retried = False
+        retried = not self.retry
         while True:
             try:
                 status, data = self._post("POST", url, {"x-goog-api-key": self._key}, self._body(picture),
@@ -131,6 +137,9 @@ class Translator:
             if (status == 0 or status >= 500) and not retried:
                 retried = True
                 self._sleep(RETRY_WAIT_S)
+                continue
+            if status == 400 and self._think_less and re.search("thinking", _message(data), re.I):
+                self._think_less = False                     # an older model without levels
                 continue
             if status == 400 and self._json_schema and "responseJsonSchema" in _message(data):
                 self._json_schema = False

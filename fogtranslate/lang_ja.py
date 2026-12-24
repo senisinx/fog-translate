@@ -190,4 +190,6 @@ T = {
     "Fog Translate %s is here – open the window to install it.": "Fog Translate %s が公開されました – ウィンドウを開いてインストールしてください。",
     "Fog Translate %s is here (installed: %s). Download and install it now? The program closes and starts again.": "Fog Translate %s が公開されました(インストール済み: %s)。今すぐダウンロードしてインストールしますか?プログラムは終了し、再起動します。",
     "The automatic installation of this update did not finish.": "この更新の自動インストールは完了しませんでした。",
+    "No API credit at the service – add credit there (a ChatGPT or Claude subscription is separate).": "サービスの API 残高がありません。サービスのサイトで追加してください(ChatGPT や Claude のサブスクリプションとは別です)。",
+    "This API key may not send requests – give it full permissions at the service (not \"Read only\").": "この API キーにはリクエストを送る権限がありません。サービスのサイトですべての権限を付けてください(\"Read only\" は不可)。",
 }

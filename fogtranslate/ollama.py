@@ -77,6 +77,9 @@ def installed_models(port: int = DEFAULT_PORT, get=http.request) -> list[str]:
         return []
 
 
+STAND_IN: dict = {}              # a local model that is slow stays: loading another one takes longer still
+
+
 class Translator:
     def __init__(self, model: str = DEFAULT_MODEL, target: str = "de", port: int = DEFAULT_PORT,
                  post=http.request):

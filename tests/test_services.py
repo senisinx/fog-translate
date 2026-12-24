@@ -89,6 +89,29 @@ def test_gemini_tries_once_more_when_it_is_overloaded_or_silent():
     assert gemini.Translator("k", "gemini-pro-latest", post=post).timeout == gemini.TIMEOUT_PRO_S
 
 
+def test_gemini_flash_thinks_less_and_older_models_go_without():
+    def config(call):
+        return call[3]["generationConfig"]
+    post = FakePost(_gemini_ok(), _gemini_ok(), _gemini_ok())
+    for model in ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview"):
+        gemini.Translator("k", model, post=post).request(_img())
+    assert [config(c).get("thinkingConfig") for c in post.calls] == [{"thinkingLevel": "low"}, None, None]
+    assert "temperature" not in config(post.calls[0])
+    refused = (400, {"error": {"message": "Thinking level is not supported for this model."}})
+    post = FakePost(refused, _gemini_ok())
+    gemini.Translator("k", "gemini-2.5-flash", post=post).request(_img())
+    assert "thinkingConfig" not in config(post.calls[1])
+
+
+def test_gemini_does_not_ask_twice_when_another_model_can_step_in():
+    post = FakePost((503, {}))
+    t = gemini.Translator("k", post=post)
+    t.retry = False
+    with pytest.raises(TranslateError):
+        t.request(_img())
+    assert len(post.calls) == 1
+
+
 def test_gemini_ignores_thought_parts_and_rejects_odd_model_names():
     ok = (200, {"candidates": [{"content": {"parts": [{"text": "…", "thought": True},
                                                       {"text": json.dumps(ANSWER)}]}}]})

@@ -55,7 +55,9 @@ class Service:
         module = SERVICES[service][0]
         self.there, self.error, self.asked, self.lists = set(there), error, [], 0
         self.found = _found(service) if found is None else found
-        self.chooser = models.Chooser(wanted, self.build, self.available, module.rank, module.offline)
+        self.chooser = models.Chooser(wanted, self.build, self.available, module.rank, module.offline, module.STAND_IN,
+                                      lambda: self.now)
+        self.now, self.retries = 0.0, []
 
     def build(self, model):
         outer = self
@@ -63,6 +65,7 @@ class Service:
         class T:
             def request(self, img):
                 outer.asked.append(model)
+                outer.retries.append(self.retry)
                 if model not in outer.there:
                     raise TranslateError(*outer.error)
                 return Result([], 0.0)
@@ -123,12 +126,56 @@ def test_when_nothing_works_the_error_says_so_after_a_few_tries(service):
     assert e.value.kind == "model" and 1 <= len(s.asked) <= models.MAX_TRIES
 
 
-@pytest.mark.parametrize("kind", ["key", "quota", "net", "busy", "refused", "answer"])
+@pytest.mark.parametrize("kind", ["key", "scope", "quota", "credit", "net", "refused", "answer"])
 def test_other_errors_never_change_the_model(kind):
     s = Service("claude", [], error=(kind, ""))
     with pytest.raises(TranslateError) as e:
         s.chooser.request(None)
     assert e.value.kind == kind and s.asked == ["claude-haiku-6"]
+
+
+BUSY, SILENT = ("busy", "503"), ("net", "TimeoutError")
+
+
+@pytest.mark.parametrize("error", [BUSY, SILENT])
+@pytest.mark.parametrize("service,second", [("claude", "claude-haiku-5-5"), ("gemini", "gemini-3.8-flash"),
+                                            ("openai", "gpt-6-luna")])
+def test_an_overloaded_model_makes_way_for_a_while(service, second, error):
+    best = SERVICES[service][2]
+    s = Service(service, [second], error=error)
+    s.chooser.request(None)
+    s.chooser.request(None)
+    assert s.asked == [best, second, second] and s.lists == 1 and s.retries[0] is False
+    s.there.add(best)
+    s.now = models.REST_S
+    s.chooser.request(None)
+    assert s.asked[3:] == [best] and s.chooser.model == best and not s.chooser.replaced
+
+
+def test_a_whole_overloaded_line_makes_way_for_the_lighter_one():
+    s = Service("gemini", ["gemini-3.5-flash-lite"], error=SILENT)
+    s.chooser.request(None)
+    assert s.asked == ["gemini-3.10-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+
+
+def test_overload_never_leads_to_a_dearer_line_and_ends_after_a_few_models():
+    s = Service("claude", ["claude-sonnet-6"], error=BUSY)
+    for _ in range(3):
+        with pytest.raises(TranslateError) as e:
+            s.chooser.request(None)
+        assert e.value.kind == "busy"
+    assert "claude-sonnet-6" not in s.asked
+    s = Service("gemini", [], error=BUSY)
+    with pytest.raises(TranslateError):
+        s.chooser.request(None)
+    assert len(s.asked) == models.MAX_SLOW
+
+
+def test_a_model_picked_by_name_stays_when_it_is_overloaded_and_is_asked_twice():
+    s = Service("gemini", [], "gemini-3.8-flash", error=BUSY)
+    with pytest.raises(TranslateError):
+        s.chooser.request(None)
+    assert s.asked == ["gemini-3.8-flash"] and s.retries == [True]
 
 
 def test_a_new_model_that_does_not_take_our_request_stays_in_its_family():
