@@ -28,7 +28,7 @@ ERRORS = {
     "key": N_("API key missing or invalid."),
     "quota": N_("Rate limit, quota or credit of the service reached."),
     "credit": N_("No API credit at the service – add credit there (a ChatGPT or Claude subscription is separate)."),
-    "scope": N_("This API key may not send requests – give it full permissions at the service (not \"Read only\")."),
+    "scope": N_("This API key may not send requests – check its permissions at the service."),
     "net": N_("No connection to the service."),
     "refused": N_("The service declined this request."),
     "answer": N_("Could not read the service's answer."),

@@ -191,5 +191,5 @@ T = {
     "Fog Translate %s is here (installed: %s). Download and install it now? The program closes and starts again.": "Fog Translate %s 버전이 나왔습니다(설치됨: %s). 지금 다운로드하여 설치할까요? 프로그램이 종료된 후 다시 시작됩니다.",
     "The automatic installation of this update did not finish.": "이 업데이트의 자동 설치가 완료되지 않았습니다.",
     "No API credit at the service – add credit there (a ChatGPT or Claude subscription is separate).": "서비스에 API 크레딧이 없습니다. 서비스 사이트에서 충전하세요(ChatGPT 또는 Claude 구독과는 별개입니다).",
-    "This API key may not send requests – give it full permissions at the service (not \"Read only\").": "이 API 키는 요청을 보낼 권한이 없습니다. 서비스 사이트에서 전체 권한을 부여하세요(\"Read only\" 아님).",
+    "This API key may not send requests – check its permissions at the service.": "이 API 키는 요청을 보낼 권한이 없습니다. 서비스 사이트에서 권한을 확인하세요.",
 }
