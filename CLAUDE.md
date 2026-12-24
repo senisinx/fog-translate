@@ -42,7 +42,7 @@ Abhängigkeiten in `THIRD_PARTY.md` eintragen (Wächter `test_every_package_is_l
   SHA-256), `installer/fogtranslate.iss` (Inno Setup 7.1.1 fest + Prüfsumme, nur für den Benutzer, keine
   Admin-Rechte, `{localappdata}\Programs\Fog Translate`). `.github/workflows/build.yml`: Bau, `--selftest` der .exe,
   Setup still installieren/prüfen/deinstallieren; Job `release` (einziger mit `contents: write`/`id-token`/`attestations`, Herkunftsnachweis per
-  `attest-build-provenance`) nur bei Push auf `main` und nur wenn es `v<Version>` noch nicht gibt. **Die .exe aktualisiert sich auf Klick selbst** (0.10, vom Nutzer
+  `attest-build-provenance`) nur bei Push auf `main` und nur wenn es `v<Version>` noch nicht gibt. **Downloadzähler** wie bei Fog Scout (Wunsch des Nutzers): `tools/release_downloads.py` trägt die Zahlen aller früheren Releases in `downloads.json` des neuen weiter (Summe im Release-Text) – ein Release erst löschen, wenn seine Zahlen in der `downloads.json` des neuesten stehen, und nie das neueste. **Die .exe aktualisiert sich auf Klick selbst** (0.10, vom Nutzer
   freigegeben; bis 0.9.8 nur Download-Seite), `relupdate.py`, drei Klicks auf denselben Knopf oder über `update_mode` (oben): „Check for updates“ liest nur `relupdate.API`
   (neuestes Release dieses Repos), „Download update“ lädt das Setup nur von `DOWNLOAD_PREFIX`, ≤ `MAX_BYTES`, nach `data_dir/update` und behält es nur bei passender SHA-256
   (`.sha256`-Datei und, falls gelistet, GitHubs Digest – beide müssen stimmen), „Install and restart“ prüft Name/Ordner/SHA-256 erneut (`setup_still_ours`), startet
