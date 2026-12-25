@@ -91,7 +91,7 @@ def test_automatic_asks_when_the_try_cannot_be_noted_on_disk(win, monkeypatch):
 
     def full():
         raise OSError("disk full")
-    monkeypatch.setattr(win.settings, "save", full)
+    monkeypatch.setattr(win.settings, "_write", full)
     _ready(win)
     assert win.installs == [] and win._offer_box is not None
 

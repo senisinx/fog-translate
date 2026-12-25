@@ -178,7 +178,7 @@ def test_a_refusal_and_a_broken_answer_become_errors():
 
 
 @pytest.mark.parametrize("status,message,kind", [
-    (401, "invalid x-api-key", "key"), (403, "", "key"), (429, "", "quota"), (404, "", "model"),
+    (401, "invalid x-api-key", "key"), (403, "", "scope"), (429, "", "quota"), (404, "", "model"),
     (400, "Your credit balance is too low", "credit"), (400, "bad image", "other"), (529, "Overloaded", "busy"),
 ])
 def test_http_errors_become_the_same_kinds_as_with_the_sdk(status, message, kind):

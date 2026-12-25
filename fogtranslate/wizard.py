@@ -34,8 +34,9 @@ ABOUT = {
 
 
 def wanted(settings) -> bool:
-    """Show the assistant at start: never finished or skipped, and nothing is set up yet."""
-    if settings["setup_done"]:
+    """Show the assistant at start: never finished or skipped, and nothing is set up yet (a locked settings file
+    says nothing about that)."""
+    if settings["setup_done"] or settings.locked:
         return False
     has_key = any(settings.has_stored_key(s) for s in services.KEY_SETTING)
     return not has_key and settings["region"] is None
@@ -50,6 +51,7 @@ class SetupWizard(QWidget):
         self._relang = relang or (lambda: None)       # the language was changed here: the main window follows
         self._make = make or services.make            # injectable for tests
         self._finished = False
+        self._kept: dict = {}                          # service → what set_api_key answered here (True = saved)
         self._results: queue.Queue = queue.Queue()
         self._timer = QTimer(self, interval=150, timeout=self._pump)
         self._build()
@@ -216,7 +218,7 @@ class SetupWizard(QWidget):
         self.key_title.setText(self._big("%s · %s" % (tr("2 of 3"), tr("API key for %s") % name if cloud else name)))
         if cloud:
             url = services.KEY_URL[service]
-            stored = self.settings.has_stored_key(service)
+            stored = self._key_kept(service) is True
             self.key_help.setText('%s <a href="%s">%s</a><br>%s%s' % (
                 tr("Get a key here:"), url, url,
                 tr("It is stored encrypted on this PC (Windows DPAPI) and only ever sent to this service."),
@@ -228,10 +230,26 @@ class SetupWizard(QWidget):
                 "<code>ollama pull %s</code>" % (ollama.DEFAULT_MODEL if models.is_open(self.settings["ollama_model"])
                                                   else self.settings["ollama_model"])))
             self.notice.setText(tr("Nothing leaves your PC with Ollama."))
+        self._key_placeholder(service)
         self.key.setVisible(cloud)
         self.accept.setVisible(cloud)
         self.accept.setChecked(self.settings.accepted(service) if cloud else True)
         self.result.setText("")
+
+    def _key_kept(self, service: str):
+        """True = the key is saved, False = kept for this session only, None = no key – as the last set_api_key
+        answered (a locked file or a full disk keeps it in memory only), else as the settings hold it."""
+        if service in self._kept:
+            return self._kept[service]
+        s = self.settings
+        if s.session_keys.get(service):
+            return False
+        return True if s.values.get(services.KEY_SETTING.get(service, ""), "") else None
+
+    def _key_placeholder(self, service: str):
+        kept = self._key_kept(service)
+        self.key.setPlaceholderText(tr("Paste your API key") if kept is None
+                                    else tr("saved") if kept else tr("for this session only"))
 
     def _buttons(self):
         index = self.pages.currentIndex()
@@ -253,9 +271,9 @@ class SetupWizard(QWidget):
             s.set_accepted(service, self.accept.isChecked())
             text = self.key.text().strip()
             if text:
-                s.set_api_key(service, text)
+                self._kept[service] = s.set_api_key(service, text)
                 self.key.clear()
-                self.key.setPlaceholderText(tr("saved"))
+                self._key_placeholder(service)
         s.save()
         return not services.is_cloud(service) or s.has_key(service)
 

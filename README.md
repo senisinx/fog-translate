@@ -81,6 +81,11 @@ Seit 0.12 spricht das Programm Claude direkt an (ohne das Anthropic-SDK): 16 Pak
 Schreiben alle gleichzeitig, gehen mehrere Chat-Bilder in einer Anfrage in Spalten nebeneinander statt in einer
 langen Reihe – so bleibt die Schrift lesbar groß. „Test service“ zählt auch im Assistenten als Anfrage.
 
+Seit 0.16 (aus Fog Scout übernommen): Ein zweiter Start – etwa ein Klick auf die Verknüpfung, während das Programm im
+Infobereich läuft – zeigt das vorhandene Fenster, statt ein zweites Programm zu öffnen. Ist `settings.json` gerade
+von einem anderen Programm gesperrt, wird sie nicht mehr mit Standardwerten überschrieben; eine beschädigte bleibt
+als `settings.json.broken` erhalten. In schmalen Fenstern lassen sich „Service“ und „Options“ seitlich scrollen.
+
 ## Installieren
 
 **Einfach:** Unter [Releases](https://github.com/senisinx/fog-translate/releases/latest) die Datei
@@ -144,16 +149,18 @@ oben in der Statuszeile; gibt es nichts Neues, zeigt auch der Knopf kurz „Up t
   unter dem alten GitHub-Kontonamen wird dabei auf `github.com/senisinx/fog-translate` umgestellt.
 - Als ZIP installiert: zeigt die neue Versionsnummer und öffnet die Download-Seite.
 - Mit dem Setup installiert (.exe), seit 0.15 wie bei Fog Scout: Kurz nach dem Start fragt das Programm einmal GitHub
-  nach dem neuesten Release. Unter „Options“ → **When there is an update** legst du fest, was dann geschieht: **Show a
+  nach dem neuesten Release (ohne Antwort bis zu dreimal erneut, nach 1, 5 und 15 Minuten). Unter „Options“ → **When there is an update** legst du fest, was dann geschieht: **Show a
   pop-up** (Standard: „Install“ lädt, prüft und installiert ohne weitere Rückfrage, „Later“ fragt beim nächsten Start
   wieder), **Install automatically** (ohne Klick, je Version höchstens ein Versuch, danach das Pop-up) oder **Do not
-  look for updates**. Solange Dead by Daylight läuft, warten Pop-up und Installation.
+  look for updates**. Solange Dead by Daylight läuft, warten Pop-up und Installation. Ist `settings.json` beim Start
+  gesperrt, sucht es nicht von selbst (seit 0.16) – deine Wahl ist dann nicht lesbar; der Knopf geht weiter.
 - Von Hand geht es weiter mit drei Klicks auf denselben Knopf. **Check for
   updates** fragt nur das neueste Release dieses Repositorys ab. **Download update** lädt das Setup von dort
   (nur `github.com/senisinx/fog-translate/releases/download/…`) nach `%LOCALAPPDATA%\FogTranslate\update` und
   behält es nur, wenn die SHA-256 zur Prüfsumme des Releases passt. **Install and restart** prüft die Datei noch
   einmal, startet das Setup und beendet das Programm; das Setup wartet darauf, installiert ohne Fragen und startet
-  die neue Version. Bricht es ab, startet die alte wieder.
+  die neue Version. Bricht es ab, startet die alte wieder. Benutzt ein anderes Programm gerade eine
+  Programmdatei, bricht das Setup ab, bevor es etwas ändert (seit 0.16).
 
 ## Wenn etwas nicht stimmt
 

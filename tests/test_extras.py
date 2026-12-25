@@ -211,7 +211,7 @@ def test_the_exe_update_takes_three_clicks_and_nothing_starts_by_itself(app, mon
     calls = []
     monkeypatch.setattr(relupdate, "check", lambda version: calls.append("check") or ("available", rel, "9.9"))
     monkeypatch.setattr(relupdate, "download",
-                        lambda r, folder: calls.append("download") or setattr(r, "sha256", "a" * 64) or "setup.exe")
+                        lambda r, folder, progress=None: calls.append("download") or setattr(r, "sha256", "a" * 64) or "setup.exe")
     monkeypatch.setattr(relupdate, "start_setup", lambda path, sha, folder: calls.append(("start", path, sha)) or True)
     assert win.update_btn.text() == "Check for updates"
     win.update_clicked()
@@ -235,7 +235,7 @@ def test_a_failed_download_or_start_leaves_the_program_running(app, monkeypatch)
     monkeypatch.setattr(win, "_self_updating", lambda: True)
     win._release = relupdate.Release("9.9", "v9.9", "FogTranslate-Setup-9.9.exe", "u", 10, "s")
 
-    def broken(r, folder):
+    def broken(r, folder, progress=None):
         raise ValueError("checksum does not match")
     monkeypatch.setattr(relupdate, "download", broken)
     win.update_clicked()

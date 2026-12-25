@@ -4,14 +4,17 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import sys
 import tempfile
+import time
 
 from . import geometry, i18n, models, services, theme, translate
 
 log = logging.getLogger(__name__)
 APP_DIR = "FogTranslate"
 ENV = "FOGTRANSLATE_DATA_DIR"            # tests
+LOCK_WAITS = (0.25, 0.5, 0.75, 1.0, 1.0)     # settings.json held by another program: 3.5 s at most, only then
 
 DEFAULTS = {
     "region": None,                  # [x, y, w, h] relative to the whole game window (client area)
@@ -62,6 +65,23 @@ def data_dir() -> str:
     return os.path.join(base, APP_DIR)
 
 
+def _read_json(path: str):
+    """The stored settings; tried again while another program (virus scanner, backup) holds the file.
+    PermissionError when it stays locked."""
+    for wait in LOCK_WAITS + (None,):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except PermissionError:
+            if wait is None:
+                raise
+            time.sleep(wait)
+        else:
+            if not isinstance(data, dict):
+                raise ValueError("no object")
+            return data
+
+
 class Settings:
     def __init__(self, folder: str | None = None):
         self.folder = folder or data_dir()
@@ -69,16 +89,26 @@ class Settings:
         self.values = dict(DEFAULTS)
         self.session_keys: dict[str, str] = {}      # keys kept only for this run (no DPAPI)
         self._key_there: dict[str, tuple] = {}      # service → (stored text, env set, answer) – see has_key
+        self.locked = False          # the file could not be read or kept: nothing is written over it in this run
+        self._save_failed = False
         self._load()
 
     def _load(self):
         try:
-            with open(self.path, encoding="utf-8") as fh:
-                data = json.load(fh)
+            data = _read_json(self.path)
         except FileNotFoundError:
             return
-        except (OSError, ValueError) as e:
+        except PermissionError:
+            # locked is not broken: until 0.15.1 the next save replaced the intact file (keys, area) by the defaults
+            log.warning("Einstellungen gesperrt – Standardwerte, in dieser Sitzung wird nichts gespeichert")
+            self.locked = True
+            return
+        except (OSError, ValueError, RecursionError) as e:
             log.warning("Einstellungen nicht lesbar (%s) – Standardwerte", type(e).__name__)
+            try:
+                shutil.copyfile(self.path, self.path + ".broken")      # the keys in it may still be saved by hand
+            except OSError:
+                self.locked = True
             return
         if isinstance(data, dict):
             # 0.1 had one service: "api_key"/"model" were Claude's, "accepted" a bool
@@ -138,7 +168,22 @@ class Settings:
             raise KeyError(key)
         self.values[key] = value
 
-    def save(self):
+    def save(self) -> bool:
+        """True when the file holds the values now. Locked or a full disk: said once in the log, the next save tries
+        again – never an error in the middle of a click or an answer."""
+        if self.locked:
+            return False
+        try:
+            self._write()
+        except OSError as e:
+            if not self._save_failed:
+                log.warning("Einstellungen nicht gespeichert: %s", type(e).__name__)
+            self._save_failed = True
+            return False
+        self._save_failed = False
+        return True
+
+    def _write(self):
         os.makedirs(self.folder, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".settings-", suffix=".tmp", dir=self.folder)
         try:
@@ -194,8 +239,7 @@ class Settings:
             self._key_there.pop(service, None)
             self.values[setting] = secret.protect(key)
             self.session_keys.pop(service, None)
-            self.save()
-            return True
+            return self.save()
         except secret.CannotProtect:
             self.values[setting] = ""
             self.session_keys[service] = key
