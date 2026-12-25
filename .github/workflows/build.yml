@@ -55,6 +55,8 @@ jobs:
         env:
           FOGTRANSLATE_DATA_DIR: ${{ runner.temp }}\ft-data
         run: |
+          $vi = (Get-Item "dist\FogTranslate\FogTranslate.exe").VersionInfo
+          if ($vi.ProductVersion -ne $env:FT_VERSION -or $vi.ProductName -ne "Fog Translate") { throw "Versionsangaben der .exe: $($vi.ProductName) $($vi.ProductVersion)" }
           $out = Join-Path $env:RUNNER_TEMP "selftest.json"
           $p = Start-Process -FilePath "dist\FogTranslate\FogTranslate.exe" -ArgumentList "--selftest", "`"$out`"" -Wait -PassThru
           if (Test-Path $out) { Get-Content $out } else { Write-Output "keine Ergebnisdatei" }
@@ -116,6 +118,28 @@ jobs:
           if (-not $running) { throw "nach /update=1 wurde Fog Translate nicht wieder gestartet" }
           Start-Sleep -Seconds 3
           if (-not (Get-Process -Name FogTranslate -ErrorAction SilentlyContinue)) { throw "Fog Translate endete gleich nach dem Start" }
+          # a second start only shows the window of the running copy
+          $second = Start-Process -FilePath (Join-Path $dir "FogTranslate.exe") -PassThru
+          $null = $second.Handle
+          if (-not $second.WaitForExit(30000)) { throw "zweiter Start: es laufen zwei Fog Translate" }
+          if ($second.ExitCode -ne 0) { throw "zweiter Start: Code $($second.ExitCode)" }
+          if (@(Get-Process -Name FogTranslate -ErrorAction SilentlyContinue).Count -ne 1) { throw "nach dem zweiten Start läuft nicht genau ein Fog Translate" }
+          Get-Process -Name FogTranslate | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          # an update with a library in use changes nothing (code 7) and starts the program that is there again
+          $log = Join-Path $env:RUNNER_TEMP "setup-locked.log"
+          $dll = Get-ChildItem (Join-Path $dir "_internal") -Filter "python3*.dll" | Select-Object -First 1
+          $lock = [System.IO.File]::Open($dll.FullName, "Open", "Read", "Read")
+          try {
+            $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/update=1", "/DIR=`"$dir`"", "/LOG=`"$log`"" -PassThru
+            $null = $p.Handle
+            if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "Setup mit gesperrter Datei endete nicht" }
+          } finally { $lock.Close() }
+          if ($p.ExitCode -ne 7) { Get-Content $log -Tail 40; throw "Setup mit gesperrter Datei: Code $($p.ExitCode) statt 7" }
+          if (-not (Select-String -Path $log -SimpleMatch "file in use, nothing changed: $($dll.FullName)" -Quiet)) { Get-Content $log -Tail 40; throw "die gesperrte Datei steht nicht im Log" }
+          if (Select-String -Path $log -SimpleMatch "Dest filename:" -Quiet) { Get-Content $log -Tail 40; throw "trotz gesperrter Datei wurde kopiert" }
+          Start-Sleep -Seconds 5
+          if (-not (Get-Process -Name FogTranslate -ErrorAction SilentlyContinue)) { throw "Fog Translate läuft nach dem abgebrochenen Update nicht wieder" }
           Get-Process -Name FogTranslate | Stop-Process -Force
           Start-Sleep -Seconds 2
           $u = Start-Process -FilePath (Join-Path $dir "unins000.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru

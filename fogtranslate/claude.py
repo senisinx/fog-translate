@@ -154,6 +154,8 @@ class Translator:
             raise _error(status, data)
         if data.get("stop_reason") == "refusal":
             raise TranslateError("refused")
+        if data.get("stop_reason") == "schema_enforcement_failed":     # the 5.6 models say so themselves
+            raise TranslateError("answer", "schema")
         content = data.get("content") if isinstance(data.get("content"), list) else []
         text = next((b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"), "")
         return Result(answer_lines(text if isinstance(text, str) else ""), cost_usd(self.model, data.get("usage")))
@@ -186,8 +188,10 @@ def _message(data: dict) -> str:
 
 def _error(status: int, data: dict) -> TranslateError:
     """HTTP status → kind, as the SDK's exception classes were mapped; the key never reaches the log."""
-    if status in (401, 403):
+    if status == 401:
         return TranslateError("key", str(status))
+    if status == 403:                                # the key is right but may not do this
+        return TranslateError("scope", str(status))
     if status == 429:
         return TranslateError("quota", str(status))
     if status == 404:

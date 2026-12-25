@@ -59,7 +59,7 @@ def column_page() -> tuple[QScrollArea, QVBoxLayout]:
     """A scrolling page with one centred column, as wide as a form should be."""
     area = QScrollArea()
     area.setWidgetResizable(True)
-    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)     # narrow window: nothing cut off
     page = QWidget()
     page.setObjectName("page")
     outer = margins(QHBoxLayout(page), 28, 26, 28, 26, 0)

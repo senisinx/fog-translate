@@ -34,8 +34,9 @@ ABOUT = {
 
 
 def wanted(settings) -> bool:
-    """Show the assistant at start: never finished or skipped, and nothing is set up yet."""
-    if settings["setup_done"]:
+    """Show the assistant at start: never finished or skipped, and nothing is set up yet (a locked settings file
+    says nothing about that)."""
+    if settings["setup_done"] or settings.locked:
         return False
     has_key = any(settings.has_stored_key(s) for s in services.KEY_SETTING)
     return not has_key and settings["region"] is None

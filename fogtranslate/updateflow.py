@@ -1,6 +1,6 @@
 """The update button of the control window: check → (download → install | update and restart), each on its own
-click. The installed .exe also looks once after the start (0.15, as in Fog Scout) and then, by ``update_mode``, asks
-in a pop-up or installs by itself – only while DBD is not running. Git/ZIP installations use ``update.py``, the installed .exe
+click. The installed .exe also looks after the start (0.15, as in Fog Scout; without an answer up to three times
+more) and then, by ``update_mode``, asks in a pop-up or installs by itself – only while DBD is not running. Git/ZIP installations use ``update.py``, the installed .exe
 ``relupdate.py``. A mix-in of ``app.MainWindow``: it uses the window's ``results`` queue, ``update_btn``, ``_say``,
 ``running``/``toggle`` and ``quit``."""
 from __future__ import annotations
@@ -12,13 +12,14 @@ import time
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from . import __version__
+from . import __version__, single
 from .i18n import N_, tr
 
 log = logging.getLogger(__name__)
 
 MODES = {"ask": N_("Show a pop-up"), "auto": N_("Install automatically"), "off": N_("Do not look for updates")}
 LOOK_AFTER_MS = {"ask": 20000, "auto": 5000}     # auto restarts the program – before anything has begun in it
+LOOK_AGAIN_MS = (60000, 300000, 900000)          # no answer (e.g. no network yet right after the logon)
 WAIT_MS = 15000                                  # until the next look whether it is a quiet moment
 
 
@@ -28,6 +29,8 @@ class UpdateFlow:
         self._release = None         # installed .exe: the release found, then (path, sha256) once downloaded
         self._setup_file = None
         self._downloading = False
+        self._percent = 0
+        self._looks_failed = 0       # looks after the start without an answer
         self._offer = None           # release found after the start, not asked about or fetched yet
         self._agreed = ""            # "ask" (pop-up answered) | "auto": install without another click once downloaded
         self._offer_held = self._offer_told = False
@@ -47,7 +50,7 @@ class UpdateFlow:
         """The button says what the next click does."""
         c, text, on = self._update, tr("Check for updates"), True
         if self._downloading:
-            text, on = tr("Downloading …"), False
+            text, on = "%s %d %%" % (tr("Downloading …"), self._percent), False
         elif self._setup_file is not None:
             text = tr("Install and restart")
         elif self._release is not None:
@@ -84,6 +87,9 @@ class UpdateFlow:
         """Nothing new or no connection: only the log says so – nobody asked."""
         state, rel, detail = value
         log.info("Update-Prüfung nach dem Start: %s %s", state, detail)
+        if state == "error" and self._looks_failed < len(LOOK_AGAIN_MS):
+            QTimer.singleShot(LOOK_AGAIN_MS[self._looks_failed], self, self._quiet_check)
+            self._looks_failed += 1
         if state != "available" or self._release is not None:
             return
         self._release = self._offer = rel
@@ -132,9 +138,7 @@ class UpdateFlow:
         if by_itself:
             # a setup that fails starts this version again: without this note on disk it would try for ever
             self.settings["update_tried"] = self._release.version
-            try:
-                self.settings.save()
-            except OSError:
+            if not self.settings.save():
                 self._offer = self._release
                 self._offer_ask()
                 return
@@ -240,19 +244,31 @@ class UpdateFlow:
         from . import relupdate
         from .config import data_dir
         rel, put, folder = self._release, self.results.put, data_dir()
-        self._downloading = True
+        self._downloading, self._percent = True, 0
         self._update_button()
         self._say(tr("Downloading version %s …") % rel.version, 600)
 
+        last = [0]
+
+        def progress(got, size):
+            percent = got * 100 // size
+            if percent != last[0]:
+                last[0] = percent
+                put(("progress", percent))
+
         def work():
             try:
-                put(("downloaded", (relupdate.download(rel, folder), rel.sha256)))
+                put(("downloaded", (relupdate.download(rel, folder, progress=progress), rel.sha256)))
             except (OSError, ValueError) as e:
                 log.warning("Update: Download fehlgeschlagen (%s: %s)", type(e).__name__, e)
                 put(("downloaded", None))
 
         import threading
         threading.Thread(target=work, name="update", daemon=True).start()
+
+    def _release_progress(self, percent: int):
+        self._percent = percent
+        self._update_button()
 
     def _release_downloaded(self, value):
         self._downloading = False
@@ -296,8 +312,10 @@ class UpdateFlow:
             log.warning("Update: Fast-Forward nicht möglich")
             return
         log.info("Update installiert, Neustart")
+        single.release()                                 # the new copy must not take this one for a running one
         if update.restart():
             self.close()
             QApplication.quit()
         else:
+            single.claim()
             self._say(tr("Update installed – please restart Fog Translate."))

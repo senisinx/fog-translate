@@ -11,7 +11,7 @@ from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from . import __version__, geometry, i18n, icon, qtgeom, services, theme, translate, window
+from . import __version__, geometry, i18n, icon, qtgeom, services, single, theme, translate, window
 from .config import Settings
 from .engine import Engine
 from .lines import ChatLine
@@ -909,7 +909,18 @@ class MainWindow(UpdateFlow, QWidget):
             self._start_looper()
         self._refresh()
 
+    def shown_again(self):
+        """The program was started a second time: bring what is open to the front."""
+        front = self.picker or self.wizard
+        if front is None:
+            self.show_window()
+        else:
+            front.raise_()
+            front.activateWindow()
+
     def _pump(self):
+        if single.asked():
+            self.shown_again()
         while True:
             try:
                 kind, value = self.results.get_nowait()
@@ -921,6 +932,8 @@ class MainWindow(UpdateFlow, QWidget):
                 self._release_checked(value)
             elif kind == "offer":
                 self._offer_found(value)
+            elif kind == "progress":
+                self._release_progress(value)
             elif kind == "downloaded":
                 self._release_downloaded(value)
             elif kind == "test":
@@ -1041,6 +1054,7 @@ class MainWindow(UpdateFlow, QWidget):
             event.ignore()                               # keep translating; the tray icon brings it back
             self.hide()
             return
+        single.release()                                 # started again from here on: a new copy, not this one
         self._stop_looper(wait=2.0)
         self.overlay.close()
         if self.hotkey is not None:
@@ -1058,6 +1072,9 @@ def preview_lines() -> list:
 
 def run(argv=None) -> int:
     import os
+    if not single.claim():
+        log.info("Already running – its window is shown")
+        return 0
     # Qt coordinates = physical pixels, like the Win32 window rectangles and mss
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")
     icon.set_app_id()
@@ -1083,5 +1100,8 @@ def run(argv=None) -> int:
         win.open_setup()
     else:
         win.auto_start_now()
+    if settings.locked:
+        win._say(tr("The settings could not be read – another program may be using the file. Nothing is saved until "
+                    "Fog Translate is started again."), 60)
     win.look_after_start()
     return app.exec()

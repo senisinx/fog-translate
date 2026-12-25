@@ -19,7 +19,9 @@ hiddenimports = sorted(f"fogtranslate.{name[:-3]}" for name in os.listdir(PACKAG
 
 os.makedirs(workpath, exist_ok=True)
 ICON = os.path.join(workpath, "fogtranslate.ico")
-from fogtranslate import icon  # noqa: E402  (the logo is drawn, not a file)
+from fogtranslate import __version__, icon  # noqa: E402  (the logo is drawn, not a file)
+from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct, StringTable,  # noqa: E402
+                                                 VarFileInfo, VarStruct, VSVersionInfo)
 icon.save_ico(ICON)
 
 a = Analysis(
@@ -33,7 +35,22 @@ a = Analysis(
 # never used: Qt's software OpenGL (20 MB) and Qt's own translations (the program brings its own texts, i18n.py)
 a.binaries = [b for b in a.binaries if not b[0].replace("\\", "/").endswith("opengl32sw.dll")]
 a.datas = [d for d in a.datas if "/translations/" not in d[0].replace("\\", "/")]
+# 0.16: the .exe's version resource (Explorer → Properties → Details, Task Manager); checked in build.yml
+_parts = __version__.split(".")
+_numbers = tuple(int(p) for p in _parts) + (0,) * (4 - len(_parts))
+VERSION = VSVersionInfo(
+    ffi=FixedFileInfo(filevers=_numbers, prodvers=_numbers),
+    kids=[StringFileInfo([StringTable("040904B0", [
+        StringStruct("CompanyName", "senisinx"),
+        StringStruct("FileDescription", "Fog Translate"),
+        StringStruct("FileVersion", __version__),
+        StringStruct("InternalName", "FogTranslate"),
+        StringStruct("LegalCopyright", "Copyright (c) 2026 senisinx"),
+        StringStruct("OriginalFilename", "FogTranslate.exe"),
+        StringStruct("ProductName", "Fog Translate"),
+        StringStruct("ProductVersion", __version__)])]),
+        VarFileInfo([VarStruct("Translation", [0x0409, 1200])])])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="FogTranslate", icon=ICON, console=False,
-          upx=False, version=None)
+          upx=False, version=VERSION)
 coll = COLLECT(exe, a.binaries, a.datas, name="FogTranslate", upx=False)

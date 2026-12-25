@@ -69,6 +69,11 @@ Since 0.12 the program talks to Claude directly (without the Anthropic SDK): 16 
 When everybody types at once, several chat pictures go into one request side by side in columns instead of one
 long strip – so the text stays large enough to read. "Test service" also counts as a request in the assistant.
 
+Since 0.16 (taken over from Fog Scout): a second start – such as a click on the shortcut while the program sits in the
+notification area – shows the open program's window instead of starting another one. If another program is holding
+`settings.json`, it is no longer overwritten with the defaults; a damaged one is kept as `settings.json.broken`. In
+narrow windows "Service" and "Options" can be scrolled sideways.
+
 ## Installing
 
 **Easy:** download `FogTranslate-Setup-<version>.exe` from
@@ -132,7 +137,7 @@ line at the top; when there is nothing new, the button itself says "Up to date" 
   under the old GitHub account name is switched to `github.com/senisinx/fog-translate` on the way.
 - Installed from a ZIP: shows the new version number and opens the download page.
 - Installed with the setup (.exe), since 0.15 as in Fog Scout: shortly after the start the program asks GitHub once for
-  the latest release. "Options" → **When there is an update** sets what happens then: **Show a pop-up** (default:
+  the latest release (without an answer up to three times more, after 1, 5 and 15 minutes). "Options" → **When there is an update** sets what happens then: **Show a pop-up** (default:
   "Install" downloads, checks and installs without another question, "Later" asks again at the next start), **Install
   automatically** (no click, at most one try per version, then the pop-up) or **Do not look for updates**. While Dead
   by Daylight is running, the pop-up and the installation wait.
@@ -141,7 +146,8 @@ line at the top; when there is nothing new, the button itself says "Up to date" 
   (only `github.com/senisinx/fog-translate/releases/download/…`) into `%LOCALAPPDATA%\FogTranslate\update` and
   keeps it only if its SHA-256 matches the release's checksum. **Install and restart** checks the file once more,
   starts the setup and ends the program; the setup waits for that, installs without questions and starts the new
-  version. If it breaks off, the old one starts again.
+  version. If it breaks off, the old one starts again. If another program is using a program file, the setup stops
+  before it changes anything (since 0.16).
 
 ## If something is wrong
 
