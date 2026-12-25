@@ -71,8 +71,10 @@ class UpdateFlow:
 
     # ---- after the start: look once, then a pop-up or by itself
     def look_after_start(self):
+        """Locked settings: the defaults apply, not the saved choice (perhaps "off") – no look by itself then; the
+        button still works."""
         mode = self.settings["update_mode"]
-        if self._self_updating() and mode != "off":
+        if self._self_updating() and mode != "off" and not self.settings.locked:
             QTimer.singleShot(LOOK_AFTER_MS[mode], self._quiet_check)
 
     def _quiet_check(self):

@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from fogtranslate import claude, config, relupdate, single, wizard
+from fogtranslate import claude, config, relupdate, secret, single, updateflow, wizard
 from fogtranslate.app import MainWindow
 from fogtranslate.config import Settings
 from fogtranslate.translate import TranslateError
@@ -163,3 +163,45 @@ def test_the_setup_looks_for_files_in_use_before_it_copies():
     assert set(re.findall(r"^(\w\w)\.FileInUse=.*%1", iss, re.M)) == {"en", "de", "it", "ru", "zh", "ja", "ko"}
     body = iss[iss.index("function PrepareToInstall"):iss.index("function IsUpdate")]
     assert "CustomMessage('FileInUse')" in body and "FirstInUse(ExpandConstant('{app}\\_internal'))" in body
+
+@pytest.mark.parametrize("locked", [True, False])
+def test_with_locked_settings_no_look_is_planned_after_the_start(win, monkeypatch, locked):
+    """Locked = the defaults apply ("ask"), not what the user saved – perhaps "off": no look by itself then."""
+    planned = []
+    monkeypatch.setattr(updateflow.QTimer, "singleShot", lambda ms, fn: planned.append(fn))
+    win.settings.locked = locked
+    assert win.settings["update_mode"] == "ask"
+    win.look_after_start()
+    assert planned == ([] if locked else [win._quiet_check])
+
+
+def _key_page(s, service="gemini"):
+    wiz = wizard.SetupWizard(s)
+    wiz.radios[service].setChecked(True)
+    wiz.next()
+    wiz.accept.setChecked(True)
+    return wiz
+
+
+@pytest.mark.parametrize("stored", [True, False])
+def test_the_assistant_says_saved_only_when_the_key_was_saved(app, monkeypatch, stored):
+    monkeypatch.setattr(secret, "CIPHER", lambda data, enc: bytes(b ^ 0x5A for b in data))
+    s = Settings()
+    s.locked = not stored                             # a locked file: the key is kept for this session only
+    wiz = _key_page(s)
+    wiz.key.setText("AIza-test-key")
+    wiz.next()
+    shown = "saved" if stored else "for this session only"
+    assert wiz.pages.currentIndex() == 2 and wiz.key.placeholderText() == shown
+    wiz.back()                                        # paging back shows the same
+    assert wiz.key.placeholderText() == shown
+    assert ("already saved" in wiz.key_help.text()) == stored
+    wiz.back()
+    wiz.radios["claude"].setChecked(True)             # another service has no key
+    wiz.next()
+    assert wiz.key.placeholderText() == "Paste your API key" and "already saved" not in wiz.key_help.text()
+    wiz.back()
+    wiz.radios["gemini"].setChecked(True)
+    wiz.next()
+    assert wiz.key.placeholderText() == shown
+    wiz.close()

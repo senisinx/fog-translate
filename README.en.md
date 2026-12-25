@@ -140,7 +140,8 @@ line at the top; when there is nothing new, the button itself says "Up to date" 
   the latest release (without an answer up to three times more, after 1, 5 and 15 minutes). "Options" → **When there is an update** sets what happens then: **Show a pop-up** (default:
   "Install" downloads, checks and installs without another question, "Later" asks again at the next start), **Install
   automatically** (no click, at most one try per version, then the pop-up) or **Do not look for updates**. While Dead
-  by Daylight is running, the pop-up and the installation wait.
+  by Daylight is running, the pop-up and the installation wait. If `settings.json` is locked at the start, it does not
+  look by itself (since 0.16) – your choice cannot be read then; the button still works.
 - By hand it still takes three clicks on the same button. **Check for
   updates** asks only for the latest release of this repository. **Download update** fetches the setup from there
   (only `github.com/senisinx/fog-translate/releases/download/…`) into `%LOCALAPPDATA%\FogTranslate\update` and

@@ -152,7 +152,8 @@ oben in der Statuszeile; gibt es nichts Neues, zeigt auch der Knopf kurz „Up t
   nach dem neuesten Release (ohne Antwort bis zu dreimal erneut, nach 1, 5 und 15 Minuten). Unter „Options“ → **When there is an update** legst du fest, was dann geschieht: **Show a
   pop-up** (Standard: „Install“ lädt, prüft und installiert ohne weitere Rückfrage, „Later“ fragt beim nächsten Start
   wieder), **Install automatically** (ohne Klick, je Version höchstens ein Versuch, danach das Pop-up) oder **Do not
-  look for updates**. Solange Dead by Daylight läuft, warten Pop-up und Installation.
+  look for updates**. Solange Dead by Daylight läuft, warten Pop-up und Installation. Ist `settings.json` beim Start
+  gesperrt, sucht es nicht von selbst (seit 0.16) – deine Wahl ist dann nicht lesbar; der Knopf geht weiter.
 - Von Hand geht es weiter mit drei Klicks auf denselben Knopf. **Check for
   updates** fragt nur das neueste Release dieses Repositorys ab. **Download update** lädt das Setup von dort
   (nur `github.com/senisinx/fog-translate/releases/download/…`) nach `%LOCALAPPDATA%\FogTranslate\update` und
