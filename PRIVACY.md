@@ -1,0 +1,105 @@
+# Datenschutzerklärung – Fog Translate
+
+*English version below.*
+
+Fog Translate ist ein Programm für Windows mit öffentlich einsehbarem Quelltext (Nutzungsbedingungen: `LICENSE`), das auf deinem PC läuft. Es gibt keinen Server des Programms, kein Konto, keine Telemetrie und keine Werbung; der Autor erhält keine Daten. Zum Übersetzen schickt es ein Bild des Chats an den Dienst, den du auswählst. Mit Ollama bleibt das Bild auf deinem PC.
+
+## Was das Programm sendet
+
+| Funktion | Wohin | Was | Wann |
+|---|---|---|---|
+| Übersetzen mit Claude | Anthropic (`api.anthropic.com`) | Das Bild des markierten Bereichs, die Zielsprache, eine feste Anweisung und dein API-Key. **Das Bild kann Namen und Nachrichten anderer Spieler zeigen** | Nur nach deiner Bestätigung des Hinweises und nur, während die Übersetzung läuft und der Bereich nach neuem Chat-Text aussieht. Das erkennt das Programm am Bild; irrt es sich, geht mit, was dort gerade zu sehen ist |
+| Übersetzen mit Gemini | Google (`generativelanguage.googleapis.com`) | Dasselbe | Ebenso; vor der Bestätigung (Abrechnung, ab 18 Jahren) geht gar keine Anfrage an Google |
+| Übersetzen mit ChatGPT | OpenAI (`api.openai.com`) | Dasselbe, mit der Angabe, die Antwort nicht zu speichern (`store: false`) | Wie bei Claude |
+| Übersetzen mit Ollama | Nur `127.0.0.1` (dein eigener PC), nie über einen Proxy | Das Bild, die Zielsprache und die Anweisung. Modelle, die Ollama in der Cloud ausführt, bietet das Programm nicht an | Während die Übersetzung läuft |
+| Modell-Liste | Der gewählte Dienst | Nur dein API-Key, kein Bild | Vor der ersten Übersetzung nach jedem Start der Übersetzung, vor „Test service“, wenn ein Modell wegfällt, und auf „Load models“ |
+| „Test service“ | Der gewählte Dienst | Ein erfundener Beispiel-Chat statt deines Bildschirms, sonst wie beim Übersetzen. Beim Aufruf mit `--test BILD` das Bild, das du angibst | Nur auf Klick oder Aufruf |
+| Updates (installiertes Programm) | GitHub (`api.github.com`, Downloads von `github.com` und dessen Speicher-Host) | Nur die Anfrage selbst mit der Kennung `FogTranslate-updater` | Kurz nach dem Start (ohne Antwort bis zu drei weitere Versuche; abschaltbar: „Do not look for updates“) und auf Klick. Das Setup wird erst nach deinem Klick geladen, mit „Install automatically“ ohne Klick |
+| Updates (Start über `start.bat`) | GitHub (`github.com` oder `raw.githubusercontent.com`), Pakete von `pypi.org` | `git fetch` oder das Lesen der Versionsnummer; Download der Pakete | Updates nur auf Klick, Pakete beim ersten Start und wenn sie sich geändert haben |
+
+Jeder dieser Dienste sieht dabei, wie bei jeder Internetverbindung, deine IP-Adresse. Die Anfragen an Claude, Gemini und ChatGPT laufen über **deinen eigenen API-Key und dein Konto** dort. Was der Anbieter mit den Daten macht und wie lange er sie aufbewahrt, bestimmen seine Bedingungen:
+
+- Anthropic: <https://www.anthropic.com/legal/privacy>
+- Google: <https://policies.google.com/privacy> und die Bedingungen der Gemini API <https://aistudio.google.com/docs/terms>
+- OpenAI: <https://openai.com/policies/privacy-policy/>
+- GitHub: <https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement>
+
+## Was auf deinem PC gespeichert wird
+
+Alles liegt in `%LOCALAPPDATA%\FogTranslate`:
+
+- **`settings.json`**: deine Einstellungen, der markierte Bereich und die gelernte Stelle der Chat-Eingabezeile (nur Zahlen), deine Bestätigungen, die Zahl der Anfragen je Tag (laufender Monat) und die geschätzten Kosten je Monat (höchstens zwölf Monate).
+- **API-Keys** stehen in dieser Datei nur verschlüsselt mit der Windows-Datenschutz-API (DPAPI, an dein Windows-Konto gebunden). Ist sie nicht verfügbar, gilt der Key nur bis zum Beenden und wird nicht gespeichert. Einen Key aus `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` oder `OPENAI_API_KEY` liest das Programm nur, es speichert ihn nicht.
+- **`fogtranslate.log`**: Zeiten, Programmversion, Dienst und Modell, Lage des Spielfensters, Zahl der gelesenen Nachrichten und Fehler. Keine Chat-Texte, keine Spielernamen, keine Keys. Fehlermeldungen können Dateipfade und damit deinen Windows-Benutzernamen enthalten: sieh das Log durch, bevor du es weitergibst.
+- **`crash.txt`**: nur nach einem Absturz gefüllt, mit den Stellen im Programmcode.
+- **`settings.json.broken`**: eine Kopie, falls die Einstellungen einmal nicht lesbar waren.
+- **`update\`**: das geladene Setup, bis es beim nächsten Start gelöscht wird.
+
+**Nie gespeichert** werden Bilder des Chats, Nachrichten, Namen und Übersetzungen. Sie sind nur im Arbeitsspeicher und mit dem Beenden weg.
+
+## Löschen
+
+- Beende das Programm und lösche den Ordner `%LOCALAPPDATA%\FogTranslate`. Damit sind Einstellungen, Keys und Log weg.
+- Das Deinstallieren entfernt das Programm, lässt diesen Ordner aber stehen.
+- Einen API-Key kannst du zusätzlich beim Anbieter sperren. Was schon dort ist, löschst du über dein Konto beim Anbieter.
+
+## Andere Spieler, Streams und Aufnahmen
+
+Andere Spieler wissen nicht, dass ihre Namen und Nachrichten an einen KI-Dienst gehen. Wer das nicht möchte, nimmt Ollama. **Wenn du streamst oder aufnimmst**, können die Übersetzungen mit den Namen und Nachrichten anderer auch im Bild sein: „Hide the translation in screenshots and recordings“ blendet sie dort aus. Für die Veröffentlichung bist du verantwortlich.
+
+## Kontakt
+
+Fragen und Hinweise: über die Issues dieses Repositorys (<https://github.com/senisinx/fog-translate/issues>). Issues sind öffentlich – schreib keine Keys und keine persönlichen Daten hinein.
+
+---
+
+# Privacy Policy – Fog Translate
+
+Fog Translate is a program for Windows with publicly viewable source code (terms of use: `LICENSE`) that runs on your PC. The program has no server, no account, no telemetry and no advertising; the author receives no data. To translate, it sends a picture of the chat to the service you choose. With Ollama the picture stays on your PC.
+
+## What the program sends
+
+| Feature | Where to | What | When |
+|---|---|---|---|
+| Translating with Claude | Anthropic (`api.anthropic.com`) | The picture of the marked area, the target language, a fixed instruction and your API key. **The picture can show other players' names and messages** | Only after you confirmed the notice, and only while the translation runs and the area looks like new chat text. The program tells this from the picture; when it is wrong, whatever is seen there goes along |
+| Translating with Gemini | Google (`generativelanguage.googleapis.com`) | The same | Likewise; before the confirmation (billing, 18 or older) no request goes to Google at all |
+| Translating with ChatGPT | OpenAI (`api.openai.com`) | The same, asking not to store the answer (`store: false`) | As with Claude |
+| Translating with Ollama | Only `127.0.0.1` (your own PC), never through a proxy | The picture, the target language and the instruction. Models that Ollama runs in the cloud are not offered | While the translation runs |
+| List of models | The chosen service | Your API key only, no picture | Before the first translation each time translating starts, before "Test service", when a model is gone, and on "Load models" |
+| "Test service" | The chosen service | A made-up sample chat instead of your screen, otherwise as for translating. When called with `--test PICTURE`, the picture you name | Only on your click or call |
+| Updates (installed program) | GitHub (`api.github.com`, downloads from `github.com` and its storage host) | Only the request itself, with the name `FogTranslate-updater` | Shortly after the start (without an answer up to three more tries; can be switched off: "Do not look for updates") and on your click. The setup is downloaded only after your click, with "Install automatically" without one |
+| Updates (started with `start.bat`) | GitHub (`github.com` or `raw.githubusercontent.com`), packages from `pypi.org` | `git fetch` or reading the version number; download of the packages | Updates only on your click, packages at the first start and when they changed |
+
+As with every internet connection, each of these services sees your IP address. Requests to Claude, Gemini and ChatGPT use **your own API key and your account** there. What the provider does with the data and how long it keeps them is set by its terms:
+
+- Anthropic: <https://www.anthropic.com/legal/privacy>
+- Google: <https://policies.google.com/privacy> and the terms of the Gemini API <https://aistudio.google.com/docs/terms>
+- OpenAI: <https://openai.com/policies/privacy-policy/>
+- GitHub: <https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement>
+
+## What is stored on your PC
+
+Everything is in `%LOCALAPPDATA%\FogTranslate`:
+
+- **`settings.json`**: your settings, the marked area and the learnt place of the chat's entry line (numbers only), your confirmations, the number of requests per day (current month) and the estimated cost per month (twelve months at most).
+- **API keys** are in this file only encrypted with the Windows Data Protection API (DPAPI, bound to your Windows account). When it is not available, a key only lasts until you quit and is not stored. A key from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY` is only read, never stored.
+- **`fogtranslate.log`**: times, program version, service and model, position of the game window, number of messages read, and errors. No chat texts, no player names, no keys. Error messages can contain file paths and with them your Windows user name: look through the log before you pass it on.
+- **`crash.txt`**: filled only after a crash, with the places in the program code.
+- **`settings.json.broken`**: a copy, if the settings could not be read once.
+- **`update\`**: the downloaded setup, until it is deleted at the next start.
+
+**Never stored** are pictures of the chat, messages, names and translations. They are in memory only and gone when you quit.
+
+## Deleting
+
+- Quit the program and delete the folder `%LOCALAPPDATA%\FogTranslate`. Settings, keys and log are gone with it.
+- Uninstalling removes the program but keeps this folder.
+- You can also revoke an API key at the provider. What is already there you delete through your account at the provider.
+
+## Other players, streams and recordings
+
+Other players do not know that their names and messages go to an AI service. If you do not want that, use Ollama. **When you stream or record**, the translations with other people's names and messages can be in the picture too: "Hide the translation in screenshots and recordings" leaves them out there. You are responsible for what you publish.
+
+## Contact
+
+Questions and remarks: through the issues of this repository (<https://github.com/senisinx/fog-translate/issues>). Issues are public – do not put keys or personal data in them.

@@ -1,0 +1,2 @@
+# the license texts stay byte for byte as published, also in a Windows checkout
+installer/licenses/*.txt -text

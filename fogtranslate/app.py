@@ -663,6 +663,7 @@ class MainWindow(UpdateFlow, QWidget):
             url = services.BILLING_URL.get(service)
             if url:
                 text += '<br>%s <a href="%s">%s</a>' % (tr("Turn on billing:"), url, url)
+            text += '<br>%s <a href="%s">PRIVACY.md</a>' % (tr("Privacy:"), services.PRIVACY_URL)
             self.key_link.setText(text)
         self.notice.setText(tr(NOTICES[service]))
         self.accept.setText(tr(services.ACCEPT.get(service, "I understand")))

@@ -42,4 +42,7 @@ Copyright (c) 2026 senisinx. All rights reserved.
    remains unaffected.
 
 8. Third-party parts. The libraries the program uses (see THIRD_PARTY.md) are subject
-   to their own licenses; these terms do not apply to them.
+   to their own licenses; these terms do not apply to them. Section 2 does not restrict
+   what those licenses allow: you may replace and modify the libraries under the LGPL
+   (Qt / PySide6) and reverse engineer the program as far as this is needed for
+   debugging such modifications.

@@ -99,7 +99,9 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP "Fog Translate & Co"
           $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/DIR=`"$dir`"" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Setup: Code $($p.ExitCode)" }
-          foreach ($f in "FogTranslate.exe", "unins000.exe", "_internal\LICENSE") {
+          foreach ($f in "FogTranslate.exe", "unins000.exe", "_internal\LICENSE", "_internal\PRIVACY.md", "_internal\licenses\LGPL-3.0.txt",
+                    "_internal\licenses\GPL-3.0.txt", "_internal\licenses\Qt-third-party.txt", "_internal\licenses\Python\LICENSE.txt",
+                    "_internal\licenses\numpy\LICENSE.txt", "_internal\licenses\pillow\LICENSE", "_internal\licenses\mss\LICENSE.txt") {
             if (-not (Test-Path (Join-Path $dir $f))) { throw "nach der Installation fehlt $f" }
           }
           $lnk = Join-Path ([Environment]::GetFolderPath("Programs")) "Fog Translate.lnk"

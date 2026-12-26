@@ -9,7 +9,7 @@ Code und Kommentare Englisch.
 
 **Lizenz** (Wunsch des Nutzers, 0.7.4): eigene Bedingungen in `LICENSE` – nutzen und unverändert kostenlos
 weitergeben erlaubt, Bearbeiten/veränderte Fassungen nur mit schriftlicher Erlaubnis, kein Verkauf. Neue
-Abhängigkeiten in `THIRD_PARTY.md` eintragen (Wächter `test_every_package_is_listed_in_third_party`).
+Abhängigkeiten in `THIRD_PARTY.md` eintragen (Wächter `test_every_package_is_listed_in_third_party`). Lizenztexte (1.0, FTR-0005): `installer/license_texts.py` legt sie beim Bau nach `licenses`; bringt ein Paket keinen mit, bricht der Bau ab → Text nach `installer/licenses` und in `FIXED`. Bei neuer PySide6- oder Python-Version `tools/license_texts.py` laufen lassen und die Quelltext-Links in `THIRD_PARTY.md` anpassen (Wächter `tests/test_licenses.py`). Neue Verbindung oder neue gespeicherte Daten → `PRIVACY.md`.
 
 ## Harte Regeln (nicht verhandelbar)
 
