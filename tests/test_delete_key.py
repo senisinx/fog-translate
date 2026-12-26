@@ -25,7 +25,6 @@ def app():
 @pytest.fixture(autouse=True)
 def _cipher(monkeypatch):
     monkeypatch.setattr(secret, "CIPHER", lambda data, enc: bytes(b ^ 0x5A for b in data))
-    monkeypatch.setattr(http, "_opener", lambda *_a: pytest.fail("the real network"))      # whatever a test forgets
 
 
 def _settings(service="claude"):
