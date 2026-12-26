@@ -71,6 +71,9 @@ class MainWindow(UpdateFlow, QWidget):
         self.resize(px(1100), px(720))
         self.pump_timer = QTimer(self, interval=200, timeout=self._pump)
         self.pump_timer.start()
+        s = self.settings
+        if s["service"] in services.CONFIRMED_AS and s.has_key(s["service"]) and not s.accepted(s["service"]):
+            self.engine.status = "unconfirmed"       # set up before, but its notice says something new
         self._refresh()
 
     # ---------------------------------------------------------------- UI
@@ -640,8 +643,13 @@ class MainWindow(UpdateFlow, QWidget):
         self.key.setPlaceholderText(tr("saved") if s.has_stored_key(service) else tr("Paste API key"))
         if cloud:
             url = services.KEY_URL[service]
-            self.key_link.setText('%s <a href="%s">%s</a>' % (tr("Get a key:"), url, url))
+            text = '%s <a href="%s">%s</a>' % (tr("Get a key:"), url, url)
+            url = services.BILLING_URL.get(service)
+            if url:
+                text += '<br>%s <a href="%s">%s</a>' % (tr("Turn on billing:"), url, url)
+            self.key_link.setText(text)
         self.notice.setText(tr(NOTICES[service]))
+        self.accept.setText(tr(services.ACCEPT.get(service, "I understand")))
         self.accept.setVisible(cloud)
         self.accept.setChecked(s.accepted(service))
         self._filling = False
@@ -662,9 +670,15 @@ class MainWindow(UpdateFlow, QWidget):
         self.settings["service"] = self.service.currentData()
         self.settings.save()
         self._service_ui()
+        self._confirmed_now()
         if self.running:
             self._start_worker()
         self._refresh()
+
+    def _confirmed_now(self):
+        """The notice is confirmed, or another service is chosen: "please confirm" is no longer true."""
+        if self.engine.status == "unconfirmed" and self.settings.accepted(self.settings["service"]):
+            self.engine.status = "idle"
 
     def _settings_changed(self):
         if getattr(self, "_filling", False):
@@ -685,6 +699,7 @@ class MainWindow(UpdateFlow, QWidget):
         if services.is_cloud(service):
             s.set_accepted(service, self.accept.isChecked())
         s.save()
+        self._confirmed_now()
         if self.running:
             self._start_worker()
         self._refresh()

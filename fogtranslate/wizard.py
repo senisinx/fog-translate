@@ -24,8 +24,8 @@ log = logging.getLogger(__name__)
 ABOUT = {
     "claude": N_("Best at slang and difficult scripts. Needs a paid API key; with the "
               "recommended model a request costs a fraction of a cent."),
-    "gemini": N_("Has a free tier: a free API key from Google AI Studio is enough. On the free tier "
-              "Google may use the pictures to improve its products."),
+    "gemini": N_("Needs a paid API key: a Google project with active billing. Only for users aged 18 or older. With the "
+              "recommended model a request usually costs less than a cent."),
     "openai": N_("ChatGPT through the OpenAI API. Needs a paid API key – a ChatGPT subscription does not include it. "
               "With the recommended model a request costs a fraction of a cent."),
     "ollama": N_("Free, nothing leaves your PC. Needs Ollama installed, a vision model pulled and a "
@@ -158,6 +158,7 @@ class SetupWizard(QWidget):
         page = QWidget()
         box = margins(QVBoxLayout(page), 22, 20, 22, 12, 12)
         self.key_title = self._title("")
+        self.key_title.setWordWrap(True)
         box.addWidget(self.key_title)
         self.key_help = QLabel()
         self.key_help.setWordWrap(True)
@@ -219,8 +220,10 @@ class SetupWizard(QWidget):
         if cloud:
             url = services.KEY_URL[service]
             stored = self._key_kept(service) is True
-            self.key_help.setText('%s <a href="%s">%s</a><br>%s%s' % (
+            pay = services.BILLING_URL.get(service)
+            self.key_help.setText('%s <a href="%s">%s</a>%s<br>%s%s' % (
                 tr("Get a key here:"), url, url,
+                '<br>%s <a href="%s">%s</a>' % (tr("Turn on billing:"), pay, pay) if pay else "",
                 tr("It is stored encrypted on this PC (Windows DPAPI) and only ever sent to this service."),
                 "<br><b>%s</b>" % tr("A key is already saved – leave the field empty to keep it.") if stored else ""))
             self.notice.setText(tr(services.NOTICES[service]))
@@ -232,6 +235,7 @@ class SetupWizard(QWidget):
             self.notice.setText(tr("Nothing leaves your PC with Ollama."))
         self._key_placeholder(service)
         self.key.setVisible(cloud)
+        self.accept.setText(tr(services.ACCEPT.get(service, "I understand")))
         self.accept.setVisible(cloud)
         self.accept.setChecked(self.settings.accepted(service) if cloud else True)
         self.result.setText("")

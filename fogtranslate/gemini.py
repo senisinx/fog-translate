@@ -1,7 +1,7 @@
 """Google Gemini over its REST API (``generativelanguage.googleapis.com``) – standard library only.
 
-The key goes in the ``x-goog-api-key`` header (never in the URL, so it is in no log or proxy line). With the
-free tier Google may use what is sent to improve its products – the UI says so before the first start.
+The key goes in the ``x-goog-api-key`` header (never in the URL, so it is in no log or proxy line). Only for keys of a
+project with active billing and users of 18 or older (FTR-0004): ``services`` asks Google nothing before that is confirmed.
 """
 from __future__ import annotations
 
@@ -17,13 +17,17 @@ NAME = "gemini"
 HOST = "https://generativelanguage.googleapis.com"
 CHOICES = {                      # besides "Automatic", which is the newest Flash
     "gemini-flash-lite-latest": N_("Gemini Flash-Lite (fastest, weaker)"),
-    "gemini-pro-latest": N_("Gemini Pro (best quality, paid only)"),
+    "gemini-pro-latest": N_("Gemini Pro (best quality, dearer)"),
 }
 DEFAULT_MODEL = "gemini-flash-latest"      # Google's own alias – used only when there is no list to be had
 FAMILIES = ("flash", "flash-lite", "pro")
 _NAME = re.compile(r"gemini-(\d+(?:\.\d+)?)-(flash-lite|flash|pro)(-\d{3})?(-preview(?:-[\d-]+)?)?")
 _NOT_CHAT = ("image", "tts", "live", "audio", "embedding", "robotics", "computer", "customtools", "pro", "video",
              "latest", "thinking", "exp")      # words in the names of models for something else (or of no use here)
+PRICES = {                       # $ per 1M input, output (with thinking) – by family, for the estimate (26.12.2026; Flash
+    "flash": (1.50, 7.50), "flash-lite": (0.30, 2.50), "pro": (2.00, 12.00),   # as from 1.1.2027, half of it before)
+    "other": (4.00, 20.00)}      # a new kind of name: the dearest there is
+CACHED_SHARE = 0.1               # what cached input costs of the full price
 LIST_TIMEOUT_S = 10.0
 STAND_IN = {"flash": ("flash", "flash-lite"), "pro": ("pro", "flash", "flash-lite")}   # overloaded: never a dearer one
 TIMEOUT_S = 15.0                 # an answer takes about 2 s; one took 56 s and held up the whole chat (0.12)
@@ -68,7 +72,7 @@ def _family(wanted: str) -> str:
 
 
 def rank(found: list[dict], wanted: str) -> list[tuple[str, str]]:
-    """Best first: the wanted family (finished models before previews), then the free ones, never Pro unasked."""
+    """Best first: the wanted family (finished models before previews), then the cheap ones, never Pro unasked."""
     first = _family(wanted)
     families = (first, *(f for f in ("flash", "flash-lite", "other") if f != first))
     return [(f, m["id"]) for f in families for stable in (True, False) for m in found
@@ -78,6 +82,19 @@ def rank(found: list[dict], wanted: str) -> list[tuple[str, str]]:
 def offline(wanted: str) -> list[tuple[str, str]]:
     family = _family(wanted)
     return [(f, "gemini-" + f + "-latest") for f in (family, *STAND_IN.get(family, ())[1:])]
+
+
+def cost_usd(model: str, usage) -> float:
+    u = usage if isinstance(usage, dict) else {}
+
+    def n(name):
+        v = u.get(name)
+        return v if isinstance(v, int) and v > 0 else 0
+    hit = next((f for f in ("flash-lite", "flash", "pro") if "-" + f in model), "other")
+    p_in, p_out = PRICES[hit]
+    cached = min(n("cachedContentTokenCount"), n("promptTokenCount"))            # part of the prompt; thoughts are extra
+    return ((n("promptTokenCount") - cached * (1 - CACHED_SHARE)) * p_in
+            + (n("candidatesTokenCount") + n("thoughtsTokenCount")) * p_out) / 1_000_000
 
 
 def _openapi(schema):
@@ -158,7 +175,7 @@ class Translator:
             raise TranslateError("refused")
         parts = (cand.get("content") or {}).get("parts") or []
         text = "".join(p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought"))
-        return Result(answer_lines(text), 0.0)
+        return Result(answer_lines(text), cost_usd(self.model, data.get("usageMetadata")))
 
 
 def _message(data: dict) -> str:

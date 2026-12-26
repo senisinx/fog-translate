@@ -31,7 +31,7 @@ DEFAULTS = {
     "claude_key": "",                # "dpapi:…" only
     "gemini_key": "",                # "dpapi:…" only
     "openai_key": "",                # "dpapi:…" only
-    "accepted": [],                  # cloud services whose notice the user confirmed
+    "accepted": [],                  # cloud services whose notice the user confirmed (services.confirmation)
     "look_s": 0.5,                   # seconds between looks at the region (a look costs ~16 ms)
     "min_gap_s": 2.0,                # at least this long between two requests
     "daily_cap": 300,                # requests per day at most
@@ -140,7 +140,7 @@ class Settings:
                 self.values[key] = services.OLD_MODELS.get(self.values[key], self.values[key])
             if not services.valid_model(service, self.values[key]):
                 self.values[key] = models.AUTO
-        self.values["accepted"] = [x for x in self.values["accepted"] if x in services.SERVICES]
+        self.values["accepted"] = [x for x in self.values["accepted"] if x in map(services.confirmation, services.SERVICES)]
         # 0.8.2: faster defaults – values still at the old defaults (saved by earlier versions) move along
         if float(self.values["look_s"]) == 1.0:
             self.values["look_s"] = DEFAULTS["look_s"]
@@ -247,11 +247,12 @@ class Settings:
             return False
 
     def accepted(self, service: str) -> bool:
-        return not services.is_cloud(service) or service in self.values["accepted"]
+        return not services.is_cloud(service) or services.confirmation(service) in self.values["accepted"]
 
     def set_accepted(self, service: str, yes: bool):
-        rest = [x for x in self.values["accepted"] if x != service]
-        self.values["accepted"] = rest + ([service] if yes else [])
+        name = services.confirmation(service)
+        rest = [x for x in self.values["accepted"] if x != name]
+        self.values["accepted"] = rest + ([name] if yes else [])
 
     # ---- counters
     def count_request(self, day: str, month: str, usd: float):

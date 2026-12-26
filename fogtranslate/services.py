@@ -7,7 +7,7 @@ from .translate import TranslateError
 
 SERVICES = {                     # id → (label, sends to the internet)
     "claude": ("Claude (Anthropic)", True),
-    "gemini": (N_("Gemini (Google, free tier available)"), True),
+    "gemini": (N_("Gemini (Google, paid key only)"), True),
     "openai": ("ChatGPT (OpenAI)", True),
     "ollama": (N_("Ollama (local, offline)"), False),
 }
@@ -22,9 +22,16 @@ OLD_MODELS = {"claude-haiku-5-5": models.AUTO, "claude-sonnet-5-5": "claude-sonn
               ollama.DEFAULT_MODEL: models.AUTO}
 KEY_URL = {"claude": "https://console.anthropic.com/settings/keys", "gemini": "https://aistudio.google.com/apikey",
            "openai": "https://platform.openai.com/api-keys"}
+# FTR-0004 (Google's Gemini API terms of 23.03.2026: only the paid service for users in the EEA, Switzerland and the UK,
+# 18 or older – asked of everybody, the program does not know the country): what a confirmation is stored as. Another
+# name than the service's, so the confirmation of 0.1 to 0.16, which said nothing of it, does not count any more.
+CONFIRMED_AS = {"gemini": "gemini-billing-18"}
+BILLING_URL = {"gemini": "https://aistudio.google.com/billing"}
+ACCEPT = {"gemini": N_("Billing is active and I am 18 or older")}      # the box to tick; "I understand" for the others
 
 
 ERRORS = {
+    "notice": N_("Please confirm the notice for this service first."),
     "key": N_("API key missing or invalid."),
     "quota": N_("Rate limit, quota or credit of the service reached."),
     "credit": N_("No API credit at the service – add credit there (a ChatGPT or Claude subscription is separate)."),
@@ -40,9 +47,10 @@ ERRORS = {
 NOTICES = {
     "claude": N_("The picture of the marked area (it can show player names and other players' messages) is sent to "
                "Anthropic for translation – with your own API key, at your own cost."),
-    "gemini": N_("The picture of the marked area (it can show player names and other players' messages) is sent to "
-               "Google for translation. On the free tier Google may use the data to improve its products, and "
-               "humans may read it."),
+    "gemini": N_("Only with a paid API key: it must belong to a Google project with active billing, and you must be at "
+               "least 18 years old. Fog Translate cannot check whether billing is active. The picture of the marked "
+               "area (it can show player names and other players' messages) is sent to Google for translation – with "
+               "your own API key, at your own cost."),
     "openai": N_("The picture of the marked area (it can show player names and other players' messages) is sent to "
                "OpenAI for translation – with your own API key, at your own cost."),
     "ollama": N_("Ollama runs on your PC – the picture never leaves it. Install Ollama (ollama.com) and pull a vision "
@@ -53,6 +61,17 @@ NOTICES = {
 
 def is_cloud(service: str) -> bool:
     return SERVICES.get(service, SERVICES[DEFAULT])[1]
+
+
+def confirmation(service: str) -> str:
+    return CONFIRMED_AS.get(service, service)
+
+
+def _confirmed(settings, service: str):
+    """Not one request to Google – not even for its list of models, the test or ``--test`` – before the notice about
+    billing and age is confirmed. (For the others the window asks before the first picture, as before.)"""
+    if service in CONFIRMED_AS and not settings.accepted(service):
+        raise TranslateError("notice")
 
 
 def model_choices(service: str) -> list[tuple[str, str]]:
@@ -67,6 +86,7 @@ def list_models(settings, service: str):
     try:
         if service == "ollama":
             return [(n, n) for n in ollama.installed_models(int(settings["ollama_port"]))]
+        _confirmed(settings, service)
         key = settings.api_key(service)
         if not key:
             return TranslateError("key")
@@ -94,6 +114,7 @@ def make(settings):
         port = int(settings["ollama_port"])
         return models.Chooser(model, lambda m: ollama.Translator(m, target, port), lambda: ollama.available(port),
                               ollama.rank, ollama.offline, ollama.STAND_IN)
+    _confirmed(settings, service)
     key = settings.api_key(service)
     if not key:
         raise TranslateError("key")
