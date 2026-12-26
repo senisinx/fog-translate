@@ -6,7 +6,7 @@
 # is not older than the newest release and the tests of this commit passed. Only that job may write (contents: write);
 # pull requests and pushes never reach it. Unsigned.
 # Branch model (26.12.2026): merges go to develop; main takes only releases (a pull request from develop or
-# hotfix/*, check "release-source" in tests.yml) and is still the only branch that publishes.
+# hotfix/<name>, check "release-source" of release-source.yml) and is still the only branch that publishes.
 name: Build
 
 on:
@@ -186,7 +186,8 @@ jobs:
           path: setup
       # Two checks before anything is published (as in Fog Scout):
       # - Never an older version: re-running an old run would bring back a release that was deleted, as the newest one.
-      # - Only a tested commit: every check of tests.yml ran on $GITHUB_SHA and passed (the push to main runs them).
+      # - Only a tested commit: both test checks of tests.yml ran on $GITHUB_SHA and passed (the push to main runs them; it
+      #   does not wait for them – start the release when they are through).
       - name: Vor dem Veröffentlichen – keine ältere Version, nur ein geprüfter Commit
         env:
           GH_TOKEN: ${{ github.token }}

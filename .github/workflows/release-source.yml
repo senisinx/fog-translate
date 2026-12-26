@@ -1,0 +1,42 @@
+# Branch model (26.12.2026): develop takes every reviewed change, main only what the owner releases. A pull request
+# into main comes from develop or from hotfix/<name> of this repository – nothing else. start.bat follows main
+# (fogtranslate/update.py): the merge into main *is* the release of the source, at once; the installer is built by hand
+# right after it (build.yml). So this check stands before that merge.
+# Its own workflow, not a job of tests.yml: it has to run again when the base branch of a pull request is changed
+# ("edited"), and it always runs – a skipped job would count as a passed required check. It is a guard against
+# mistakes, not against somebody who may write here: a pull request can change this file as well.
+name: Release source
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  release-source:
+    name: release-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # no checkout: nothing of the pull request runs here, only its names are compared
+      - name: Nach main nur von develop oder hotfix/<Name>
+        env:                               # never in the script itself: a branch name is text from outside
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$BASE" || -z "$BASE_REPO" ]]; then echo "::error::No base branch – nothing can be checked"; exit 1; fi
+          if [[ "$BASE" != "main" ]]; then echo "Not a pull request into main: nothing to check"; exit 0; fi
+          if [[ "$HEAD_REPO" != "$BASE_REPO" ]]; then
+            echo "::error::Pull requests into main come from this repository only"; exit 1
+          fi
+          if [[ "$HEAD" == "develop" ]]; then exit 0; fi
+          if [[ "$HEAD" =~ ^hotfix/[A-Za-z0-9._-]+$ ]]; then exit 0; fi
+          echo "::error::Pull requests into main come from develop or hotfix/<name> only – open it against develop"; exit 1
