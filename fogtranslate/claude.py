@@ -30,12 +30,16 @@ NONE_LEFT = "dearer"                    # none of ``rank`` is left: the window s
 OFFLINE = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6"}   # no list to be had
 PRICES = {                       # $ per 1M input, $ per 1M output – by line, for the estimate (exceptions by id)
     "haiku": (0.10, 0.50), "sonnet": (2.00, 10.00), "opus": (4.00, 20.00), "fable": (8.00, 40.00),
-    "claude-haiku-4-5": (1.00, 5.00), "claude-sonnet-4-6": (3.00, 15.00), "claude-opus-5": (5.00, 25.00),
+    "claude-haiku-4-5": (1.00, 5.00), "claude-sonnet-4-6": (3.00, 15.00),
+    "claude-sonnet-5-6": (2.00, 10.00), "claude-sonnet-5-5": (2.00, 10.00), "claude-sonnet-5": (2.00, 10.00),
+    "claude-opus-5-6": (4.00, 20.00), "claude-opus-5-5": (4.00, 20.00), "claude-opus-5": (5.00, 25.00),
     "claude-opus-4-8": (5.00, 25.00), "claude-opus-4-7": (5.00, 25.00), "claude-opus-4-6": (5.00, 25.00),
     "claude-opus-4-5": (5.00, 25.00), "claude-fable-5-1": (10.00, 50.00), "claude-fable-5": (10.00, 50.00),
 }
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-FALLBACK_MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5")   # models that take the server-side fallbacks
+# When the safety filter declines a picture, Anthropic itself asks one of these models (docs: "Permitted fallback models").
+# Only where none of them is dearer: Opus is not here, its older models cost 25 % more (Saru, 26.12.2026: switched off).
+FALLBACK_MODELS = {"claude-sonnet-5-6": ("claude-sonnet-5-5", "claude-sonnet-5"), "claude-sonnet-5-5": ("claude-sonnet-5",)}
 TIMEOUT_S = 60.0
 LIST_TIMEOUT_S = 10.0
 STAND_IN: dict = {}                      # overloaded: only another model of the same line steps in

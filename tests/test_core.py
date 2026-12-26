@@ -159,13 +159,32 @@ def test_the_request_sends_only_the_picture_and_the_target_language():
     assert [c["type"] for c in content] == ["image", "text"]
     assert content[1]["text"] == "Target language: German."
     assert call["output_config"]["format"]["type"] == "json_schema"
-    assert call["fallbacks"] == "default"
     assert call["_url"] == "https://api.anthropic.com/v1/messages"
     assert call["_headers"]["Authorization"] == "Bearer k"
-    assert call["_headers"]["anthropic-beta"] == "server-side-fallback-2026-07-01"
-    haiku = FakePost({"lines": []})
-    Translator("k", "claude-haiku-5-5", "de", post=haiku).request(_chat(3))
-    assert "fallbacks" not in haiku.calls[0] and "anthropic-beta" not in haiku.calls[0]["_headers"]
+
+
+def _claude_call(model):
+    fake = FakePost({"lines": []})
+    Translator("k", model, "de", post=fake).request(_chat(3))
+    return fake.calls[0]
+
+
+@pytest.mark.parametrize("model", ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-6", "claude-haiku-5-5",
+                                   "claude-fable-5-2"])
+def test_anthropic_is_not_asked_for_a_dearer_stand_in(model):
+    """FTR-0009: a declined picture stays declined."""
+    call = _claude_call(model)
+    assert "fallbacks" not in call and not any("fallback" in str(v) or k == "anthropic-beta" for k, v in call["_headers"].items())
+
+
+def test_a_stand_in_of_anthropic_never_costs_more():
+    from fogtranslate import claude
+    assert claude.FALLBACK_MODELS
+    for model, stand_ins in claude.FALLBACK_MODELS.items():
+        assert stand_ins and all(x in claude.PRICES for x in (model, *stand_ins)), model      # by name, not guessed by line
+        assert all(claude.PRICES[x][n] <= claude.PRICES[model][n] for x in stand_ins for n in (0, 1)), model
+        call = _claude_call(model)
+        assert call["fallbacks"] == "default" and call["_headers"]["anthropic-beta"] == claude.FALLBACK_BETA
 
 
 def test_a_refusal_and_a_broken_answer_become_errors():
