@@ -1,11 +1,85 @@
+import ipaddress
 import os
+import socket
 import sys
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
 import pytest
+
+# ---------------------------------------------------------------- no test reaches the internet (FTR-0008, TASK-002)
+# Set once for the whole run and below everything else: a forgotten dummy, a thread and ``monkeypatch.undo()`` are
+# covered too. Only this PC itself is allowed (some tests start a small server).
+NET_ATTEMPTS: list[str] = []
+
+
+class NoNetwork(OSError):
+    """What the program sees – like a PC without a connection."""
+
+
+def _this_pc(host) -> bool:
+    if isinstance(host, (bytes, bytearray)):
+        host = bytes(host).decode("ascii", "replace")
+    if host in (None, "", "localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(str(host).split("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def _only_this_pc(what: str, host):
+    if not _this_pc(host):
+        NET_ATTEMPTS.append("%s %s (thread %s)" % (what, host, threading.current_thread().name))
+        raise NoNetwork("no network in tests: %s %s" % (what, host))
+
+
+def _lock_the_network():
+    def method(name):
+        real = getattr(socket.socket, name)
+
+        def call(self, *args):
+            address = args[-1]                             # sendto(data, [flags,] address)
+            if self.family in (socket.AF_INET, socket.AF_INET6):
+                _only_this_pc(name, address[0])
+            return real(self, *args)
+        setattr(socket.socket, name, call)
+
+    def lookup(name):
+        real = getattr(socket, name)
+
+        def call(host, *args, **kwargs):
+            _only_this_pc(name, host[0] if isinstance(host, tuple) else host)
+            return real(host, *args, **kwargs)
+        setattr(socket, name, call)
+    for name in ("connect", "connect_ex", "sendto"):
+        method(name)
+    for name in ("getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr", "getnameinfo"):
+        lookup(name)
+    os.environ["NO_PROXY"] = os.environ["no_proxy"] = "*"         # a proxy on this PC would be a way out
+
+
+_lock_the_network()
+
+
+@pytest.fixture(autouse=True)
+def _no_network():
+    """A try fails the test, also when the program caught the error."""
+    yield
+    tried = NET_ATTEMPTS[:]
+    NET_ATTEMPTS.clear()
+    if tried:
+        pytest.fail("the test tried to reach the network: " + "; ".join(tried), pytrace=False)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """A thread that tried it after the last test."""
+    if NET_ATTEMPTS:
+        print("\nnetwork tried after the last test: " + "; ".join(NET_ATTEMPTS))
+        session.exitstatus = 1
 
 
 @pytest.fixture(autouse=True)
