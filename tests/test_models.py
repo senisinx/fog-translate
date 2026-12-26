@@ -281,7 +281,7 @@ def test_the_list_in_the_window(monkeypatch):
     s = Settings()
     assert services.list_models(s, "claude").kind == "key"
     s.session_keys["claude"] = "k"
-    monkeypatch.setattr(claude, "available", lambda key: [{"id": "claude-x", "label": "Claude X"}])
+    monkeypatch.setattr(claude, "available", lambda key, get: [{"id": "claude-x", "label": "Claude X"}])
     assert services.list_models(s, "claude") == [("claude-x", "Claude X")]
 
 

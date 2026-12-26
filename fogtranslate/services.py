@@ -76,6 +76,18 @@ def _confirmed(settings, service: str):
         raise TranslateError("notice")
 
 
+def _only_while_kept(settings, service: str, send):
+    """``send`` until the service's key is deleted, then TranslateError("key"). Asked before every single request: a
+    test, a list of models or a second try may be under way in a thread while the user deletes the key (FTR-0008)."""
+    before = settings.key_deletions.get(service, 0)
+
+    def call(*args, **kwargs):
+        if settings.key_deletions.get(service, 0) != before:
+            raise TranslateError("key")
+        return send(*args, **kwargs)
+    return call
+
+
 def model_choices(service: str) -> list[tuple[str, str]]:
     """(id, label) always offered in the model list; the window adds what ``list_models`` finds."""
     rest = [(m, m) for m in ollama.SUGGESTED] if service == "ollama" else list(MODULES[service].CHOICES.items())
@@ -89,10 +101,11 @@ def list_models(settings, service: str):
         if service == "ollama":
             return [(n, n) for n in ollama.installed_models(int(settings["ollama_port"]))]
         _confirmed(settings, service)
+        get = _only_while_kept(settings, service, MODULES[service].GET)     # before the key is read
         key = settings.api_key(service)
         if not key:
             return TranslateError("key")
-        return [(m["id"], m["label"]) for m in MODULES[service].available(key)]
+        return [(m["id"], m["label"]) for m in MODULES[service].available(key, get)]
     except TranslateError as e:
         return e
     except Exception as e:
@@ -117,10 +130,11 @@ def make(settings):
         return models.Chooser(model, lambda m: ollama.Translator(m, target, port), lambda: ollama.available(port),
                               ollama.rank, ollama.offline, ollama.STAND_IN)
     _confirmed(settings, service)
+    get, post = (_only_while_kept(settings, service, send) for send in (module.GET, module.POST))    # before the key is read
     key = settings.api_key(service)
     if not key:
         raise TranslateError("key")
-    return models.Chooser(model, lambda m: module.Translator(key, m, target), lambda: module.available(key),
+    return models.Chooser(model, lambda m: module.Translator(key, m, target, post=post), lambda: module.available(key, get),
                           module.rank, module.offline, module.STAND_IN,
                           none_left=getattr(module, "NONE_LEFT", "model"))
 

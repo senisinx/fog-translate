@@ -15,6 +15,7 @@ from .translate import SCHEMA, SYSTEM, Result, TranslateError, answer_lines, ins
 
 NAME = "gemini"
 HOST = "https://generativelanguage.googleapis.com"
+GET = POST = http.request         # ``services`` puts its check "key deleted?" before them
 CHOICES = {                      # besides "Automatic", which is the newest Flash
     "gemini-flash-lite-latest": N_("Gemini Flash-Lite (fastest, weaker)"),
     "gemini-pro-latest": N_("Gemini Pro (best quality, dearer)"),

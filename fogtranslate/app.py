@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import logging
+import os
 import queue
 import sys
 import time
 from datetime import datetime
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from . import __version__, geometry, i18n, icon, qtgeom, services, single, theme, translate, window
@@ -270,7 +271,9 @@ class MainWindow(UpdateFlow, QWidget):
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.returnPressed.connect(self._save_key)
         self.key_btn = button(tr("Save"), self._save_key)
-        self.key_label = self._field(tr("API key:"), self.key, self.key_btn)
+        self.key_delete = button(tr("Delete"), self._ask_delete_key)
+        self._delete_box = None
+        self.key_label = self._field(tr("API key:"), self.key, self.key_btn, self.key_delete)
         col.addWidget(self.key_label)
         self.key_link = label("", "muted", wrap=True)
         self.key_link.setOpenExternalLinks(True)
@@ -675,6 +678,7 @@ class MainWindow(UpdateFlow, QWidget):
         """"saved" beside each service that has its key."""
         for row, sid in zip(self.service.rows, services.SERVICES):
             row.state.setText(tr("saved") if self.settings.has_stored_key(sid) else "")
+        self.key_delete.setVisible(self.settings.has_stored_key(self.settings["service"]))
 
     def _model_text(self) -> str:
         i = self.model.currentIndex()
@@ -764,6 +768,45 @@ class MainWindow(UpdateFlow, QWidget):
         self._key_states()
         if self.running:
             self._start_worker()
+        self._refresh()
+
+    def _ask_delete_key(self):
+        """Ask first, naming the service; Cancel is the default."""
+        service = self.settings["service"]
+        if self._delete_box is not None or not self.settings.has_stored_key(service):
+            return
+        box = self._delete_box = QMessageBox(self)
+        box.setWindowTitle(tr("Delete API key"))
+        box.setText(tr("Delete the stored API key for %s?") % tr(services.SERVICES[service][0]) + "\n\n"
+                    + tr("It stays valid at the provider until you revoke it there."))
+        yes = box.addButton(tr("Delete"), QMessageBox.ButtonRole.DestructiveRole)
+        no = box.addButton(tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(no)
+        box.setEscapeButton(no)
+        box.finished.connect(lambda _r: self._delete_answered(box.clickedButton() is yes, service))
+        box.open()
+
+    def _delete_answered(self, yes: bool, service: str):
+        box, self._delete_box = self._delete_box, None
+        if box is not None:
+            box.deleteLater()
+        if yes:
+            self._delete_key(service)
+
+    def _delete_key(self, service: str):
+        if self.running and self.settings["service"] == service:
+            self.toggle()                                  # stop first
+        deleted = self.settings.delete_api_key(service)
+        log.info("Access to %s %s", service, "deleted" if deleted else "not deleted: the settings cannot be written")
+        self._service_ui()
+        variable = self.settings.ENV_KEYS[service]
+        if not deleted:
+            self._say(tr("The API key could not be deleted: the settings file cannot be written. Please try again."), 30)
+        elif os.environ.get(variable):
+            self._say(tr("API key deleted. The one in the environment variable %s still applies – remove it there.")
+                      % variable, 30)
+        else:
+            self._say(tr("API key deleted."))
         self._refresh()
 
     def show_last_picture(self):

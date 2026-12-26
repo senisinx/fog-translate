@@ -54,7 +54,7 @@ Abhängigkeiten in `THIRD_PARTY.md` eintragen (Wächter `test_every_package_is_l
   Ereignisfilter. Kein Tastatur-Hook, kein Lesen anderer Tasten, nichts ans Spiel.
 - **„Test service“** schickt nur das erfundene Beispielbild `translate.sample_picture` (nie den Bildschirm), bei
   Cloud-Diensten erst nach bestätigtem Hinweis; zählt als Anfrage.
-- API-Key nur DPAPI-verschlüsselt (`secret.py`), nie Klartext, nie ins Log; ohne DPAPI nur für die Sitzung.
+- API-Key nur DPAPI-verschlüsselt (`secret.py`), nie Klartext, nie ins Log; ohne DPAPI nur für die Sitzung. Löschen (1.0, FTR-0008) nur über `Settings.delete_api_key`; jede Anfrage mit Key geht durch `services._only_while_kept`, damit auch ein laufender Thread den gelöschten Key nicht mehr benutzt – neue Aufrufe mit Key ebenso.
 - Antworten des Dienstes nur als Klartext anzeigen, Steuerzeichen/Bidi entfernt (`translate.parse`).
 - Wächter: `tests/test_guards.py`. Neue Features, die gegen diese Regeln verstoßen: nachfragen.
 

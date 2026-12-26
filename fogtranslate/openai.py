@@ -18,6 +18,7 @@ from .translate import SCHEMA, SYSTEM, Result, TranslateError, answer_lines, ins
 NAME = "openai"
 HOST = "https://api.openai.com"
 URL = HOST + "/v1/responses"
+GET = POST = http.request         # ``services`` puts its check "key deleted?" before them
 CHOICES = {                      # besides "Automatic", which is the newest Luna (fast and cheap)
     "gpt-terra-latest": N_("GPT Terra (better, dearer)"),
     "gpt-sol-latest": N_("GPT Sol (high quality, dearest)"),
