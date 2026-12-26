@@ -155,6 +155,7 @@ def test_the_chosen_service_is_built_from_the_settings():
     t = services.make(s)
     assert isinstance(t, models.Chooser) and t._build("gemma3:4b").url == "http://127.0.0.1:12000/api/chat"
     s["service"] = "gemini"
+    s.set_accepted("gemini", True)                    # 1.0: asked for before anything else (test_gemini_billing)
     with pytest.raises(TranslateError) as e:
         services.make(s)                          # no key yet
     assert e.value.kind == "key"

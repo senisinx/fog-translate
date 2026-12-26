@@ -59,7 +59,7 @@ def main(argv=None) -> int:
         try:
             res = services.make(s).request(img)
         except TranslateError as e:
-            print("Error:", e.kind)
+            print("Error:", e.kind, "– " + services.ERRORS[e.kind] if e.kind == "notice" else "")
             return 1
         for ln in res.lines:
             print(("✓ " if not ln.translate else "→ ") + "[%s] %s: %s  |  %s"

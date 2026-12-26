@@ -73,7 +73,7 @@ def simulate(rate, n, latency, service="claude"):
     (1.0, 20, 1.5, "claude"),
     (3.0, 30, 1.5, "claude"),          # everybody types at once
     (3.0, 30, 4.0, "claude"),          # … and the service is slow
-    (3.0, 30, 1.5, "gemini"),          # Gemini's free tier: 6.5 s between requests
+    (3.0, 30, 1.5, "gemini"),          # Gemini: 6.5 s between requests
 ])
 def test_no_message_is_lost(rate, n, latency, service):
     missed, stats = simulate(rate, n, latency, service)

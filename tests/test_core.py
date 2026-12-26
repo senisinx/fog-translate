@@ -350,11 +350,11 @@ def test_dpapi_round_trip_with_a_stand_in_cipher():
 
 def test_broken_settings_fall_back_to_defaults(tmp_path):
     (tmp_path / "settings.json").write_text('{"region": [5, 5, 0, 0], "region_space": "window", "target": "xx", "model": "gpt", '
-                                            '"service": "x", "ollama_port": 0, "accepted": ["x", "gemini"]}',
+                                            '"service": "x", "ollama_port": 0, "accepted": ["x", "openai"]}',
                                             encoding="utf-8")
     s = Settings(str(tmp_path))
     assert s["region"] is None and s["target"] == "de" and s["claude_model"] == "auto"
-    assert s["service"] == "claude" and s["ollama_port"] == 11434 and s["accepted"] == ["gemini"]
+    assert s["service"] == "claude" and s["ollama_port"] == 11434 and s["accepted"] == ["openai"]
 
 
 def test_after_a_limit_answer_and_for_gemini_the_requests_wait_longer():

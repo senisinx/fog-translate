@@ -19,7 +19,7 @@ STATUS = {
     "asking": N_("Translating …"),
     "cap": N_("Daily request limit reached – paused until tomorrow."),
     "error": N_("Error"),
-    "unconfirmed": N_("Stopped: please confirm the notice below for this service, then press Start."),
+    "unconfirmed": N_("Stopped – please confirm the notice."),
 }
 
 # the line under the status: the one thing to do next

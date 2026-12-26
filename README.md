@@ -63,13 +63,18 @@ sagt, welches. „Load models“ zeigt alle Modelle, die der Dienst anbietet. F�
 Ist ein Modell überlastet oder antwortet es nicht (seit 0.15.1), springt bei „Automatic“ für zehn Minuten ein anderes
 ein – nie ein teureres. ChatGPT braucht API-Guthaben, das vom ChatGPT-Abo getrennt ist.
 
+**Gemini nur mit Abrechnung (seit 1.0).** Google verlangt für Nutzer im EWR, in der Schweiz und in Großbritannien den
+bezahlten Dienst und ein Alter ab 18. Fog Translate verlangt beides von allen und fragt nicht nach dem Land. Wer Gemini schon
+benutzt hat, bestätigt das einmal neu; bis dahin geht keine Anfrage an Google, der Key bleibt gespeichert. Ob die Abrechnung
+aktiv ist, kann das Programm nicht erkennen.
+
 Am schnellsten übersetzen **Claude Haiku** und **Gemini Flash-Lite**; Claude Opus liest schwierige
 Schriften am zuverlässigsten, braucht aber länger.
 
 | Dienst | Was du brauchst | Kosten | Daten |
 |---|---|---|---|
 | **Claude** (Anthropic) | API-Key von https://console.anthropic.com | je Anfrage grob 0,5–1 Cent (Opus), Haiku ein Bruchteil | gehen an Anthropic |
-| **Gemini** (Google) | kostenloser API-Key von https://aistudio.google.com/apikey | kostenlose Stufe (ca. 10 Anfragen/min, Tageskontingent; Verfügbarkeit je nach Region) | gehen an Google; in der kostenlosen Stufe darf Google sie zur Produktverbesserung nutzen |
+| **Gemini** (Google) | API-Key von https://aistudio.google.com/apikey aus einem Google-Projekt mit [aktivierter Abrechnung](https://aistudio.google.com/billing); ab 18 Jahren | je Anfrage meist unter 1 Cent (Flash) | gehen an Google |
 | **ChatGPT** (OpenAI, seit 0.14) | API-Key mit Guthaben von https://platform.openai.com/api-keys – ein ChatGPT-Abo enthält die API nicht | je Anfrage ein Bruchteil eines Cents (GPT Luna) | gehen an OpenAI |
 | **Ollama** (lokal) | [Ollama](https://ollama.com) + Bildmodell, z. B. `ollama pull qwen2.5vl:7b` (≈ 6 GB, Grafikkarte ≥ 8 GB) oder `gemma3:4b` | gratis | bleiben auf dem PC |
 
