@@ -522,3 +522,40 @@ def test_a_failed_model_list_is_told_and_changes_nothing(app):
     win._models_loaded("claude", [("claude-x-9", "Claude X 9")])
     assert win.model.findData("claude-x-9") > 0 and win.settings["claude_model"] == "auto"
     win.close()
+
+
+def test_no_cheap_gemini_model_left_stops_and_warns(app, monkeypatch):
+    """Saru, 26.12.2026: stop and warn, never a dearer model by itself."""
+    import types
+    from fogtranslate import app as app_module
+    from fogtranslate.translate import TranslateError
+    game = types.SimpleNamespace(client=(0, 0, 800, 600), minimized=False)
+    monkeypatch.setattr(app_module.window, "find_game", lambda: game)
+    s = Settings()
+    s["service"], s["region"] = "gemini", [0.8, 0.5, 0.15, 0.2]
+    s.set_accepted("gemini", True)
+    s.session_keys["gemini"] = "k"
+    win = MainWindow(s)
+    notes = []
+    win.tray = types.SimpleNamespace(showMessage=lambda *a: notes.append(a), hide=lambda: None)
+    monkeypatch.setattr(win, "_tray_texts", lambda: None)
+    win.running, win.game = True, game
+    win.results.put(("answer", TranslateError("dearer", "404")))
+    win._pump()
+    assert not win.running and win.looper is None                     # nothing is asked again by itself
+    assert "stopped" in win.status.text() and win.engine.error == "dearer"
+    assert win.hint_btn.isVisibleTo(win) and "Service" in win.hint.text()
+    assert len(notes) == 1 and "stopped" in notes[0][1]
+    assert [ln.translation for ln in win.overlay.lines] == [notes[0][1]]      # over the game too
+    win._hint_clicked()
+    assert win.tabs.currentWidget() is win.service_tab
+    win.preview_overlay()                                             # the ordinary preview shows its sample again
+    assert win.overlay.lines[0].text != notes[0][1]
+    win._preview_until = 0.0
+    win.results.put(("answer", TranslateError("quota", "429")))       # other errors go on by themselves, as before
+    win.running = True
+    win._pump()
+    assert win.running and len(notes) == 1
+    win.running = False
+    win.tray = None
+    win.close()

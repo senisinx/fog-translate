@@ -37,14 +37,17 @@ def _slow(e: TranslateError) -> bool:
 class Chooser:
     """A translator that finds its model itself. ``build(model)`` → the service's translator, ``available()`` → its
     models (raises TranslateError), ``rank(models, wanted)`` → [(family, id)], best first, ``offline(wanted)`` → the
-    same without a list (the service did not give one). ``stand_in``: family → families that may step in for it."""
+    same without a list (the service did not give one). ``stand_in``: family → families that may step in for it.
+    ``none_left``: the kind of error when every one of them was refused."""
 
-    def __init__(self, wanted: str, build, available, rank, offline, stand_in=None, clock=time.monotonic):
+    def __init__(self, wanted: str, build, available, rank, offline, stand_in=None, clock=time.monotonic,
+                 none_left: str = "model"):
         self.wanted = wanted
         self.model = "" if is_open(wanted) else wanted       # the model in use ("" = not known yet)
         self.replaced = ""                                   # the user's model, if another one had to step in
         self._build, self._available, self._rank, self._offline = build, available, rank, offline
         self._inner = None
+        self._none_left = none_left
         self._stand_in, self._clock = stand_in or {}, clock
         self._ranked: list[tuple[str, str]] = []             # the last list
         self._resting: dict[str, float] = {}                 # overloaded model → when it may be asked again
@@ -124,7 +127,7 @@ class Chooser:
                 continue
             self._use(model, translator)
             return result
-        raise refused
+        raise TranslateError(self._none_left, refused.detail) if refused.kind == "model" else refused
 
     def _use(self, model: str, translator):
         if self._inner is None:

@@ -33,6 +33,7 @@ ERRORS, NOTICES = services.ERRORS, services.NOTICES
 DOT = {"off": "muted", "on": "ok", "wait": "warn", "bad": "bad"}     # stopped, working, waiting, error → colour
 THEME_LABELS = {"auto": N_("Automatic (Windows)"), "light": N_("Light"), "dark": N_("Dark")}
 MIN_CAP, MAX_CAP = 10, 5000
+WARN_S = 20.0                    # a warning in place of the translations stays so long
 
 
 class NoWorker:
@@ -63,6 +64,7 @@ class MainWindow(UpdateFlow, QWidget):
         self.tray = None
         self.hotkey = None
         self._quitting = False
+        self._preview_lines = None   # what it shows instead of the made-up one (a warning)
         self._preview_until = 0.0    # a made-up translation is on screen until then ("Preview")
         self._preview_box = None
         self._preview_place = None   # the place the user chose, on screen, when the preview began
@@ -454,7 +456,7 @@ class MainWindow(UpdateFlow, QWidget):
             self.pick_region()
             return
         self.tabs.setCurrentWidget(self.service_tab)
-        {"notice": self.accept, "key": self.key, "cap": self.daily_cap}[step].setFocus()
+        {"notice": self.accept, "key": self.key, "cap": self.daily_cap, "model": self.model}[step].setFocus()
 
     def _guide(self, step: str):
         """Start or the test cannot work yet: show where the missing step is done, and say what it is."""
@@ -491,7 +493,20 @@ class MainWindow(UpdateFlow, QWidget):
         elif self.running:
             self._refresh_overlay()
 
-    def preview_overlay(self, seconds: float = 6.0):
+    def _stop_and_warn(self, kind: str):
+        """The cheap models are gone and only dearer ones are left: stop until the user decides (Saru, 26.12.2026), and
+        say so where it is seen – in the window, as a note of the tray icon and, over the game, in place of a translation."""
+        log.warning("Stopped: no cheap model left")
+        self.running = False
+        self._stop_looper()
+        text = tr(ERRORS[kind])
+        if self.tray is not None:
+            self.tray.showMessage("Fog Translate", text)
+        game = window.find_game()
+        if game is not None and not game.minimized and not self.overlay_hidden:
+            self.preview_overlay(WARN_S, [ChatLine("Fog Translate", text, "", text, True)])
+
+    def preview_overlay(self, seconds: float = 6.0, lines=None):
         """Show a made-up translation where the real ones appear – in the middle of the screen without the game or
         a marked area. Nothing is read or sent for it."""
         game = window.find_game()
@@ -501,6 +516,7 @@ class MainWindow(UpdateFlow, QWidget):
             x, y, w, h = qtgeom.from_qt((g.x(), g.y(), g.width(), g.height()), qtgeom.ratio())
             box = (x + w // 3, y + h // 2, w // 3, 1)
         self._preview_box = box
+        self._preview_lines = lines
         self._preview_place = self._spot_on_screen(game) if game is not None and not game.minimized else None
         self._preview_until = time.monotonic() + seconds
         self._refresh_overlay()
@@ -974,6 +990,8 @@ class MainWindow(UpdateFlow, QWidget):
                 elif hasattr(value, "kind"):
                     # the detail is an HTTP status or the name of an error – never text of the chat or the key
                     log.info("Answer: error %s (%s)", value.kind, value.detail or "-")
+                    if value.kind == "dearer" and self.running:
+                        self._stop_and_warn(value.kind)
                 self.settings.save()
         if self._update_note[0] and self._update_note[1] <= time.monotonic():
             self._update_note = ("", 0.0)
@@ -991,7 +1009,7 @@ class MainWindow(UpdateFlow, QWidget):
                  and self.engine.chat_shown() else [])
         place = self._spot_on_screen(self.game)
         if not lines and self._preview_until > time.monotonic():      # real translations come first
-            lines, box, place = preview_lines(), self._preview_box, self._preview_place
+            lines, box, place = self._preview_lines or preview_lines(), self._preview_box, self._preview_place
         if not lines or self.picker is not None:
             self.overlay.hide()
             return

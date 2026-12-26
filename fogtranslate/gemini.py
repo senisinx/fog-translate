@@ -29,6 +29,7 @@ PRICES = {                       # $ per 1M input, output (with thinking) – by
     "other": (4.00, 20.00)}      # a new kind of name: the dearest there is
 CACHED_SHARE = 0.1               # what cached input costs of the full price
 LIST_TIMEOUT_S = 10.0
+NONE_LEFT = "dearer"             # the error when none of ``rank`` is left: the window stops and warns (services.ERRORS)
 STAND_IN = {"flash": ("flash", "flash-lite"), "pro": ("pro", "flash", "flash-lite")}   # overloaded: never a dearer one
 TIMEOUT_S = 15.0                 # an answer takes about 2 s; one took 56 s and held up the whole chat (0.12)
 TIMEOUT_PRO_S = 45.0             # the Pro models think longer
@@ -72,9 +73,10 @@ def _family(wanted: str) -> str:
 
 
 def rank(found: list[dict], wanted: str) -> list[tuple[str, str]]:
-    """Best first: the wanted family (finished models before previews), then the cheap ones, never Pro unasked."""
+    """Best first: the wanted family (finished models before previews), then cheaper ones. Never a dearer one – not Pro,
+    not a new kind of name (Carbon …), not Flash for Flash-Lite: every request costs money (Saru, 26.12.2026)."""
     first = _family(wanted)
-    families = (first, *(f for f in ("flash", "flash-lite", "other") if f != first))
+    families = (first, *STAND_IN.get(first, ())[1:])
     return [(f, m["id"]) for f in families for stable in (True, False) for m in found
             if m["family"] == f and m["stable"] is stable]
 
