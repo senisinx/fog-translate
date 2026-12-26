@@ -6,7 +6,7 @@
 # is not older than the newest release and the tests of this commit passed. Only that job may write (contents: write);
 # pull requests and pushes never reach it. Unsigned.
 # Branch model (26.12.2026): merges go to develop; main takes only releases (a pull request from develop or
-# hotfix/<name>, check "release-source" of release-source.yml) and is still the only branch that publishes.
+# hotfix/<name>, check "release-source") and is still the only branch that publishes.
 name: Build
 
 on:
