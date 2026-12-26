@@ -213,7 +213,7 @@ def test_ranking():
     assert [m for _, m in claude.rank(c, "claude-opus-latest")][:2] == ["claude-opus-6", "claude-sonnet-6"]
     assert [m for _, m in gemini.rank(g, "auto")] == [
         "gemini-3.10-flash", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-4-flash-preview",
-        "gemini-3.5-flash-lite", "gemini-helium"]                     # never Pro (costs) unasked
+        "gemini-3.5-flash-lite"]                     # never Pro or a new kind of name (both dearer) unasked
     assert gemini.rank(g, "gemini-pro-latest")[0][1] == "gemini-3.1-pro-preview"
     assert gemini.rank(g, "gemini-flash-lite-latest")[0][1] == "gemini-3.5-flash-lite"
 
@@ -290,3 +290,57 @@ def test_costs_of_unknown_models_are_estimated_by_their_line():
     usage = {"input_tokens": 1_000_000}
     assert claude.cost_usd("claude-haiku-9", usage) == 0.10 and claude.cost_usd("claude-opus-9", usage) == 4.0
     assert claude.cost_usd("claude-haiku-4-5-20251001", usage) == 1.0
+
+
+# ---------------------------------------------------------------- Gemini: never a dearer model, stop instead (1.0)
+MORE = [{"name": "models/gemini-4-carbon", "displayName": "x", "supportedGenerationMethods": ["generateContent"]}]
+
+
+def _gemini(wanted, there, **kw):
+    s = Service("gemini", there, wanted, found=gemini.available("k", lambda *a: (200, {"models": GEMINI["models"] + MORE})),
+                **kw)
+    s.chooser._none_left = gemini.NONE_LEFT
+    return s
+
+
+@pytest.mark.parametrize("wanted, family", [("auto", "-flash"), ("gemini-flash-latest", "-flash"),
+                                            ("gemini-flash-lite-latest", "-flash-lite"), ("gemini-3.0-flash", "-flash"),
+                                            ("gemini-3.0-flash-lite", "-flash-lite")])
+def test_without_a_cheap_gemini_model_it_stops_instead_of_taking_a_dearer_one(wanted, family):
+    s = _gemini(wanted, ["gemini-helium", "gemini-4-carbon", "gemini-3.1-pro-preview"])
+    for _ in range(2):
+        with pytest.raises(TranslateError) as e:
+            s.chooser.request(None)
+        assert e.value.kind == "dearer"
+    assert s.asked and all(family in m for m in s.asked)
+
+
+def test_a_dearer_gemini_model_is_used_when_the_user_picked_it():
+    s = _gemini("gemini-4-carbon", ["gemini-4-carbon"])
+    s.chooser.request(None)
+    assert s.asked == ["gemini-4-carbon"]
+    s = _gemini("gemini-pro-latest", ["gemini-3.10-flash"])           # Pro gone: a cheaper one may step in, as before
+    s.chooser.request(None)
+    assert s.chooser.model == "gemini-3.10-flash"
+
+
+def test_overloaded_cheap_gemini_models_are_no_reason_for_a_dearer_one():
+    s = _gemini("auto", ["gemini-helium", "gemini-4-carbon"], error=("busy", "503"))
+    for _ in range(3):
+        with pytest.raises(TranslateError) as e:
+            s.chooser.request(None)
+        assert e.value.kind == "busy"
+    assert all("-flash" in m for m in s.asked)
+
+
+def test_the_services_pass_on_what_none_left_means():
+    s = Settings()
+    s.set_accepted("gemini", True)
+    s.session_keys.update(gemini="k", claude="k")
+    for service, kind in (("gemini", "dearer"), ("claude", "model"), ("ollama", "model")):
+        s["service"] = service
+        chooser = services.make(s)
+        chooser._available, chooser._rank = lambda: [], lambda found, wanted: []
+        with pytest.raises(TranslateError) as e:
+            chooser.request(None)
+        assert e.value.kind == kind and kind in services.ERRORS
