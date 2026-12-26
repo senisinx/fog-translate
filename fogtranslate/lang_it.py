@@ -27,6 +27,7 @@ T = {
     "Only with a paid API key: it must belong to a Google project with active billing, and you must be at least 18 years old. Fog Translate cannot check whether billing is active. The picture of the marked area (it can show player names and other players' messages) is sent to Google for translation – with your own API key, at your own cost.": "Solo con una chiave API a pagamento: deve appartenere a un progetto Google con fatturazione attiva e devi avere almeno 18 anni. Fog Translate non può verificare se la fatturazione è attiva. L'immagine dell'area selezionata (può mostrare nomi dei giocatori e messaggi di altri giocatori) viene inviata a Google per la traduzione – con la tua chiave API, a tue spese.",
     "Billing is active and I am 18 or older": "La fatturazione è attiva e ho almeno 18 anni",
     "Turn on billing:": "Attiva la fatturazione:",
+    'Privacy:': "Privacy:",
     'Ollama runs on your PC – the picture never leaves it. Install Ollama (ollama.com) and pull a vision model, e.g. "ollama pull qwen2.5vl:7b" (about 6 GB, needs a GPU with 8 GB or more) or "gemma3:4b" for smaller cards.': "Ollama gira sul tuo PC – l'immagine non lo lascia mai. Installa Ollama (ollama.com) e scarica un modello con visione, ad es. \"ollama pull qwen2.5vl:7b\" (circa 6 GB, richiede una GPU con almeno 8 GB) oppure \"gemma3:4b\" per schede meno potenti.",
     'Automatic (Windows)': "Automatico (Windows)",
     'Light': "Chiaro",

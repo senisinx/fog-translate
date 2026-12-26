@@ -175,4 +175,4 @@ line at the top; when there is nothing new, the button itself says "Up to date" 
 
 Using the program and sharing it **unmodified** is allowed (best: share the link to this repository). **Modifying
 it or publishing modified versions requires my written permission** – just ask in a GitHub issue. Unofficial fan
-tool, use at your own risk. Details: [LICENSE](LICENSE), libraries: [THIRD_PARTY.md](THIRD_PARTY.md).
+tool, use at your own risk. Details: [LICENSE](LICENSE), libraries: [THIRD_PARTY.md](THIRD_PARTY.md), privacy: [PRIVACY.md](PRIVACY.md#privacy-policy--fog-translate).

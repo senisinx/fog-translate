@@ -44,7 +44,10 @@ Copyright (c) 2026 senisinx. Tutti i diritti riservati.
    e per lesioni alla vita, all'integrità fisica o alla salute.
 
 8. Componenti di terzi. Le librerie utilizzate dal programma (vedi THIRD_PARTY.md) sono
-   soggette alle proprie licenze; le presenti condizioni non si applicano ad esse.
+   soggette alle proprie licenze; le presenti condizioni non si applicano ad esse. Il
+   punto 2 non limita ciò che tali licenze consentono: puoi sostituire e modificare le
+   librerie soggette alla LGPL (Qt / PySide6) e sottoporre il programma a reverse
+   engineering nella misura necessaria al debug di tali modifiche.
 
 Questo testo italiano è una traduzione fornita per comodità. In caso di divergenze tra
 questo testo e il testo inglese, prevale il testo inglese (file LICENSE del programma).

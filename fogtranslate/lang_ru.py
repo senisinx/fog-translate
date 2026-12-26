@@ -27,6 +27,7 @@ T = {
     "Only with a paid API key: it must belong to a Google project with active billing, and you must be at least 18 years old. Fog Translate cannot check whether billing is active. The picture of the marked area (it can show player names and other players' messages) is sent to Google for translation – with your own API key, at your own cost.": "Только с платным API-ключом: он должен принадлежать проекту Google с включённой оплатой, и вам должно быть не менее 18 лет. Fog Translate не может проверить, включена ли оплата. Изображение отмеченной области (на нём могут быть имена игроков и сообщения других игроков) отправляется в Google для перевода – с вашим API-ключом и за ваш счёт.",
     "Billing is active and I am 18 or older": "Оплата включена, и мне есть 18 лет",
     "Turn on billing:": "Включить оплату:",
+    'Privacy:': "Конфиденциальность:",
     'Ollama runs on your PC – the picture never leaves it. Install Ollama (ollama.com) and pull a vision model, e.g. "ollama pull qwen2.5vl:7b" (about 6 GB, needs a GPU with 8 GB or more) or "gemma3:4b" for smaller cards.': 'Ollama работает на вашем ПК — снимок никуда не передаётся. Установите Ollama (ollama.com) и загрузите модель с поддержкой изображений, например «ollama pull qwen2.5vl:7b» (около 6 ГБ, нужна видеокарта с 8 ГБ памяти или больше) или «gemma3:4b» для видеокарт послабее.',
     'Automatic (Windows)': 'Авто (как в Windows)',
     'Light': 'Светлая',

@@ -48,7 +48,10 @@ DEUTSCH
 
 8. Fremde Bestandteile. Die Bibliotheken, die das Programm nutzt (siehe
    THIRD_PARTY.md), stehen unter ihren eigenen Lizenzen; diese Bedingungen gelten für
-   sie nicht.
+   sie nicht. Ziffer 2 schränkt nicht ein, was diese Lizenzen erlauben: Du darfst
+   die Bibliotheken unter der LGPL (Qt / PySide6) austauschen und verändern und das
+   Programm zurückentwickeln (Reverse Engineering), soweit das zur Fehlersuche bei
+   solchen Änderungen nötig ist.
 
 ENGLISH
 
@@ -93,4 +96,7 @@ ENGLISH
    remains unaffected.
 
 8. Third-party parts. The libraries the program uses (see THIRD_PARTY.md) are subject
-   to their own licenses; these terms do not apply to them.
+   to their own licenses; these terms do not apply to them. Section 2 does not restrict
+   what those licenses allow: you may replace and modify the libraries under the LGPL
+   (Qt / PySide6) and reverse engineer the program as far as this is needed for
+   debugging such modifications.

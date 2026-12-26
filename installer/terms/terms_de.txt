@@ -46,4 +46,7 @@ Copyright (c) 2026 senisinx. Alle Rechte vorbehalten.
 
 8. Fremde Bestandteile. Die Bibliotheken, die das Programm nutzt (siehe
    THIRD_PARTY.md), stehen unter ihren eigenen Lizenzen; diese Bedingungen gelten für
-   sie nicht.
+   sie nicht. Ziffer 2 schränkt nicht ein, was diese Lizenzen erlauben: Du darfst
+   die Bibliotheken unter der LGPL (Qt / PySide6) austauschen und verändern und das
+   Programm zurückentwickeln (Reverse Engineering), soweit das zur Fehlersuche bei
+   solchen Änderungen nötig ist.

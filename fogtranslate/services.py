@@ -27,6 +27,7 @@ KEY_URL = {"claude": "https://console.anthropic.com/settings/keys", "gemini": "h
 # name than the service's, so the confirmation of 0.1 to 0.16, which said nothing of it, does not count any more.
 CONFIRMED_AS = {"gemini": "gemini-billing-18"}
 BILLING_URL = {"gemini": "https://aistudio.google.com/billing"}
+PRIVACY_URL = "https://github.com/senisinx/fog-translate/blob/main/PRIVACY.md"
 ACCEPT = {"gemini": N_("Billing is active and I am 18 or older")}      # the box to tick; "I understand" for the others
 
 

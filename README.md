@@ -190,7 +190,7 @@ oben in der Statuszeile; gibt es nichts Neues, zeigt auch der Knopf kurz „Up t
 Nutzen und **unverändert** weitergeben ist erlaubt (am besten den Link zu diesem Repository teilen).
 **Bearbeiten, Verändern und das Veröffentlichen veränderter Fassungen nur mit meiner schriftlichen Erlaubnis** –
 frag einfach per GitHub-Issue. Inoffizielles Fan-Tool, Nutzung auf eigene Gefahr. Details: [LICENSE](LICENSE),
-Bibliotheken: [THIRD_PARTY.md](THIRD_PARTY.md).
+Bibliotheken: [THIRD_PARTY.md](THIRD_PARTY.md), Datenschutz: [PRIVACY.md](PRIVACY.md).
 
 Use and sharing the **unmodified** program is allowed (best: share the link to this repository). **Modifying it or
 publishing modified versions requires my written permission** – just ask in a GitHub issue. Unofficial fan tool,
