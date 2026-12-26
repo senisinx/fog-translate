@@ -27,7 +27,7 @@ Abhängigkeiten in `THIRD_PARTY.md` eintragen (Wächter `test_every_package_is_l
   mit: der Blick-Thread schwärzt `overlay.rect_on_screen` im Ausschnitt (`grab.blank`). Ausblenden nur mit
   `hide_in_captures` (`SetWindowDisplayAffinity` nur auf dem eigenen Fenster).
 - **Netz nur zum gewählten Übersetzungsdienst** (`claude.py` → `claude.URL` auf api.anthropic.com, Key nur im Header `Authorization`, `gemini.py` →
-  `gemini.HOST`, Key nur im Header `x-goog-api-key`, nie in der URL, `openai.py` (0.14, Wunsch des Nutzers) → `openai.HOST` (api.openai.com), Key nur im Header `Authorization`, `store: false`; `ollama.py` → nur `127.0.0.1`, `HOST` fest,
+  `gemini.HOST`, Key nur im Header `x-goog-api-key`, nie in der URL, `store: false` in jeder Übersetzungs-Anfrage (1.0, FTR-0011; lehnt Google das Feld ab: anhalten und warnen, Fehlerart `store`, nie ohne das Feld wiederholen), `openai.py` (0.14, Wunsch des Nutzers) → `openai.HOST` (api.openai.com), Key nur im Header `Authorization`, `store: false`; `ollama.py` → nur `127.0.0.1`, `HOST` fest,
   nur der Port einstellbar, Ollamas Cloud-Modelle nie angeboten/automatisch gewählt (`_pulled`), nie über einen Proxy: `http._opener` mit leerem `ProxyHandler` für `LOCAL_HOSTS`); HTTP nur über `http.py` (keine Weiterleitungen, Antwort ≤ `MAX_BYTES`). Gesendet nur
   das Bild des Bereichs (PNG im Speicher, nie als Datei) und die Zielsprache; die Modell-Liste (`available`, 0.14) ist ein GET nur mit dem Key. Vor dem ersten Start eines
   Cloud-Dienstes (auch beim Wechsel während des Laufens: `_start_worker` stoppt sonst, Status `unconfirmed`) bestätigt der Nutzer, dass das Bild Spielernamen/Nachrichten anderer zeigen kann (`accepted` je

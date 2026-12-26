@@ -70,6 +70,11 @@ bezahlten Dienst und ein Alter ab 18. Fog Translate verlangt beides von allen un
 benutzt hat, bestätigt das einmal neu; bis dahin geht keine Anfrage an Google, der Key bleibt gespeichert. Ob die Abrechnung
 aktiv ist, kann das Programm nicht erkennen.
 
+**Gemini ohne Speicherung im Projekt (seit 1.0).** Bei Google-Projekten, die seit dem 26.10.2026 angelegt wurden, speichert Google
+Anfragen und Antworten sonst bis zu 55 Tage im Projekt. Fog Translate bittet bei jeder Übersetzung, das nicht zu tun
+(`store: false`). Nimmt Google die Angabe nicht an, hält die Übersetzung an und sagt es. Googles Missbrauchsprüfung bleibt davon
+unberührt (siehe `PRIVACY.md`).
+
 Am schnellsten übersetzen **Claude Haiku** und **Gemini Flash-Lite**; Claude Opus liest schwierige
 Schriften am zuverlässigsten, braucht aber länger.
 

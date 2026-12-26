@@ -58,6 +58,10 @@ Switzerland and the UK. Fog Translate asks everybody for both and does not ask f
 before, you confirm this once again; until then no request goes to Google, and your key stays stored. The program cannot
 tell whether billing is active.
 
+**Gemini without storing in the project (since 1.0).** For Google projects created since 26 October 2026, Google otherwise stores
+requests and answers in the project for up to 55 days. Fog Translate asks it not to with every translation (`store: false`). If
+Google does not accept this, the translation stops and says so. Google's checks for abuse are not affected (see `PRIVACY.md`).
+
 Fastest are **Claude Haiku** and **Gemini Flash-Lite**; Claude Opus reads difficult scripts most
 reliably but takes longer.
 

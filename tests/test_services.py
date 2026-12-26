@@ -56,6 +56,56 @@ def test_gemini_falls_back_to_the_older_schema_field_once():
     assert "additionalProperties" not in json.dumps(second["responseSchema"])
 
 
+def test_gemini_never_sends_without_store_false():
+    """FTR-0011: in the bytes, beside ``contents`` – for every model and in every second try."""
+    schema = (400, {"error": {"message": "Unknown name \"responseJsonSchema\" at 'generation_config'"}})
+    thinking = (400, {"error": {"message": "Thinking level is not supported for this model."}})
+    names = [gemini.DEFAULT_MODEL, *gemini.CHOICES, "gemini-3.8-flash", "gemini-2.5-flash", "gemini-4-carbon"]
+    for model in names:
+        for first in ([], [schema], [(503, {})], [http.NetError("TimeoutError")]):
+            post = FakePost(*first, _gemini_ok())
+            gemini.Translator("k", model, post=post, sleep=lambda s: None).request(_img())
+            assert len(post.calls) == len(first) + 1
+            for call in post.calls:
+                sent = json.loads(json.dumps(call[3]).encode())
+                assert sent["store"] is False and "contents" in sent and "store" not in sent["generationConfig"]
+    post = FakePost(thinking, schema, _gemini_ok())
+    gemini.Translator("k", post=post).request(_img())
+    assert [c[3]["store"] for c in post.calls] == [False] * 3
+
+
+@pytest.mark.parametrize("error", [
+    {"message": "Invalid JSON payload received. Unknown name \"store\": Cannot find field."},
+    {"message": "Unknown name \"store\": Cannot find field.\nUnknown name \"responseJsonSchema\" at 'generation_config'"},
+    {"message": "store is not supported for this model. Thinking level is not supported."},
+    {"message": "Invalid value", "details": [{"fieldViolations": [{"field": "store"}]}]},
+])
+def test_gemini_stops_when_google_refuses_store_false(error):
+    """No second request without the field and no other model that might take it."""
+    post = FakePost((400, {"error": error}))
+    with pytest.raises(TranslateError) as e:
+        gemini.Translator("k", post=post).request(_img())
+    assert (e.value.kind, len(post.calls)) == ("store", 1) and "store" in services.ERRORS
+    asked = []
+
+    def build(model):
+        asked.append(model)
+        return gemini.Translator("k", model, post=FakePost((400, {"error": error})))
+    found = [{"id": "gemini-3.8-flash", "family": "flash", "version": (3, 8), "stable": True, "label": ""},
+             {"id": "gemini-3.5-flash-lite", "family": "flash-lite", "version": (3, 5), "stable": True, "label": ""}]
+    chooser = models.Chooser(models.AUTO, build, lambda: found, gemini.rank, gemini.offline, gemini.STAND_IN)
+    with pytest.raises(TranslateError) as e:
+        chooser.request(_img())
+    assert e.value.kind == "store" and len(asked) == 1
+
+
+def test_an_error_about_something_else_is_not_taken_for_store():
+    for message in ("Request contains an invalid argument.", "The restored storage is stored elsewhere."):
+        with pytest.raises(TranslateError) as e:
+            gemini.Translator("k", post=FakePost((400, {"error": {"message": message}}))).request(_img())
+        assert e.value.kind == "other"
+
+
 @pytest.mark.parametrize("answer,kind", [
     ((400, {"error": {"details": [{"reason": "API_KEY_INVALID"}]}}), "key"),
     ((403, {}), "key"),
