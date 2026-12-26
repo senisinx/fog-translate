@@ -459,7 +459,8 @@ class MainWindow(UpdateFlow, QWidget):
             self.pick_region()
             return
         self.tabs.setCurrentWidget(self.service_tab)
-        {"notice": self.accept, "key": self.key, "cap": self.daily_cap, "model": self.model}[step].setFocus()
+        {"notice": self.accept, "key": self.key, "cap": self.daily_cap, "model": self.model,
+         "service": self.service}[step].setFocus()
 
     def _guide(self, step: str):
         """Start or the test cannot work yet: show where the missing step is done, and say what it is."""
@@ -497,9 +498,9 @@ class MainWindow(UpdateFlow, QWidget):
             self._refresh_overlay()
 
     def _stop_and_warn(self, kind: str):
-        """The cheap models are gone and only dearer ones are left: stop until the user decides (Saru, 26.12.2026), and
+        """Only dearer models are left (Saru, 26.12.2026) or Google takes no "do not store": stop until the user decides, and
         say so where it is seen – in the window, as a note of the tray icon and, over the game, in place of a translation."""
-        log.warning("Stopped: no cheap model left")
+        log.warning("Stopped: %s", {"dearer": "no cheap model left"}.get(kind, "Google refuses store: false"))
         self.running = False
         self._stop_looper()
         text = tr(ERRORS[kind])
@@ -1034,7 +1035,7 @@ class MainWindow(UpdateFlow, QWidget):
                 elif hasattr(value, "kind"):
                     # the detail is an HTTP status or the name of an error – never text of the chat or the key
                     log.info("Answer: error %s (%s)", value.kind, value.detail or "-")
-                    if value.kind == "dearer" and self.running:
+                    if value.kind in ("dearer", "store") and self.running:
                         self._stop_and_warn(value.kind)
                 self.settings.save()
         if self._update_note[0] and self._update_note[1] <= time.monotonic():

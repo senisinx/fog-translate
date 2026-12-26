@@ -31,6 +31,7 @@ HINTS = {
     "no_game": N_("Open Dead by Daylight – the translation goes on by itself."),
     "bad_key": N_("Check the API key on the “Service” tab."),
     "dearer": N_("Choose a model yourself on the “Service” tab (it can cost more) or press Start to try again."),
+    "store": N_("Choose another service on the “Service” tab or press Start to try again."),
     "cap": N_("You can raise the daily limit on the “Service” tab."),
     "running": N_("Translations appear above the chat."),
 }
@@ -62,6 +63,8 @@ def view(status: str, error: str, running: bool, step: str, no_text: bool) -> Vi
             hint, goal = "bad_key", "key"
         elif error == "dearer" and not step:
             hint, goal = "dearer", "model"
+        elif error == "store" and not step:
+            hint, goal = "store", "service"
     elif running:
         look = "wait"
         if status == "cap":

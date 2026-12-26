@@ -2,6 +2,10 @@
 
 The key goes in the ``x-goog-api-key`` header (never in the URL, so it is in no log or proxy line). Only for keys of a
 project with active billing and users of 18 or older (FTR-0004): ``services`` asks Google nothing before that is confirmed.
+
+``store`` is off in every request (FTR-0011): for projects created since 26.10.2026 Google otherwise keeps pictures and
+answers in the project for up to 55 days. It goes before the project's own setting. Never sent without it: if Google
+refuses the field, the translation stops (error "store").
 """
 from __future__ import annotations
 
@@ -140,6 +144,7 @@ class Translator:
                 {"text": instruction(self.target)},
             ]}],
             "generationConfig": config,
+            "store": False,
         }
 
     def request(self, img) -> Result:
@@ -158,6 +163,8 @@ class Translator:
                 retried = True
                 self._sleep(RETRY_WAIT_S)
                 continue
+            if status == 400 and _store_refused(data):
+                raise TranslateError("store", "400")         # before the fallbacks: never again without the field
             if status == 400 and self._think_less and re.search("thinking", _message(data), re.I):
                 self._think_less = False                     # an older model without levels
                 continue
@@ -184,6 +191,15 @@ class Translator:
 def _message(data: dict) -> str:
     err = data.get("error") if isinstance(data, dict) else None
     return str(err.get("message", "")) if isinstance(err, dict) else ""
+
+
+def _store_refused(data: dict) -> bool:
+    err = data.get("error") if isinstance(data, dict) else None
+    details = err.get("details") if isinstance(err, dict) else None
+    fields = [v.get("field") for d in (details if isinstance(details, list) else []) if isinstance(d, dict)
+              for v in (d.get("fieldViolations") if isinstance(d.get("fieldViolations"), list) else [])
+              if isinstance(v, dict)]
+    return "store" in fields or bool(re.search(r"\bstore\b", _message(data)))
 
 
 def _error(status: int, data: dict) -> TranslateError:

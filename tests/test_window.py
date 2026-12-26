@@ -524,9 +524,9 @@ def test_a_failed_model_list_is_told_and_changes_nothing(app):
     win.close()
 
 
-@pytest.mark.parametrize("service", ["gemini", "openai", "claude"])
-def test_no_cheap_model_left_stops_and_warns(app, monkeypatch, service):
-    """Saru, 26.12.2026: stop and warn, never a dearer model by itself."""
+@pytest.mark.parametrize("service,kind", [("gemini", "dearer"), ("openai", "dearer"), ("claude", "dearer"), ("gemini", "store")])
+def test_no_cheap_model_left_stops_and_warns(app, monkeypatch, service, kind):
+    """Saru, 26.12.2026: stop and warn, never a dearer model by itself – and never a request that Google stores."""
     import types
     from fogtranslate import app as app_module
     from fogtranslate.translate import TranslateError
@@ -541,10 +541,10 @@ def test_no_cheap_model_left_stops_and_warns(app, monkeypatch, service):
     win.tray = types.SimpleNamespace(showMessage=lambda *a: notes.append(a), hide=lambda: None)
     monkeypatch.setattr(win, "_tray_texts", lambda: None)
     win.running, win.game = True, game
-    win.results.put(("answer", TranslateError("dearer", "404")))
+    win.results.put(("answer", TranslateError(kind, "400")))
     win._pump()
     assert not win.running and win.looper is None                     # nothing is asked again by itself
-    assert "stopped" in win.status.text() and win.engine.error == "dearer"
+    assert "stopped" in win.status.text() and win.engine.error == kind
     assert win.hint_btn.isVisibleTo(win) and "Service" in win.hint.text()
     assert len(notes) == 1 and "stopped" in notes[0][1]
     assert [ln.translation for ln in win.overlay.lines] == [notes[0][1]]      # over the game too
