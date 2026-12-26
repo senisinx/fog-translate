@@ -1,18 +1,18 @@
 # Builds Fog Translate as a Windows folder app (PyInstaller, installer/fogtranslate.spec) and its setup (Inno Setup,
-# installer/fogtranslate.iss) on every pull request and push to main; runs the packaged program's self-check, installs
+# installer/fogtranslate.iss) on every pull request and push to main or develop; runs the packaged program's self-check, installs
 # the setup silently, checks it and uninstalls it again. A merge only builds and checks. The job "release" runs only
 # when the workflow is started by hand on main (Actions → Build → Run workflow), as in Fog Scout (wish of the user,
 # 26.12.2026): it publishes the setup and its SHA-256 as GitHub release v<version>, if that version has no release yet,
 # is not older than the newest release and the tests of this commit passed. Only that job may write (contents: write);
 # pull requests and pushes never reach it. Unsigned.
+# Branch model (26.12.2026): merges go to develop; main takes only releases (a pull request from develop or
+# hotfix/*, check "release-source" in tests.yml) and is still the only branch that publishes.
 name: Build
 
 on:
-  pull_request:
-    paths-ignore:          # text only (rules, notes): no setup to build – a push to main always builds
-      - "**.md"
+  pull_request:           # every pull request: "exe" is a required check on main and develop, a skipped run would block it
   push:
-    branches: [main]
+    branches: [main, develop]
   workflow_dispatch:      # started by hand – the only way to a release
 
 permissions:

@@ -95,6 +95,24 @@ def test_every_action_is_pinned_to_a_full_commit_sha():
             assert re.search(r"#\s*v\d", comment), (name, ref, "the tag belongs in the comment")
 
 
+def test_main_takes_only_releases_from_develop_or_a_hotfix():
+    """Branch model (26.12.2026, as in Fog Scout): every reviewed change goes to develop, main only gets releases –
+    the update of start.bat follows main, so its users get nothing that was not released. The check "release-source"
+    (required on main) lets a pull request into main through only from develop or hotfix/* of this repository; both
+    workflows run on every pull request ("exe" is required, a skipped run would block it) and on pushes to develop."""
+    tests, build = _workflow("tests.yml"), _workflow("build.yml")
+    for wf in (tests, build):
+        assert "push:\n    branches: [main, develop]" in wf and "paths-ignore" not in wf
+    job = tests[tests.index("\n  release-source:"):]
+    assert "name: release-source" in job
+    assert "if: github.event_name == 'pull_request' && github.base_ref == 'main'" in job
+    assert '"$HEAD" == "develop" || "$HEAD" == hotfix/*' in job and '"$HEAD_REPO" != "$BASE_REPO"' in job
+    assert "${{" not in job[job.index("        run: |"):]              # the branch name only through the environment
+    assert "refs/heads/develop" not in build                              # publishes: main only
+    from fogtranslate import update
+    assert update.BRANCH == "main"                                        # start.bat: main
+
+
 def test_only_the_release_job_may_write_and_attest():
     wf = _workflow("build.yml")
     head, release = wf[:wf.index("\njobs:")], wf[wf.index("\n  release:"):]

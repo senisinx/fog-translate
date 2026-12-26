@@ -2,7 +2,7 @@ name: tests
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, develop]
 permissions:
   contents: read
 concurrency:               # a new push to a pull request cancels its older run
@@ -34,3 +34,26 @@ jobs:
       - run: python -m pytest -q tests
         env:
           QT_QPA_PLATFORM: offscreen
+
+  # Branch model (26.12.2026, as in Fog Scout): develop takes every reviewed change, main only releases – the update
+  # of start.bat follows main (fogtranslate/update.py), so nothing reaches those users before it was released. A pull
+  # request into main comes from develop or a hotfix/* branch of this repository; the check is required on main and
+  # skipped everywhere else.
+  release-source:
+    name: release-source
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Nach main nur von develop oder hotfix/*
+        env:                               # never in the script itself: a branch name is text from outside
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ "$HEAD_REPO" != "$BASE_REPO" ]]; then
+            echo "::error::Pull requests into main come from this repository only"; exit 1
+          fi
+          if [[ "$HEAD" == "develop" || "$HEAD" == hotfix/* ]]; then exit 0; fi
+          echo "::error::Pull requests into main come from develop or hotfix/* only – open it against develop"; exit 1
