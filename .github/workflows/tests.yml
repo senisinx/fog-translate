@@ -2,10 +2,11 @@ name: tests
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, develop]
 permissions:
   contents: read
-concurrency:               # a new push to a pull request cancels its older run
+concurrency:               # a new push to a pull request cancels its older run; a newer push to main or develop
+                           # does not cancel a started run (one that still waits can be replaced by a newer one)
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
