@@ -131,6 +131,22 @@ def test_the_entry_line_is_found_where_it_is(place, level, card):
     assert not field.there(img, other)
 
 
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("cut", range(0, 14))
+def test_a_line_at_the_edge_of_the_area_is_no_place_and_no_warning(cut):
+    """The area ends with the line or just below (above) it: nothing is left to compare the line with."""
+    top, bottom = RESULT[2:]
+    for img in (chat(2)[:bottom + cut], chat(2)[top - cut:]):
+        for height in (None, bottom - top):
+            got = field.find(img, 1440, height)
+            assert got is None or field.there(img, got)
+    for img in (chat(2)[:bottom + cut], chat(2)[top - cut:]):
+        small = field.grey(img[:, :604]).reshape(len(img), 151, 4).mean(axis=2)
+        at = top if len(img) == bottom + cut else cut
+        got = field._exact(small, 20, 112, at, bottom - top)
+        assert got is None or field.there(img, got)
+
+
 def test_a_closed_chat_or_a_match_has_no_entry_line():
     for seed in range(1, 8):
         for level in (16, 60, 170):

@@ -157,13 +157,13 @@ def _exact(small, x, wide, top, n) -> tuple[int, int, int, int] | None:
     if b - a < 1 or d - c < 1:
         return None
     y0, y1 = a + int(np.argmin(step[a:b])), c + int(np.argmax(step[c:d]))
-    if y1 - y0 < 12:
+    k = max(3, (y1 - y0) // 9)
+    if y1 - y0 < 12 or y0 - 3 - 2 * k < 0 or y1 + 4 + k > h:    # nothing left above or below to compare with (``there``)
         return None
     wide = min(round(WIDE * (y1 - y0) / COL), cols)
     # left and right end: the columns that are darker than what is above and below them
-    k = max(3, (y1 - y0) // 9)
     line = np.median(small[y0 + 4:y1 - 4], axis=0)              # the grey "Enter text…" and its symbol do not count
-    ok = _lighter(small[max(0, y0 - 3 - 2 * k):max(1, y0 - 3)].mean(axis=0), line) \
+    ok = _lighter(small[y0 - 3 - 2 * k:y0 - 3].mean(axis=0), line) \
         & _lighter(small[y1 + 4:y1 + 4 + 2 * k].mean(axis=0), line)
     run = np.concatenate(([0], np.cumsum(ok)))
     starts = np.arange(cols - wide + 1)
