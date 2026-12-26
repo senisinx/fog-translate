@@ -1,8 +1,10 @@
 # Builds Fog Translate as a Windows folder app (PyInstaller, installer/fogtranslate.spec) and its setup (Inno Setup,
 # installer/fogtranslate.iss) on every pull request and push to main; runs the packaged program's self-check, installs
-# the setup silently, checks it and uninstalls it again. On a push to main whose version has no release yet, the job
-# "release" publishes the setup and its SHA-256 as GitHub release v<version>. Only that job may write
-# (contents: write); pull requests never reach it. Unsigned.
+# the setup silently, checks it and uninstalls it again. A merge only builds and checks. The job "release" runs only
+# when the workflow is started by hand on main (Actions → Build → Run workflow), as in Fog Scout (wish of the user,
+# 26.12.2026): it publishes the setup and its SHA-256 as GitHub release v<version>, if that version has no release yet,
+# is not older than the newest release and the tests of this commit passed. Only that job may write (contents: write);
+# pull requests and pushes never reach it. Unsigned.
 name: Build
 
 on:
@@ -11,12 +13,15 @@ on:
       - "**.md"
   push:
     branches: [main]
+  workflow_dispatch:      # started by hand – the only way to a release
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # the event in the group: a run started by hand (the release) must not wait in the same group as the merges on main –
+  # a merge pushed in after it would replace the waiting run, release and all (Fog Scout 1.57.191)
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -158,11 +163,12 @@ jobs:
   release:
     name: release
     needs: exe
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+      checks: read         # the test checks of this commit, before anything is published
       id-token: write      # only for the build-provenance attestation
       attestations: write
     steps:
@@ -176,6 +182,34 @@ jobs:
         with:
           name: FogTranslate-Setup-${{ github.sha }}
           path: setup
+      # Two checks before anything is published (as in Fog Scout):
+      # - Never an older version: re-running an old run would bring back a release that was deleted, as the newest one.
+      # - Only a tested commit: every check of tests.yml ran on $GITHUB_SHA and passed (the push to main runs them).
+      - name: Vor dem Veröffentlichen – keine ältere Version, nur ein geprüfter Commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.exe.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "v$VERSION gibt es schon"; exit 0; fi
+          newest=$(gh api "repos/$GH_REPO/releases?per_page=100" \
+            | jq -r '.[] | .tag_name | select(test("^v[0-9]+(\\.[0-9]+){1,3}$")) | .[1:]' | sort -V | tail -n 1)
+          if [ -n "$newest" ] && [ "$(printf '%s\n%s\n' "$newest" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then
+            echo "::error::Version $VERSION ist älter als das neueste Release v$newest – nichts veröffentlicht"
+            exit 1
+          fi
+          gh api "repos/$GH_REPO/commits/$GITHUB_SHA/check-runs?per_page=100" > checks.json
+          for name in "test (ubuntu-latest)" "test (windows-latest)"; do
+            state=$(jq -r --arg n "$name" '[.check_runs[] | select(.name == $n)] | sort_by(.started_at) | last
+              | if . == null then "fehlt" else (.status + "/" + (.conclusion // "")) end' checks.json)
+            echo "$name: $state"
+            if [ "$state" != "completed/success" ]; then
+              echo "::error::Tests-Prüfung „$name“ für $GITHUB_SHA nicht erfolgreich ($state) – nichts veröffentlicht"
+              exit 1
+            fi
+          done
       # Proof of origin: anyone can check the setup with `gh attestation verify <setup> -R senisinx/fog-translate`
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:

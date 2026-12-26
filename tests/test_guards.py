@@ -99,11 +99,30 @@ def test_only_the_release_job_may_write_and_attest():
     wf = _workflow("build.yml")
     head, release = wf[:wf.index("\njobs:")], wf[wf.index("\n  release:"):]
     assert "permissions:\n  contents: read" in head and "permissions:\n  contents: read" in _workflow("tests.yml")
-    assert "if: github.event_name == 'push' && github.ref == 'refs/heads/main'" in release
+    assert "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'" in release
     for right in ("contents: write", "id-token: write", "attestations: write"):
         assert len(re.findall(r"^ +%s\b" % right, wf, re.M)) == 1 and right in release, right
     assert "actions/attest-build-provenance@" in release
     assert release.index("attest-build-provenance") < release.index("gh release create")
+
+
+def test_a_release_is_only_made_when_the_workflow_is_started_by_hand():
+    """As in Fog Scout (wish of the user, 26.12.2026): a merge builds and checks, it never publishes. Before 0.16's
+    successor every push to main with a new version number was a release at once."""
+    wf = _workflow("build.yml")
+    head, release = wf[:wf.index("\njobs:")], wf[wf.index("\n  release:"):]
+    assert re.search(r"^  workflow_dispatch:", head, re.M)
+    conditions = re.findall(r"^    if: (.+)$", release, re.M)
+    assert conditions == ["github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"]
+    assert "'push'" not in release
+    # a run started by hand never shares its group with the merges on main, which would replace it while it waits
+    assert re.search(r"^  group: .*github\.event_name", head, re.M)
+    # nothing is published before the version and the tests of this commit were checked
+    before = release[:release.index("attest-build-provenance")]
+    assert "check-runs" in before and "sort -V" in before
+    for name in re.findall(r"os: \[(.+)\]", _workflow("tests.yml"))[0].split(", "):
+        assert '"test (%s)"' % name in before, name
+    assert len(re.findall(r"^ +checks: read\b", wf, re.M)) == 1 and "checks: read" in release
 
 
 def test_the_updater_reaches_only_this_repository_on_github():
