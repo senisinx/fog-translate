@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import random
+import re
 import time
 
 from . import http
@@ -24,10 +25,13 @@ CHOICES = {                      # besides "Automatic", which is the newest Haik
     "claude-opus-latest": N_("Claude Opus (best quality)"),
 }
 LINES = ("haiku", "sonnet", "opus")     # by price; dearer lines are used only when picked by name
+NONE_LEFT = "dearer"                    # none of ``rank`` is left: the window stops and warns, as for Gemini
 OFFLINE = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6"}   # no list to be had
 PRICES = {                       # $ per 1M input, $ per 1M output – by line, for the estimate (exceptions by id)
     "haiku": (0.10, 0.50), "sonnet": (2.00, 10.00), "opus": (4.00, 20.00), "fable": (8.00, 40.00),
-    "claude-haiku-4-5": (1.00, 5.00), "claude-sonnet-4-6": (3.00, 15.00),
+    "claude-haiku-4-5": (1.00, 5.00), "claude-sonnet-4-6": (3.00, 15.00), "claude-opus-5": (5.00, 25.00),
+    "claude-opus-4-8": (5.00, 25.00), "claude-opus-4-7": (5.00, 25.00), "claude-opus-4-6": (5.00, 25.00),
+    "claude-opus-4-5": (5.00, 25.00), "claude-fable-5-1": (10.00, 50.00), "claude-fable-5": (10.00, 50.00),
 }
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 FALLBACK_MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5")   # models that take the server-side fallbacks
@@ -74,16 +78,19 @@ def available(api_key: str, get=http.request) -> list[dict]:
     return sorted(found, key=lambda m: m["created"], reverse=True)
 
 
+def price(model: str, line: str = "") -> tuple[float, float]:
+    """By id (without its date), else by line; an unknown line counts as the dearest."""
+    return PRICES.get(re.sub(r"-\d{8}$", "", model)) or PRICES.get(line or _line(model), PRICES["fable"])
+
+
 def rank(found: list[dict], wanted: str) -> list[tuple[str, str]]:
-    """Best first: the wanted line, then cheaper ones; "Automatic" is Haiku and, only without one, Sonnet."""
-    line = next((m["line"] for m in found if m["id"] == wanted), "") or _line(wanted)
-    lines = (line, *(x for x in reversed(LINES) if line not in LINES or LINES.index(x) < LINES.index(line)))
-    if not line:
-        lines = LINES[:2]
-    elif line == LINES[0]:
-        lines = LINES[:2]
+    """Best first: the wanted line ("Automatic": Haiku), then cheaper ones. Never a dearer model (Saru, 26.12.2026) –
+    not of the same line either: Haiku 4.5 costs ten times as much as Haiku 5.5."""
+    line = next((m["line"] for m in found if m["id"] == wanted), "") or _line(wanted) or LINES[0]
+    known, most = (*LINES, "fable"), price(wanted, line)
+    lines = tuple(reversed(known[:known.index(line) + 1])) if line in known else (line, LINES[0])
     return [(x, m["id"]) for x in lines for on in (True, False) for m in found
-            if m["line"] == x and m["active"] is on]
+            if m["line"] == x and m["active"] is on and price(m["id"], x) <= most]
 
 
 def offline(wanted: str) -> list[tuple[str, str]]:
@@ -92,8 +99,7 @@ def offline(wanted: str) -> list[tuple[str, str]]:
 
 
 def cost_usd(model: str, usage) -> float:
-    p_in, p_out = next((p for name, p in PRICES.items() if name.startswith("claude-") and model.startswith(name)),
-                       PRICES.get(_line(model), PRICES["fable"]))
+    p_in, p_out = price(model)
     u = usage if isinstance(usage, dict) else {}
     n_in = (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0) * 1.25
     n_in += (u.get("cache_read_input_tokens") or 0) * 0.1

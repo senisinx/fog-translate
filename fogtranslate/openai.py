@@ -23,7 +23,7 @@ CHOICES = {                      # besides "Automatic", which is the newest Luna
     "gpt-sol-latest": N_("GPT Sol (high quality, dearest)"),
 }
 LINES = ("luna", "nano", "mini", "terra", "sol", "astra")      # by price
-AUTO_LINES = LINES[:4]                  # "Automatic" never takes the dear ones
+NONE_LEFT = "dearer"                    # none of ``rank`` is left: the window stops and warns, as for Gemini
 OFFLINE = {"luna": "gpt-6-luna", "terra": "gpt-6.1-terra", "sol": "gpt-6.2-sol", "astra": "gpt-6.3-astra"}
 PRICES = {                       # $ per 1M input, $ per 1M output – by line, for the estimate
     "luna": (0.10, 0.50), "nano": (0.20, 1.25), "mini": (0.75, 4.50), "terra": (1.00, 5.00), "sol": (2.00, 10.00),
@@ -69,9 +69,8 @@ def available(api_key: str, get=http.request, today: date | None = None) -> list
 
 
 def rank(found: list[dict], wanted: str) -> list[tuple[str, str]]:
-    """Best first: the wanted line, then cheaper ones – never a dearer one than the user chose."""
-    line = _line(wanted)
-    lines = AUTO_LINES if line in ("", LINES[0]) else tuple(reversed(LINES[:LINES.index(line) + 1]))
+    """Best first: the wanted line ("Automatic": Luna), then cheaper ones – never a dearer one (Saru, 26.12.2026)."""
+    lines = tuple(reversed(LINES[:LINES.index(_line(wanted) or LINES[0]) + 1]))
     return [(x, m["id"]) for x in lines for stays in (True, False) for m in found
             if m["line"] == x and m["stays"] is stays]
 

@@ -56,7 +56,7 @@ class Service:
         self.there, self.error, self.asked, self.lists = set(there), error, [], 0
         self.found = _found(service) if found is None else found
         self.chooser = models.Chooser(wanted, self.build, self.available, module.rank, module.offline, module.STAND_IN,
-                                      lambda: self.now)
+                                      lambda: self.now, getattr(module, "NONE_LEFT", "model"))
         self.now, self.retries = 0.0, []
 
     def build(self, model):
@@ -123,7 +123,7 @@ def test_when_nothing_works_the_error_says_so_after_a_few_tries(service):
     s = Service(service, [])
     with pytest.raises(TranslateError) as e:
         s.chooser.request(None)
-    assert e.value.kind == "model" and 1 <= len(s.asked) <= models.MAX_TRIES
+    assert e.value.kind == ("model" if service == "ollama" else "dearer") and 1 <= len(s.asked) <= models.MAX_TRIES
 
 
 @pytest.mark.parametrize("kind", ["key", "scope", "quota", "credit", "net", "refused", "answer"])
@@ -205,11 +205,10 @@ def test_without_a_list_a_known_name_is_tried_and_without_ollama_nothing():
 
 def test_ranking():
     o = _found("openai")
-    assert [m for _, m in openai.rank(o, "auto")] == ["gpt-6.10-luna", "gpt-6-luna", "gpt-7-luna",
-                                                      "gpt-5.4-nano-2026-03-17", "gpt-6.1-terra"]
+    assert [m for _, m in openai.rank(o, "auto")] == ["gpt-6.10-luna", "gpt-6-luna", "gpt-7-luna"]
     assert [m for _, m in openai.rank(o, "gpt-sol-latest")][:2] == ["gpt-6.2-sol", "gpt-6.1-terra"]
     c, g = _found("claude"), _found("gemini")
-    assert [m for _, m in claude.rank(c, "auto")] == ["claude-haiku-6", "claude-haiku-5-5", "claude-sonnet-6"]
+    assert [m for _, m in claude.rank(c, "auto")] == ["claude-haiku-6", "claude-haiku-5-5"]
     assert [m for _, m in claude.rank(c, "claude-opus-latest")][:2] == ["claude-opus-6", "claude-sonnet-6"]
     assert [m for _, m in gemini.rank(g, "auto")] == [
         "gemini-3.10-flash", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-4-flash-preview",
@@ -297,10 +296,8 @@ MORE = [{"name": "models/gemini-4-carbon", "displayName": "x", "supportedGenerat
 
 
 def _gemini(wanted, there, **kw):
-    s = Service("gemini", there, wanted, found=gemini.available("k", lambda *a: (200, {"models": GEMINI["models"] + MORE})),
-                **kw)
-    s.chooser._none_left = gemini.NONE_LEFT
-    return s
+    return Service("gemini", there, wanted, found=gemini.available("k", lambda *a: (200, {"models": GEMINI["models"] + MORE})),
+                   **kw)
 
 
 @pytest.mark.parametrize("wanted, family", [("auto", "-flash"), ("gemini-flash-latest", "-flash"),
@@ -335,12 +332,75 @@ def test_overloaded_cheap_gemini_models_are_no_reason_for_a_dearer_one():
 
 def test_the_services_pass_on_what_none_left_means():
     s = Settings()
-    s.set_accepted("gemini", True)
-    s.session_keys.update(gemini="k", claude="k")
-    for service, kind in (("gemini", "dearer"), ("claude", "model"), ("ollama", "model")):
+    for cloud in ("gemini", "claude", "openai"):
+        s.set_accepted(cloud, True)
+    s.session_keys.update(gemini="k", claude="k", openai="k")
+    for service, kind in (("gemini", "dearer"), ("claude", "dearer"), ("openai", "dearer"), ("ollama", "model")):
         s["service"] = service
         chooser = services.make(s)
         chooser._available, chooser._rank = lambda: [], lambda found, wanted: []
         with pytest.raises(TranslateError) as e:
             chooser.request(None)
         assert e.value.kind == kind and kind in services.ERRORS
+
+
+# ---------------------------------------------------------------- the same for ChatGPT and Claude (FTR-0007)
+def _cost(service, model):
+    return openai.PRICES[openai._line(model)] if service == "openai" else claude.price(model)
+
+
+def _every_line(service):
+    """One model of every line in PRICES – a line added there is checked by itself – and an unknown one."""
+    if service == "openai":
+        return [{"id": "gpt-9-" + x, "label": x, "line": x, "stays": True, "version": (9,)} for x in openai.PRICES]
+    ids = [("claude-%s-9" % x, x) for x in claude.PRICES if "-" not in x] + [("claude-nova-9", "nova")]
+    ids += [(x, claude._line(x)) for x in claude.PRICES if "-" in x]
+    return [{"id": m, "label": m, "line": x, "active": True} for m, x in ids]
+
+
+WANTED = [("openai", w) for w in ("auto", *("gpt-%s-latest" % x for x in openai.PRICES), *("gpt-5-" + x for x in openai.PRICES))]
+WANTED += [("claude", w) for w in ("auto", *("claude-%s-latest" % x for x in ("haiku", *claude.LINES[1:], "fable")),
+                                   "claude-haiku-5-5", "claude-sonnet-5-6", "claude-haiku-4-5-20251001", "claude-opus-5-6")]
+
+
+@pytest.mark.parametrize("error", [("model", "404"), BUSY, SILENT, ("other", "400")])
+@pytest.mark.parametrize("listed", [True, False])
+@pytest.mark.parametrize("service, wanted", WANTED)
+def test_no_request_ever_goes_to_a_dearer_model(service, wanted, listed, error, monkeypatch):
+    monkeypatch.setattr(models, "MAX_TRIES", 99)                      # the whole order, not only its first models
+    monkeypatch.setattr(models, "MAX_SLOW", 99)
+    cheapest = {"openai": "gpt-6-luna", "claude": "claude-haiku-5-5"}[service]
+    most = _cost(service, cheapest if wanted == "auto" else wanted)
+    s = Service(service, [], wanted, error=error, found=_every_line(service) if listed else TranslateError("busy", "503"))
+    for _ in range(3):
+        with pytest.raises(TranslateError) as e:
+            s.chooser.request(None)
+        assert error[0] != "model" or e.value.kind == "dearer"
+        s.now += models.REST_S / 2
+    assert s.asked and all(_cost(service, m) <= most for m in s.asked), s.asked
+
+
+def test_the_lines_are_in_the_order_of_their_prices():
+    assert list(openai.LINES) == sorted(openai.PRICES, key=openai.PRICES.get)
+    lines = [x for x in claude.PRICES if "-" not in x]
+    assert [*claude.LINES, "fable"] == sorted(lines, key=claude.PRICES.get)
+
+
+def test_an_older_haiku_that_costs_more_does_not_step_in():
+    found = [{"id": m, "label": m, "line": "haiku", "active": True} for m in ("claude-haiku-5-5", "claude-haiku-4-5-20251001")]
+    s = Service("claude", ["claude-haiku-4-5-20251001"], error=BUSY, found=found)
+    with pytest.raises(TranslateError):
+        s.chooser.request(None)
+    assert s.asked == ["claude-haiku-5-5"]
+    s = Service("claude", ["claude-haiku-4-5-20251001"], "claude-haiku-4-5-20251001", found=found)
+    s.chooser.request(None)                                           # picked by the user: used
+    assert s.asked == ["claude-haiku-4-5-20251001"]
+
+
+@pytest.mark.parametrize("service, wanted, used", [
+    ("openai", "gpt-astra-latest", "gpt-6.3-astra"), ("openai", "gpt-6.1-terra", "gpt-6.1-terra"),
+    ("claude", "claude-opus-latest", "claude-opus-6"), ("claude", "claude-fable-6", "claude-fable-6")])
+def test_a_dearer_model_the_user_picked_is_used(service, wanted, used):
+    s = Service(service, [used], wanted)
+    s.chooser.request(None)
+    assert s.asked == [used] and not s.chooser.replaced

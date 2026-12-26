@@ -61,8 +61,8 @@ GPT Luna, bei Ollama ein installiertes Bildmodell.
 Gibt es ein Modell nicht mehr – auch ein selbst gewähltes –, nimmt es von selbst das nächste ähnliche und
 sagt, welches. „Load models“ zeigt alle Modelle, die der Dienst anbietet. Für die Liste wird kein Bild gesendet.
 Ist ein Modell überlastet oder antwortet es nicht (seit 0.15.1), springt bei „Automatic“ für zehn Minuten ein anderes
-ein – nie ein teureres. Gibt es bei Gemini gar kein günstiges Modell mehr, hält das Programm an und warnt (seit 1.0),
-statt ein teureres zu nehmen; dann wählst du selbst. ChatGPT braucht API-Guthaben, das vom ChatGPT-Abo getrennt ist.
+ein – nie ein teureres. Gibt es bei Claude, Gemini oder ChatGPT kein gleich günstiges Modell mehr, hält das Programm an
+und warnt (seit 1.0), statt ein teureres zu nehmen; dann wählst du selbst. ChatGPT braucht API-Guthaben, das vom ChatGPT-Abo getrennt ist.
 
 **Gemini nur mit Abrechnung (seit 1.0).** Google verlangt für Nutzer im EWR, in der Schweiz und in Großbritannien den
 bezahlten Dienst und ein Alter ab 18. Fog Translate verlangt beides von allen und fragt nicht nach dem Land. Wer Gemini schon
