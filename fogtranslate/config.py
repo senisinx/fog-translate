@@ -89,6 +89,7 @@ class Settings:
         self.path = os.path.join(self.folder, "settings.json")
         self.values = dict(DEFAULTS)
         self.session_keys: dict[str, str] = {}      # keys kept only for this run (no DPAPI)
+        self.key_deletions: dict[str, int] = {}     # service → how often its key was deleted in this run
         self._key_there: dict[str, tuple] = {}      # service → (stored text, env set, answer) – see has_key
         self.locked = False          # the file could not be read or kept: nothing is written over it in this run
         self._save_failed = False
@@ -245,6 +246,21 @@ class Settings:
             self.values[setting] = ""
             self.session_keys[service] = key
             return False
+
+    def delete_api_key(self, service: str) -> bool:
+        """Delete the key of this service, stored and kept for this session. False = the file could not be written: the
+        key is still there. Either way nothing built with it so far sends any more (``services._only_while_kept``)."""
+        setting = services.KEY_SETTING[service]
+        stored, session = self.values[setting], self.session_keys.pop(service, None)
+        self.key_deletions[service] = self.key_deletions.get(service, 0) + 1
+        self._key_there.pop(service, None)
+        self.values[setting] = ""
+        if self.save():
+            return True
+        self.values[setting] = stored
+        if session:
+            self.session_keys[service] = session
+        return False
 
     def accepted(self, service: str) -> bool:
         return not services.is_cloud(service) or services.confirmation(service) in self.values["accepted"]

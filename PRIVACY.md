@@ -40,8 +40,10 @@ Alles liegt in `%LOCALAPPDATA%\FogTranslate`:
 ## Löschen
 
 - Beende das Programm und lösche den Ordner `%LOCALAPPDATA%\FogTranslate`. Damit sind Einstellungen, Keys und Log weg.
+- Nur einen API-Key löschst du im Reiter „Service“ mit „Delete“, je Dienst. Eine laufende Übersetzung hält dabei an, und das Programm schickt keine weitere Anfrage mit diesem Key.
+- Gibt es die Datei `settings.json.broken`, können darin noch ältere Keys stehen, ebenfalls verschlüsselt. Lösche sie von Hand.
 - Das Deinstallieren entfernt das Programm, lässt diesen Ordner aber stehen.
-- Einen API-Key kannst du zusätzlich beim Anbieter sperren. Was schon dort ist, löschst du über dein Konto beim Anbieter.
+- Beim Anbieter bleibt ein gelöschter Key gültig, bis du ihn dort sperrst. Was schon dort ist, löschst du über dein Konto beim Anbieter.
 
 ## Andere Spieler, Streams und Aufnahmen
 
@@ -93,8 +95,10 @@ Everything is in `%LOCALAPPDATA%\FogTranslate`:
 ## Deleting
 
 - Quit the program and delete the folder `%LOCALAPPDATA%\FogTranslate`. Settings, keys and log are gone with it.
+- To delete only an API key, use "Delete" on the "Service" tab, for each service. A running translation stops, and the program sends no further request with that key.
+- If there is a file `settings.json.broken`, older keys may still be in it, encrypted as well. Delete it by hand.
 - Uninstalling removes the program but keeps this folder.
-- You can also revoke an API key at the provider. What is already there you delete through your account at the provider.
+- At the provider a deleted key stays valid until you revoke it there. What is already there you delete through your account at the provider.
 
 ## Other players, streams and recordings
 

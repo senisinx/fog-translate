@@ -41,6 +41,7 @@ side. Unofficial fan tool, not affiliated with Behaviour Interactive.
 - **Internet:** only the chosen service (see below). Sent are the picture of the marked area – **it can show other
   players' names and messages** – and the target language.
 - API keys are stored encrypted with Windows DPAPI, never in plain text and never in the log.
+  "Delete" on the "Service" tab removes the key of the chosen service again (since 1.0).
 
 ## Services
 

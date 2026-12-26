@@ -19,6 +19,7 @@ from .translate import MAX_TOKENS_DEFAULT, SCHEMA, SYSTEM, Result, TranslateErro
 NAME = "claude"
 HOST = "https://api.anthropic.com"
 URL = HOST + "/v1/messages"
+GET, POST = http.request, http.exchange   # ``services`` puts its check "key deleted?" before them
 API_VERSION = "2026-10-21"              # the ``anthropic-version`` header the SDK 2.7.0 sent
 CHOICES = {                      # besides "Automatic", which is the newest Haiku: fast and cheap (Saru, 10.11.2026)
     "claude-sonnet-latest": N_("Claude Sonnet (better, dearer)"),
