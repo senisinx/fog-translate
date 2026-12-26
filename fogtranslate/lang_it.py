@@ -20,7 +20,7 @@ T = {
     'No usable model found (Ollama: "ollama pull <model>").': "Nessun modello utilizzabile trovato (Ollama: \"ollama pull <model>\").",
     'Ollama is not running (or a different port is set).': "Ollama non è in esecuzione (oppure è impostata un'altra porta).",
     'The service is overloaded or has a problem – trying again soon.': "Il servizio è sovraccarico o ha un problema – nuovo tentativo a breve.",
-    'The cheap Gemini models are not available – stopped, so that no dearer one is used.': "I modelli Gemini economici non sono disponibili – fermato, per non usarne uno più caro.",
+    'No equally cheap model is available – stopped, so that no dearer one is used.': "Nessun modello altrettanto economico è disponibile – fermato, per non usarne uno più caro.",
     'Unexpected error (see log).': "Errore imprevisto (vedi log).",
     "The picture of the marked area (it can show player names and other players' messages) is sent to Anthropic for translation – with your own API key, at your own cost.": "L'immagine dell'area selezionata (può mostrare nomi dei giocatori e messaggi di altri giocatori) viene inviata ad Anthropic per la traduzione – con la tua chiave API, a tue spese.",
     "The picture of the marked area (it can show player names and other players' messages) is sent to OpenAI for translation – with your own API key, at your own cost.": "L'immagine dell'area selezionata (può mostrare nomi dei giocatori e messaggi di altri giocatori) viene inviata a OpenAI per la traduzione – con la tua chiave API, a tue spese.",

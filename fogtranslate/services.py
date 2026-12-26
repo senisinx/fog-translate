@@ -41,7 +41,7 @@ ERRORS = {
     "refused": N_("The service declined this request."),
     "answer": N_("Could not read the service's answer."),
     "model": N_("No usable model found (Ollama: \"ollama pull <model>\")."),
-    "dearer": N_("The cheap Gemini models are not available – stopped, so that no dearer one is used."),
+    "dearer": N_("No equally cheap model is available – stopped, so that no dearer one is used."),
     "server": N_("Ollama is not running (or a different port is set)."),
     "busy": N_("The service is overloaded or has a problem – trying again soon."),
     "other": N_("Unexpected error (see log)."),

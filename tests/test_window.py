@@ -524,7 +524,8 @@ def test_a_failed_model_list_is_told_and_changes_nothing(app):
     win.close()
 
 
-def test_no_cheap_gemini_model_left_stops_and_warns(app, monkeypatch):
+@pytest.mark.parametrize("service", ["gemini", "openai", "claude"])
+def test_no_cheap_model_left_stops_and_warns(app, monkeypatch, service):
     """Saru, 26.12.2026: stop and warn, never a dearer model by itself."""
     import types
     from fogtranslate import app as app_module
@@ -532,9 +533,9 @@ def test_no_cheap_gemini_model_left_stops_and_warns(app, monkeypatch):
     game = types.SimpleNamespace(client=(0, 0, 800, 600), minimized=False)
     monkeypatch.setattr(app_module.window, "find_game", lambda: game)
     s = Settings()
-    s["service"], s["region"] = "gemini", [0.8, 0.5, 0.15, 0.2]
-    s.set_accepted("gemini", True)
-    s.session_keys["gemini"] = "k"
+    s["service"], s["region"] = service, [0.8, 0.5, 0.15, 0.2]
+    s.set_accepted(service, True)
+    s.session_keys[service] = "k"
     win = MainWindow(s)
     notes = []
     win.tray = types.SimpleNamespace(showMessage=lambda *a: notes.append(a), hide=lambda: None)

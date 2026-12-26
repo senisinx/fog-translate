@@ -20,7 +20,7 @@ T = {
     'No usable model found (Ollama: "ollama pull <model>").': "未找到可用的模型（Ollama：“ollama pull <模型名>”）。",
     'Ollama is not running (or a different port is set).': "Ollama 未运行（或设置了其他端口）。",
     'The service is overloaded or has a problem – trying again soon.': "服务过载或出现问题 – 稍后会重试。",
-    'The cheap Gemini models are not available – stopped, so that no dearer one is used.': "便宜的 Gemini 模型不可用 – 已停止，以免使用更贵的模型。",
+    'No equally cheap model is available – stopped, so that no dearer one is used.': "没有同样便宜的模型可用 – 已停止，以免使用更贵的模型。",
     'Unexpected error (see log).': "发生意外错误（详见日志）。",
     "The picture of the marked area (it can show player names and other players' messages) is sent to Anthropic for translation – with your own API key, at your own cost.": "标记区域的截图（可能包含玩家名称和其他玩家的消息）将发送给 Anthropic 进行翻译，使用你自己的 API 密钥，费用由你承担。",
     "The picture of the marked area (it can show player names and other players' messages) is sent to OpenAI for translation – with your own API key, at your own cost.": "标记区域的截图（可能包含玩家名称和其他玩家的消息）将发送给 OpenAI 进行翻译，使用你自己的 API 密钥，费用由你承担。",
