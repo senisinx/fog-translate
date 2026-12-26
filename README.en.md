@@ -24,8 +24,8 @@ side. Unofficial fan tool, not affiliated with Behaviour Interactive.
    language, returning name, original, language and translation.
    When the chat moves fast, the program keeps intermediate pictures and sends them stacked with the next request,
    so messages that already scrolled out of the area are not lost. If the area shows no chat lines (chat closed, the
-   game behind it), nothing is sent; if the service reads no message at all in a picture, the program waits before
-   the next request (15 s, then twice as long each time, 5 min at most).
+   game behind it, since 1.0 also anything without the chat's "Enter text…" line), nothing is sent; if the service reads no message at all in a picture, the program waits before
+   the next request (15 s, then twice as long each time, 5 min at most; since 1.0 only until the chat opens).
 5. Messages already shown are recognised and not shown again; a better reading of a message replaces the old one.
 6. Foreign messages appear in the overlay above the chat (language, name, translation, original in small print)
    and in the list in the main window. The overlay fades after 25 s without anything new.
@@ -73,6 +73,13 @@ Since 0.16 (taken over from Fog Scout): a second start – such as a click on th
 notification area – shows the open program's window instead of starting another one. If another program is holding
 `settings.json`, it is no longer overwritten with the defaults; a damaged one is kept as `settings.json.broken`. In
 narrow windows "Service" and "Options" can be scrolled sideways.
+
+Since 1.0 the program sends only while the chat is really open. Before, it often took perk icons in a match for text,
+spent requests on them and then paused just when the chat opened. Now it recognises the chat's entry line and, on
+screens wider than 16:9, the black bar beside the picture of a match. It learns where the line is from the first chat it
+reads; until then it works as before, except that nothing is sent while the black bar is there. So the box should
+include the "Enter text…" line. Only four numbers per place are stored, never a picture. After "Mark chat area" or with
+another window size it learns again.
 
 ## Installing
 

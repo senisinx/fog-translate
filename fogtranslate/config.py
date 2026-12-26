@@ -18,6 +18,7 @@ LOCK_WAITS = (0.25, 0.5, 0.75, 1.0, 1.0)     # settings.json held by another pro
 
 DEFAULTS = {
     "region": None,                  # [x, y, w, h] relative to the whole game window (client area)
+    "chat_field": None,              # learnt places of the chat's entry line in this area (field.places) – numbers only
     "region_space": "",              # "window" – a region saved before 0.7.1 (16:9 space, clipped) is dropped
     "target": "de",
     "service": services.DEFAULT,     # claude | gemini | openai | ollama

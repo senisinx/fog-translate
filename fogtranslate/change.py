@@ -142,6 +142,7 @@ class ChangeGate:
         self.crop_top = 0        # with the last True: first row worth sending (only the new lines)
         self._waiting = 0        # looks in a row whose text differed from the text sent
         self.stats = {}          # for the log: text px, change to last look / to sent
+        self._before = (None, 0)     # sent text and waiting looks before the last True (``take_back``)
 
     def reset(self):
         self._last = self._sent = None
@@ -157,9 +158,19 @@ class ChangeGate:
         self._sent = mask
         self._waiting = 0
 
-    def look(self, img: np.ndarray) -> bool:
-        """Feed one look; True when this picture should be sent now."""
+    def take_back(self):
+        """The picture ``look`` just handed out is not sent after all: its text stays new."""
+        self._sent, self._waiting = self._before
+
+    def look(self, img: np.ndarray, box=None) -> bool:
+        """Feed one look; True when this picture should be sent now. ``box`` (x0, x1, y0, y1): only the text in it
+        counts – the messages' panel of a chat whose place is known."""
         m = text_mask(img)
+        if box is not None:
+            inside = np.zeros_like(m)
+            x0, x1, y0, y1 = box
+            inside[y0:y1, x0:x1] = m[y0:y1, x0:x1]
+            m = inside
         to_last = changed_px(self._last, m) if self._last is not None else -1
         if self._last is not None and not differs(self._last, m):
             self._same += 1
@@ -180,6 +191,7 @@ class ChangeGate:
         if self._same + 1 < self.settle and self._waiting < self.max_wait:
             return False
         self.crop_top = new_rows(self._sent, m)
+        self._before = (self._sent, self._waiting)
         self._sent = m
         self._waiting = 0
         return True

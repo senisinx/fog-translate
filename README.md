@@ -47,7 +47,7 @@ nebeneinander.
   Spielernamen und Nachrichten anderer Spieler zeigen** – und die Zielsprache. Nur wenn sich dort etwas geändert
   hat, höchstens alle 2 s (Gemini: 6,5 s), höchstens 300 Anfragen am Tag (einstellbar im Fenster: „Daily limit“, 10–5000; danach Pause bis Mitternacht).
   Findet der Dienst keine Nachricht, macht das Programm eine Pause: höchstens 30 s, und erst wenn heute schon ein
-  Viertel des Tageslimits so verbraucht ist, bis zu 5 Minuten (geht der Chat neu auf, wieder höchstens 30 s).
+  Viertel des Tageslimits so verbraucht ist, bis zu 5 Minuten (geht der Chat neu auf, wieder höchstens 30 s; seit 1.0 endet die Pause, sobald das Chatfeld erscheint).
 - Ein Cloud-Dienst sendet erst, wenn sein Hinweis bestätigt ist – auch beim Wechsel des Dienstes während des
   Laufens (sonst stoppt das Programm). Antworten, die der Dienst berechnet, aber nicht lesbar sind, zählen
   zum Tageslimit.
@@ -85,6 +85,13 @@ Seit 0.16 (aus Fog Scout übernommen): Ein zweiter Start – etwa ein Klick auf 
 Infobereich läuft – zeigt das vorhandene Fenster, statt ein zweites Programm zu öffnen. Ist `settings.json` gerade
 von einem anderen Programm gesperrt, wird sie nicht mehr mit Standardwerten überschrieben; eine beschädigte bleibt
 als `settings.json.broken` erhalten. In schmalen Fenstern lassen sich „Service“ und „Options“ seitlich scrollen.
+
+Seit 1.0 sendet das Programm nur noch, wenn der Chat wirklich offen ist. Vorher hielt es in der Runde oft Perk-Symbole
+für Schrift, verbrauchte damit Anfragen und machte danach Pause, gerade wenn der Chat aufging. Jetzt erkennt es die
+Eingabezeile des Chats und auf Monitoren breiter als 16:9 auch den schwarzen Rand neben dem Bild der Runde. Wo die
+Zeile liegt, lernt es beim ersten gelesenen Chat; bis dahin arbeitet es wie zuvor, nur mit schwarzem Rand sendet es
+nichts. Der Rahmen sollte deshalb die Zeile „Enter text…“ mit einschließen. Gespeichert werden nur vier Zahlen je Ort,
+nie ein Bild. Nach „Mark chat area“ oder bei anderer Fenstergröße lernt es neu.
 
 ## Installieren
 

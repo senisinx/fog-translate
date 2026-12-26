@@ -6,16 +6,18 @@ one request at a time, at least ``min_gap_s`` apart, at most ``daily_cap`` a day
 from __future__ import annotations
 
 import functools
+import logging
 import threading
 import time
 from dataclasses import replace
 from datetime import datetime
 
-from . import geometry
+from . import field, geometry
 from .change import MIN_TEXT_PX, ChangeGate, differs, scroll_shift
 from .lines import ChatLine, Transcript
 from .translate import Result, TranslateError
 
+log = logging.getLogger(__name__)
 KEEP_SHOWN = 6
 KEEP_AT = 0.35                   # scrolled this share of the area since the last kept picture → keep another one
 BACKLOG_MAX = 4                  # kept pictures waiting for the next request (older ones are dropped)
@@ -30,6 +32,10 @@ EMPTY_SOON_S = 30.0              # but no longer than this while few requests we
 EMPTY_SHARE = 0.25               # "few": up to this share of the daily limit went to answers without a message
 REOPEN_S = 5.0                   # the chat counts as opened again when the area was without it for this long
 GONE_LOOKS = 2                   # looks in a row without chat text before the chat counts as gone
+SEARCH_S = 1.0                   # text without the chat's entry line: look for the line at most this often …
+GAP_SEARCH_S = 5.0               # … and in a match (black gap beside the picture) this often
+LOST_S = 900.0                   # text but no entry line at any known place for this long (added up): one request may go
+LOST_AGAIN_S = 300.0             # out to see whether the chat has moved – and again after this much more
 BILLED_ERRORS = ("answer", "refused")   # the service answered (and charged), but nothing usable came back
 
 
@@ -70,6 +76,16 @@ class Engine:
         self._empty_at = None        # when the last of them came, while its pause runs
         self._wasted = ("", 0)       # (day, answers without a message that day, since the program started)
         self._no_chat_since = None   # since when the area shows no chat
+        self._spot = None            # where a search met the entry line, not (yet) learnt
+        self._spot_new = False       # … just now
+        self._asked = None           # … at the time of the request under way
+        self._probe = False          # the request under way is a try without an entry line (LOST_S)
+        self._probing = False        # … the next one is
+        self._searched = -1e9        # when the entry line was last searched
+        self._no_line = GONE_LOOKS   # looks in a row without an entry line at a known place
+        self._lost = 0.0             # seconds with text but without an entry line since one was last seen
+        self._looked = None          # when the last look was
+        self._where = None           # (field.area_key, window height) of the last look
 
     @_locked
     def region_on_screen(self, game) -> tuple[int, int, int, int] | None:
@@ -114,9 +130,15 @@ class Engine:
             self._forget()                   # the area changed size (marked again, window resized)
         if self.status in ("idle", "no_game", "background", "covered", "no_region"):
             self.status = "watching"
-        fired = self.gate.look(img)
+        fired, line = self._read(img, box, game)
+        if fired is None:                    # a match, or text that is not the chat: nothing new is kept or sent
+            self._gone += 1
+            if self._gone >= GONE_LOOKS:
+                self._chat_gone()
+            self._try_send()
+            return
         mask = self.gate.last_mask
-        if self.gate.stats.get("chat"):
+        if self.gate.stats.get("chat") or line:
             self._chat_opened()
             self.chat_seen, self._gone = True, 0
         else:                                # one look without text can be a line scrolling or the chat fading in
@@ -146,6 +168,89 @@ class Engine:
         elif far:
             self._keep(img, mask)            # a request is under way or the text never settles
         self._try_send()
+
+    def _read(self, img, box, game) -> tuple[bool | None, bool]:
+        """(fired, line): whether the picture should be sent – None when it does not show the chat – and whether the
+        entry line is at a learnt place. Until a line was learnt for this area nothing is held back but matches with
+        the black gap (1.0: on other screens the line may look different, and no message may get lost)."""
+        cx, cy, cw, ch = game.client
+        key = field.area_key(self.settings["region"], (cw, ch))
+        if self._where is None or self._where[0] != key:
+            self._spot = self._asked = None
+            self._lost, self._no_line = 0.0, GONE_LOOKS
+        self._where = (key, ch)
+        t = self.clock()
+        passed = min(2.0, max(0.0, t - self._looked)) if self._looked is not None else 0.0
+        self._looked = t
+        known = field.places(self.settings["chat_field"], key)
+        strips = field.gap_strip((box[0] - cx, box[1] - cy, box[2], box[3]), (cw, ch))
+        gap = field.gap_black(img, strips)
+        place = next((p for p in reversed(known) if not (gap and field.across(p, strips)) and field.there(img, p)), None)
+        if place is not None:
+            self._line_opened(t)
+            self._spot, self._lost, self._no_line = None, 0.0, 0
+            return self.gate.look(img, field.text_box(place, img.shape)), True
+        self._no_line += 1
+        if self._spot is not None and ((gap and field.across(self._spot, strips)) or not field.there(img, self._spot)):
+            self._spot = None
+        if self._spot is not None and self._spot_new:          # still there at the next look: the chat has come up
+            self._spot_new = False
+            self._line_opened(t)
+        if gap:
+            return self._gap(img, known, t, strips), False
+        fired = self.gate.look(img, field.text_box(self._spot, img.shape) if known and self._spot else None)
+        if not known:                        # as before 1.0; where the line is counts once a message was read there
+            if fired and self._spot is None:
+                self._search(img, None, t)
+            return fired, False
+        if self.gate.stats["waiting"] or fired:      # new text, but the chat is not where it was
+            self._lost += passed
+        if not fired:
+            return (None if self._spot is None else False), False
+        if self._spot is not None:           # met at the look before and still there
+            self._lost = 0.0
+            return True, False
+        if t - self._searched >= SEARCH_S:
+            self._search(img, known, t)
+        if self._spot is None and self._lost >= LOST_S and self._can_send(t):
+            self._lost = LOST_S - LOST_AGAIN_S
+            self._probing = True
+            return True, False
+        self.gate.take_back()                # the chat may be fading in: this text is still new at the next look
+        return None, False
+
+    def _gap(self, img, known, t, strips) -> bool | None:
+        """A match, by the black strip beside its picture. Should the chat be there all the same (a screen whose menus
+        are 16:9 too), its line is found in two looks in a row."""
+        if self._spot is not None:
+            return self.gate.look(img)
+        if t - self._searched >= GAP_SEARCH_S:
+            self._search(img, known, t)
+            if self._spot is not None and field.across(self._spot, strips):
+                self._spot = None
+        return None
+
+    def _search(self, img, known, t: float):
+        self._searched = t
+        self._spot = field.find(img, self._where[1], known[-1][3] - known[-1][2] if known else None)
+        self._spot_new = self._spot is not None
+
+    def _line_opened(self, t: float):
+        """The entry line has come up: a pause after empty answers was for what was there before."""
+        if self._no_line >= GONE_LOOKS and self._empty_at is not None:
+            self._not_before = min(self._not_before, t)
+            self._empty, self._empty_at = 0, None
+
+    def _learn(self):
+        """Messages were read: where the entry line was in that picture is the chat's place from now on."""
+        if self._where is None or (self._asked is None and not self._probe):
+            return
+        key = self._where[0]
+        known = [] if self._probe else field.places(self.settings["chat_field"], key)
+        if self._asked is not None:
+            known = [p for p in known if not field.same(p, self._asked)] + [self._asked]
+        self.settings["chat_field"] = {"area": key, "places": [list(p) for p in known[-field.MAX_PLACES:]]}
+        log.info("Chatfeld: %d Ort(e) gelernt%s", len(known), " – der alte galt nicht mehr" if self._probe else "")
 
     def _chat_gone(self):
         """Nothing of the chat is seen: no text in the area, or it is not looked at (no game, covered, in the
@@ -188,6 +293,7 @@ class Engine:
         self._pending = None
         self._backlog = []
         self._ref = None
+        self._probing = False
 
     @_locked
     def new_area(self):
@@ -234,12 +340,15 @@ class Engine:
             return self._pending
         return stack_parts(self._backlog + [self._pending])
 
+    def _can_send(self, t: float) -> bool:
+        gap = max(float(self.settings["min_gap_s"]), SERVICE_GAP_S.get(self.settings["service"], 0.0))
+        return not (self.worker.busy or t - self._last_request < gap or t < self._not_before)
+
     def _try_send(self):
         if self._pending is None:
             return
         t = self.clock()
-        gap = max(float(self.settings["min_gap_s"]), SERVICE_GAP_S.get(self.settings["service"], 0.0))
-        if self.worker.busy or t - self._last_request < gap or t < self._not_before:
+        if not self._can_send(t):
             return
         day = self.now().strftime("%Y-%m-%d")
         if self.settings.requests_today(day) + self._open >= int(self.settings["daily_cap"]):
@@ -255,6 +364,7 @@ class Engine:
             self._pending = None
             self._backlog = []
             self.status = "asking"
+            self._asked, self._probe, self._probing = self._spot, self._probing, False
 
     @_locked
     def answer(self, outcome) -> bool:
@@ -280,6 +390,7 @@ class Engine:
         self.error = ""
         if outcome.lines:
             self._empty = 0
+            self._learn()
         else:
             # the service found no message in what was sent: whatever the area shows, asking again at once only
             # costs – wait longer each time until an answer reads something
