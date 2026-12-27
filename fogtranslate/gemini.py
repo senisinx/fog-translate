@@ -155,6 +155,8 @@ class Translator:
             try:
                 status, data = self._post("POST", url, {"x-goog-api-key": self._key}, self._body(picture),
                                           self.timeout)
+            except http.Unread as e:
+                raise TranslateError("answer", str(e)) from None
             except http.NetError as e:
                 if retried:
                     raise TranslateError("net", str(e)) from None

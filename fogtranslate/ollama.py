@@ -102,6 +102,8 @@ class Translator:
         }
         try:
             status, data = self._post("POST", self.url, None, body, TIMEOUT_S)
+        except http.Unread as e:
+            raise TranslateError("answer", str(e)) from None
         except http.NetError as e:
             raise TranslateError("server", str(e)) from None
         if status == 404:

@@ -122,6 +122,8 @@ class Translator:
         for attempt in range(2):
             try:
                 status, data = self._post("POST", URL, {"Authorization": "Bearer " + self._key}, body, TIMEOUT_S)
+            except http.Unread as e:
+                raise TranslateError("answer", str(e)) from None
             except http.NetError as e:
                 if attempt:
                     raise TranslateError("net", str(e)) from None

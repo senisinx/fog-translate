@@ -151,6 +151,8 @@ class Translator:
         for attempt in range(2):                     # one retry, like the SDK with max_retries=1
             try:
                 status, data, answer_headers = self._post("POST", URL, headers, body, TIMEOUT_S)
+            except http.Unread as e:
+                raise TranslateError("answer", str(e)) from None
             except http.NetError as e:
                 if attempt == 0:
                     self._sleep(_retry_wait({}))

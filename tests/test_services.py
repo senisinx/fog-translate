@@ -1,4 +1,5 @@
 import json
+from http.client import HTTPException, IncompleteRead
 
 import numpy as np
 import pytest
@@ -312,3 +313,95 @@ def test_odd_answers_reach_the_daily_limit():
                 break
         assert len(sent) - before <= 1
     assert len(sent) == 3 and p.s.requests_today("2026-12-26") == 3 and p.e.status == "cap"
+
+
+# ------------------------------------------------------------- the connection ends while the answer is read
+class Broken:
+    """An opener: status 200 comes, reading the rest fails (or, ``early``, not even the status comes)."""
+
+    def __init__(self, error, status=200, early=False):
+        self.error, self.status, self.early, self.asked, self.headers = error, status, early, 0, {}
+
+    def open(self, _req, timeout):
+        self.asked += 1
+        if self.early:
+            raise self.error
+        return self
+
+    def read(self, n):
+        if self.error is None:
+            return b"x" * n                          # more than ``MAX_BYTES``
+        raise self.error
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+ENDS = [TimeoutError(), ConnectionResetError(), IncompleteRead(b"{"), HTTPException(), None]
+END_IDS = ["timeout", "reset", "incomplete", "protocol", "too large"]
+
+
+@pytest.fixture
+def broken(monkeypatch):
+    def use(*a, **k):
+        opener = Broken(*a, **k)
+        monkeypatch.setattr(http, "_opener", lambda url="": opener)
+        monkeypatch.setattr(http, "MAX_BYTES", 100)
+        monkeypatch.setattr("time.sleep", lambda s: None)
+        return opener
+    return use
+
+
+def _made(service, monkeypatch):
+    """As the window makes it; the models are known, so that others could step in."""
+    s = Settings()
+    s["service"] = service
+    s.set_accepted(service, True)
+    names = {"claude": ["claude-haiku-5-5"], "gemini": ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"],
+             "openai": ["gpt-6-luna", "gpt-5.5-luna"], "ollama": ollama.SUGGESTED[:2]}[service]
+    if service != "ollama":
+        s.set_api_key(service, "made-up")
+    monkeypatch.setattr(services.MODULES[service], "available", lambda *a, **k: [])
+    monkeypatch.setattr(services.MODULES[service], "rank", lambda found, wanted: [("flash", n) for n in names])
+    return services.make(s)
+
+
+@pytest.mark.parametrize("service", list(services.SERVICES))
+@pytest.mark.parametrize("error", ENDS, ids=END_IDS)
+def test_an_answer_that_breaks_off_is_an_answer_and_not_asked_for_again(broken, monkeypatch, service, error):
+    from fogtranslate.engine import BILLED_ERRORS
+    made, opener = _made(service, monkeypatch), broken(error)
+    with pytest.raises(TranslateError) as e:
+        made.request(_img())
+    assert e.value.kind == "answer" in BILLED_ERRORS and opener.asked == 1
+
+
+@pytest.mark.parametrize("service", list(services.SERVICES))
+@pytest.mark.parametrize("error", ENDS[:-1], ids=END_IDS[:-1])
+def test_without_a_status_nothing_was_answered(broken, monkeypatch, service, error):
+    made, opener = _made(service, monkeypatch), broken(error, early=True)
+    with pytest.raises(TranslateError) as e:
+        made.request(_img())
+    assert e.value.kind == ("server" if service == "ollama" else "net")
+    if service in ("claude", "openai"):
+        assert opener.asked >= 2                     # once more or another model, as before
+
+
+@pytest.mark.parametrize("service", list(services.SERVICES))
+@pytest.mark.parametrize("error", ENDS, ids=END_IDS)
+def test_a_list_of_models_that_breaks_off_is_no_empty_list(broken, service, error):
+    broken(error)
+    module = services.MODULES[service]
+    with pytest.raises(TranslateError) as e:
+        module.available() if service == "ollama" else module.available("made-up")
+    assert e.value.kind == ("server" if service == "ollama" else "net")
+
+
+def test_an_answer_that_breaks_off_counts_towards_the_daily_limit(broken, monkeypatch):
+    s, opener = Settings(), broken(TimeoutError())
+    outcome = services.test_request(s, lambda _s: _made("gemini", monkeypatch))
+    services.count_test(s, outcome)
+    assert opener.asked == 1 and sum(s["requests"].values()) == 1
