@@ -28,7 +28,7 @@ Jeder dieser Dienste sieht dabei, wie bei jeder Internetverbindung, deine IP-Adr
 
 Einstellungen, Keys und Logs liegen in `%LOCALAPPDATA%\FogTranslate`:
 
-- **`settings.json`**: deine Einstellungen, der markierte Bereich und die gelernte Stelle der Chat-Eingabezeile (nur Zahlen), deine Bestätigungen, die Version, deren Neuigkeiten du zuletzt gesehen hast (seit 1.1), die Zahl der Anfragen je Tag (laufender Monat) und die geschätzten Kosten je Monat (höchstens zwölf Monate).
+- **`settings.json`**: deine Einstellungen, der markierte Bereich und die gelernte Stelle der Chat-Eingabezeile (nur Zahlen), deine Bestätigungen, die Version, deren Neuigkeiten du zuletzt geschlossen hast (seit 1.1), die Zahl der Anfragen je Tag (laufender Monat) und die geschätzten Kosten je Monat (höchstens zwölf Monate).
 - **API-Keys** stehen in dieser Datei nur verschlüsselt mit der Windows-Datenschutz-API (DPAPI, an dein Windows-Konto gebunden). Ist sie nicht verfügbar, gilt der Key nur bis zum Beenden und wird nicht gespeichert. Einen Key aus `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` oder `OPENAI_API_KEY` liest das Programm nur, es speichert ihn nicht.
 - **`fogtranslate.log`**: Zeiten, Programmversion, Dienst und Modell, Lage des Spielfensters, Zahl der gelesenen Nachrichten und Fehler. Keine Chat-Texte, keine Spielernamen, keine Keys. Fehlermeldungen können Dateipfade und damit deinen Windows-Benutzernamen enthalten: sieh das Log durch, bevor du es weitergibst.
 - **`crash.txt`**: nur nach einem Absturz gefüllt, mit den Stellen im Programmcode.
@@ -90,7 +90,7 @@ As with every internet connection, each of these services sees your IP address. 
 
 Settings, keys and logs are in `%LOCALAPPDATA%\FogTranslate`:
 
-- **`settings.json`**: your settings, the marked area and the learnt place of the chat's entry line (numbers only), your confirmations, the version whose news you saw last (since 1.1), the number of requests per day (current month) and the estimated cost per month (twelve months at most).
+- **`settings.json`**: your settings, the marked area and the learnt place of the chat's entry line (numbers only), your confirmations, the version whose news you closed last (since 1.1), the number of requests per day (current month) and the estimated cost per month (twelve months at most).
 - **API keys** are in this file only encrypted with the Windows Data Protection API (DPAPI, bound to your Windows account). When it is not available, a key only lasts until you quit and is not stored. A key from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY` is only read, never stored.
 - **`fogtranslate.log`**: times, program version, service and model, position of the game window, number of messages read, and errors. No chat texts, no player names, no keys. Error messages can contain file paths and with them your Windows user name: look through the log before you pass it on.
 - **`crash.txt`**: filled only after a crash, with the places in the program code.

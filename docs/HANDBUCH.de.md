@@ -199,8 +199,8 @@ oben in der Statuszeile; gibt es nichts Neues, zeigt auch der Knopf kurz „Aktu
   die neue Version. Bricht es ab, startet die alte wieder. Benutzt ein anderes Programm gerade eine
   Programmdatei, bricht das Setup ab, bevor es etwas ändert (seit 0.16).
 
-Seit 1.1 zeigt das Fenster nach einem Update einmal, was seit der vorher benutzten Version neu ist, in der Sprache des
-Fensters; **Schließen** räumt es weg. Es wartet, solange Dead by Daylight läuft, ein Bereich markiert wird oder der
+Seit 1.1 zeigt das Fenster nach einem Update, was seit der vorher benutzten Version neu ist, in der Sprache des
+Fensters – bei jedem Start, bis du auf **Schließen** klickst. Es wartet, solange Dead by Daylight läuft, ein Bereich markiert wird oder der
 Assistent offen ist. Die Texte bringt das Programm mit ([`HISTORY.de.md`](../HISTORY.de.md)), geladen wird dafür nichts.
 Nach einer Version vor 1.1 lässt sich nur erkennen, ob schon 1.0 die Einstellungen gespeichert hat: Dann steht dort „Neu
 seit 1.0“, sonst „Neu seit 0.16“, auch nach einer älteren.

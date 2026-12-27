@@ -1,5 +1,5 @@
 """What is new since a version (1.1): the lines of HISTORY.md, or HISTORY.<code>.md in the window's language, written
-"- **Title 1.1** – one sentence for users", the newest first. The window shows them once after an update
+"- **Title 1.1** – one sentence for users", the newest first. After an update the window shows them until they are closed
 (``MainWindow.news_after_start``), the release job puts them into the notes (tools/release_notes.py). Every new version
 needs its line in all seven files (tests/test_whatsnew.py). Standard library only, no network: the release job has
 nothing else."""
@@ -37,8 +37,10 @@ def read(lang: str, root: str = ROOT) -> list:
 
 
 def load(lang: str, seen: str, now: str, root: str = ROOT) -> list:
-    """``since`` for the window; [] when the file is missing or damaged."""
+    """``since`` for the window; [] when the file is missing or damaged, None when it cannot be read just now (locked)."""
     try:
         return since(read(lang, root), seen, now)
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
         return []
+    except OSError:
+        return None

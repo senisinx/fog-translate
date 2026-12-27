@@ -1,4 +1,4 @@
-"""1.1: what is new, shown once after an update (whatsnew.py, HISTORY*.md) and put into the notes of a release."""
+"""1.1: what is new, shown after an update until it is closed (whatsnew.py, HISTORY*.md) and put into the notes of a release."""
 import json
 import os
 import re
@@ -107,14 +107,16 @@ def start(app):
         w.close()
 
 
-def test_after_an_update_the_news_are_shown_once_and_can_be_closed(start):
+def test_after_an_update_the_news_come_at_every_start_until_they_are_closed(start):
     w = start("1.0")
     assert w.news.isVisible() and w.news_title.text() == "New since 1.0"
     title, sentence = whatsnew.read("en")[0][1:]
     assert title in w.news_text.text() and sentence in w.news_text.text()
     assert whatsnew.read("en")[1][1] not in w.news_text.text()     # 1.0 itself is not new
-    w._pump()
-    assert w.news.isVisible()                                      # stays until it is closed
+    w.settings.save()
+    w.close()                                                      # the program ended without "Close"
+    w = start()
+    assert w.news.isVisible() and w.news_title.text() == "New since 1.0" and Settings()["seen_version"] == "1.0"
     w.news_btn.click()
     w._pump()
     w.rebuild()
@@ -148,6 +150,19 @@ def test_a_damaged_file_shows_nothing_and_stops_nothing(start, monkeypatch, tmp_
     assert w.news.isHidden() and Settings()["seen_version"] == __version__
 
 
+def test_a_file_in_use_shows_nothing_now_but_at_a_later_start(start, monkeypatch):
+    def locked(*_a):
+        raise PermissionError(13, "in use")
+    with monkeypatch.context() as m:
+        m.setattr(whatsnew, "read", locked)
+        assert start("1.0").news.isHidden() and Settings()["seen_version"] == "1.0"
+    assert start().news.isVisible()
+
+
+def test_back_to_an_older_version_shows_nothing_and_takes_it_over(start):
+    assert start("99.0").news.isHidden() and Settings()["seen_version"] == __version__
+
+
 @pytest.mark.parametrize("busy", ["game", "marking", "assistant", "tray", "minimised"])
 def test_the_news_wait_for_a_quiet_moment_and_the_open_window(start, monkeypatch, busy):
     game = [busy == "game"]
@@ -162,7 +177,7 @@ def test_the_news_wait_for_a_quiet_moment_and_the_open_window(start, monkeypatch
     game[0], w.picker, w.wizard = False, None, None
     w.showNormal()
     w._news_due()
-    assert w.news.isVisible() and Settings()["seen_version"] == __version__
+    assert w.news.isVisible()
 
 
 def test_open_news_make_way_for_marking_and_the_assistant(start):

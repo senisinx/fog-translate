@@ -172,7 +172,7 @@ class MainWindow(UpdateFlow, QWidget):
         row.addWidget(self.run_btn)
         return head
 
-    # ---- what is new, once after an update
+    # ---- what is new, after an update until it is closed
     def _news_card(self):
         """Above the pages, inside the window: it covers nothing else on the screen. Hidden until ``_refresh`` – shown
         before it is in the window, it would be a window of its own."""
@@ -195,19 +195,28 @@ class MainWindow(UpdateFlow, QWidget):
         return self.news
 
     def _fill_news(self):
-        rows = whatsnew.load(i18n.current(), self._news_since, __version__)
+        """→ the rows, as ``whatsnew.load`` gives them."""
+        found = whatsnew.load(i18n.current(), self._news_since, __version__)
+        rows = found or []
         if not rows:
             self._news_since = ""
         self.news_title.setText(tr("New since %s") % self._news_since)
         self.news_text.setText("".join('<p style="margin: 0 0 %dpx 0"><b>%s</b> %s<br>%s</p>' % (
             0 if row is rows[-1] else px(8), html.escape(row[1]), row[0], html.escape(row[2])) for row in rows))
+        return found
 
     def _news_shown(self):
         self.news.setVisible(bool(self._news_since) and self.picker is None and self.wizard is None)
 
     def _close_news(self):
+        """Only now they are seen: until then they come again at every start."""
         self._news_since = ""
         self._news_shown()
+        self._news_seen()
+
+    def _news_seen(self):
+        self.settings["seen_version"] = __version__
+        self.settings.save()
 
     def news_after_start(self):
         """Another version than the one used before: show what is new. Locked settings hold the defaults – nothing then."""
@@ -215,13 +224,14 @@ class MainWindow(UpdateFlow, QWidget):
             self._news_due()
 
     def _news_due(self):
-        """Once, in a quiet moment (no DBD, no marking, no assistant) with the window open – else looked at again."""
+        """In a quiet moment (no DBD, no marking, no assistant) with the window open – else looked at again. Nothing to
+        show: the version is taken over at once; not when the file could not be read, then the next start tries again."""
         if not self.isVisible() or self.isMinimized() or not self._quiet_moment():
             self._news_timer.start()
             return
-        self._news_since, self.settings["seen_version"] = self.settings["seen_version"], __version__
-        self.settings.save()
-        self._fill_news()
+        self._news_since = self.settings["seen_version"]
+        if self._fill_news() == []:
+            self._news_seen()
         self._news_shown()
 
     def _callout(self):
