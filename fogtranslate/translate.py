@@ -10,6 +10,7 @@ import io
 import logging
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from .i18n import N_
@@ -156,6 +157,18 @@ def answer_lines(text: str) -> list[ChatLine]:
     except (TypeError, ValueError):
         raise TranslateError("answer") from None
     return parse(data)
+
+
+@contextmanager
+def answered():
+    """Around taking an answer apart: the service has answered and charged, so an unexpected form is "answer" (counted,
+    ``engine.BILLED_ERRORS``) – never "other", which counts as nothing sent."""
+    try:
+        yield
+    except TranslateError:
+        raise
+    except Exception as e:
+        raise TranslateError("answer", type(e).__name__) from None
 
 
 class Worker:

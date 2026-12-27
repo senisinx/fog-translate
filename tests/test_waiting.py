@@ -304,3 +304,166 @@ def test_the_log_tells_what_was_sent_in_numbers(caplog):
 def test_the_pictures_of_a_match_with_the_gap_still_never_go_out():
     p = Play()
     assert sum(p.look(match(seed), 4) for seed in range(1, 12)) == 0
+
+
+# ------------------------------------------------------------- charged answers that cannot be used
+REFUSED = [TranslateError("refused"), TranslateError("answer")]
+KINDS = ["refused", "answer"]
+
+
+def answering(outcome, learnt=(RESULT,), **settings):
+    """Every request gets this answer; ``outcome`` None: one without a message."""
+    p = Play(learnt)
+    p.s.values.update(settings)
+    if outcome is not None:
+        p.answer = lambda reads: Play.answer(p, True) if reads else p.e.answer(outcome)
+    return p
+
+
+@pytest.mark.parametrize("learnt,picture", [((RESULT,), chat), ((), no_line)], ids=["entry line", "never learnt"])
+@pytest.mark.parametrize("outcome", REFUSED, ids=KINDS)
+def test_the_same_chat_is_not_paid_for_again_and_again(outcome, learnt, picture):
+    p, img = answering(outcome, learnt), picture(3)
+    while p.t < 600:                                 # ten minutes, a look every 2 s
+        p.look(img)
+        p.t += 1.5
+    assert len(p.worker.sent) == 2 and p.e.status == "error" and p.e.error == outcome.kind
+    assert p.s.requests_today("2026-12-26") == 2
+
+
+@pytest.mark.parametrize("every", [4, 20])
+def test_a_chat_that_goes_on_costs_no_more_than_with_empty_answers(every):
+    sent, waits = [], []
+    for outcome in (None, REFUSED[0]):
+        p = answering(outcome, daily_cap=40)         # few requests a day: the long pauses count too
+        for k in range(300 // every):
+            p.look(chat(1 + k % 7, seed=k // 7), every)
+            waits.append(p.e._not_before)
+            p.t += every                             # 7.5 minutes in all
+        sent.append(len(p.worker.sent))
+    assert sent[0] == sent[1] < 40 and waits[:len(waits) // 2] == waits[len(waits) // 2:]
+
+
+@pytest.mark.parametrize("outcome", REFUSED, ids=KINDS)
+def test_the_pause_grows_with_each_in_a_row_and_a_message_read_ends_that(outcome):
+    p = answering(outcome, (), daily_cap=10)         # no entry line: that one would end it too
+    waits = []
+    for _ in range(6):
+        p.e.answer(outcome)
+        waits.append(p.e._not_before - p.t)
+    assert waits == [15.0, 30.0, 60.0, 120.0, 240.0, 300.0]
+    p.t += 300
+    assert p.look(no_line(2), 3, reads=True) == 1 and p.e._empty == 0
+    p.e.settings["daily_cap"] = 5000
+    p.e.answer(outcome)
+    assert p.e._not_before - p.t == en.EMPTY_WAIT_S
+
+
+@pytest.mark.parametrize("outcome", REFUSED, ids=KINDS)
+def test_a_message_that_comes_in_the_pause_is_sent_when_it_ends(outcome):
+    p = answering(outcome, ())
+    assert p.look(no_line(2), 3) == 1
+    until = p.e._not_before
+    assert p.look(no_line(3), 6) == 0
+    img = scene(5).astype(np.uint8)                  # gone again before the pause ends
+    while p.t < until + 1:
+        p.look(img)
+    assert len(p.worker.sent) == 2 and p.t - until <= 1.5
+    assert shown_in(p.worker.sent[1], np.asarray(en.enlarge(no_line(3), en.AGAIN_SCALE)), (60, 230))
+
+
+def test_a_message_that_waits_behind_a_refused_one_is_kept():
+    p = answering(None)
+    p.answer = lambda reads: None
+    p.look(chat(3), 3)
+    p.worker.busy = True
+    p.look(chat(4), 6)
+    p.worker.busy = False
+    p.e.answer(REFUSED[0])
+    p.look(chat(0), 60)                              # the chat closes at once
+    assert len(p.worker.sent) == 2 and p.worker.sent[1].shape[:2] == (814, 1212)
+
+
+@pytest.mark.parametrize("outcome", REFUSED, ids=KINDS)
+def test_another_area_starts_without_the_pause(outcome):
+    p = answering(outcome, ())
+    assert p.look(no_line(1), 3) == 1 and p.e._not_before > p.t
+    p.e.new_area()
+    assert p.e._empty == 0 and p.look(no_line(2), 6, reads=True) == 1
+
+
+@pytest.mark.parametrize("outcome", REFUSED, ids=KINDS)
+def test_an_answer_about_the_area_before_makes_the_new_one_not_wait(outcome):
+    p = answering(None)
+    p.answer = lambda reads: None
+    p.look(chat(1), 3)
+    p.e.new_area()
+    p.e.answer(outcome)
+    assert p.e._empty == 0 and p.e._not_before <= p.t and p.e.status == "watching"
+    assert p.s.requests_today("2026-12-26") == 1
+
+
+@pytest.mark.parametrize("outcome", REFUSED, ids=KINDS)
+def test_another_service_gets_the_chat_at_once_the_same_one_does_not(outcome):
+    p = answering(outcome)
+    p.look(chat(3), 40)
+    assert len(p.worker.sent) == 2
+    p.e.starting(p.worker)                           # other settings, the same service
+    assert p.look(chat(3), 40) == 0 and p.e._empty == 2
+    p.s["service"] = next(s for s in ("gemini", "openai", "claude") if s != p.s["service"])
+    p.e.starting(p.worker)
+    assert p.e._empty == 0 and p.look(chat(3), 6, reads=True) == 1
+
+
+@pytest.mark.parametrize("kind,wait", [("net", en.ERROR_WAIT_S), ("server", en.ERROR_WAIT_S), ("quota", en.QUOTA_WAIT_S),
+                                       ("credit", en.QUOTA_WAIT_S)])
+def test_answers_nobody_charged_for_wait_as_before(kind, wait):
+    p = answering(TranslateError(kind))
+    p.look(chat(3), 3)
+    for _ in range(3):
+        sent = len(p.worker.sent)
+        assert p.e._not_before - p.t == pytest.approx(wait, abs=0.5)         # never longer
+        while len(p.worker.sent) == sent:
+            p.look(chat(3))
+    assert p.e._empty == 0 and p.s.requests_today("2026-12-26") == 0
+
+
+def test_one_request_at_a_time_also_after_a_refused_one():
+    p = answering(None)
+    p.answer = lambda reads: None
+    p.look(chat(3), 3)
+    p.e.answer(REFUSED[0])
+    p.look(chat(3), 3)
+    assert len(p.worker.sent) == 2                   # the second look, its answer still open
+    p.t += 400
+    assert p.look(chat(5), 20) == 0
+
+
+@pytest.mark.parametrize("before", [0, 8], ids=["the first", "many before"])
+@pytest.mark.parametrize("outcome", [None, *REFUSED], ids=["empty", *KINDS])
+def test_the_pause_ends_as_soon_as_a_message_was_read(outcome, before):
+    """The second look did not wait for its end and read the chat: the next message goes out after the usual gap."""
+    p = answering(outcome, daily_cap=20)
+    p.e._empty, p.e._wasted = before, ("2026-12-26", before)
+    assert p.look(chat(2), 3) == 1
+    until = p.e._not_before
+    assert p.look(chat(2), 6, reads=True) == 1 and p.t < until - 5
+    p.look(chat(2), 4)
+    shown = p.t
+    assert p.look(chat(3), 6, reads=True) == 1 and p.t - shown <= 3 and p.e._empty == 0
+
+
+@pytest.mark.parametrize("kind", ["quota", "credit", "net"])
+def test_a_message_that_was_read_ends_no_other_pause(kind):
+    p = answering(REFUSED[0])
+    p.look(chat(2), 3)
+    p.e.answer(TranslateError(kind))
+    until = p.e._not_before
+    p.e.answer(message())
+    assert p.e._not_before == until > p.t
+
+
+def message():
+    from fogtranslate.lines import ChatLine
+    from fogtranslate.translate import Result
+    return Result([ChatLine("Meg", "hola", "es", "hallo", True)], 0.01)

@@ -90,7 +90,7 @@ class Engine:
         self.last_sent = None        # the last picture sent (in memory only) – "Letzten Ausschnitt zeigen"
         self.chat_seen = False       # the marked area shows chat text right now (the overlay follows this)
         self._gone = 0               # looks in a row without chat text
-        self._empty = 0              # answers in a row that read no message at all
+        self._empty = 0              # answers in a row that read no message at all, refused ones (``BILLED_ERRORS``) too
         self._empty_at = None        # when the last of them came, while its pause runs
         self._wasted = ("", 0)       # (day, answers without a message that day, since the program started)
         self._no_chat_since = None   # since when the area shows no chat
@@ -104,6 +104,7 @@ class Engine:
         self._lost = 0.0             # seconds with text but without an entry line since one was last seen
         self._looked = None          # when the last look was
         self._where = None           # (field.area_key, window height) of the last look
+        self._service = settings["service"]      # the service the worker asks (``starting``)
 
     @_locked
     def region_on_screen(self, game) -> tuple[int, int, int, int] | None:
@@ -359,11 +360,14 @@ class Engine:
             self.settings["region"] = list(region)       # only here, under the lock: no look sees the new area with the old state
         self._forget()
         self._stale = self._waits            # what is asked right now was about the area before
+        self._end_empty_pause()
+        self.transcript.clear()
+        self.shown.clear()
+
+    def _end_empty_pause(self):
         if self._empty_at is not None:
             self._not_before = min(self._not_before, self.clock())
         self._empty, self._empty_at = 0, None
-        self.transcript.clear()
-        self.shown.clear()
 
     @_locked
     def cap_raised(self):
@@ -391,6 +395,11 @@ class Engine:
         self.worker = worker
         if self._waits or self._pending is not None:
             self._forget()
+        if self._service != self.settings["service"]:
+            self._service = self.settings["service"]
+            if self._empty:                  # what the one before read nothing in, the new one may read: at once
+                self._forget()
+                self._end_empty_pause()
         self._waits = self._stale = False
         self.status, self.error = "starting", ""
 
@@ -427,9 +436,15 @@ class Engine:
             return self._pending
         return stack_parts(self._backlog + [self._pending], want=max(1.0, scale))
 
+    def asks_another_service(self) -> bool:
+        """The worker is one of another service than the one chosen now: nothing is sent until the next start."""
+        return self.settings["service"] != self._service
+
     def _can_send(self, t: float, hurry: bool = False) -> bool:
         """``hurry``: a pause after an empty answer does not count, one after an error or a reached limit does."""
-        gap = max(float(self.settings["min_gap_s"]), SERVICE_GAP_S.get(self.settings["service"], 0.0))
+        if self.asks_another_service():
+            return False                     # the user has just chosen another one: nothing more to the one before
+        gap = max(float(self.settings["min_gap_s"]), SERVICE_GAP_S.get(self._service, 0.0))
         paused = t < self._not_before and not (hurry and self._empty_at is not None)
         return not (self._waits or self.worker.busy or t - self._last_request < gap or paused)
 
@@ -475,19 +490,23 @@ class Engine:
         if current:                          # before anything that may fail: the next request waits for this
             self._waits = self._stale = False
         failed = isinstance(outcome, TranslateError)
-        if not failed or outcome.kind in BILLED_ERRORS:
+        billed = not failed or outcome.kind in BILLED_ERRORS
+        if billed:
             self.settings.count_request(n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), 0.0 if failed else outcome.cost_usd)
         self.last_counts = {}
         if not current:
             return False
-        if stale and not failed:
+        if stale and billed:
             self.status, self.error = "watching", ""
             return False
-        self._empty_at = None
         asked, self._under_way, self._unread = self._under_way, None, None
         if isinstance(outcome, TranslateError):
             self.status = "error"
             self.error = outcome.kind
+            if billed:                       # it arrived and was charged: the same picture again would be, too
+                self._nothing_read(asked, n)
+                return False
+            self._empty_at = None            # this pause is another one
             # the picture of that request never arrived: forget what counts as sent, so the whole chat goes out
             # again – after a pause, so a lasting error (no key, no network) is not hammered every 2 s
             self._forget()
@@ -498,20 +517,13 @@ class Engine:
         self.status = "watching"
         self.error = ""
         if outcome.lines:
-            self._empty = 0
+            self._end_empty_pause()          # the second look may have come long before its end
             self._hurried = False
             self._learn()
         else:
             # the service found no message in what was sent: whatever the area shows, asking again at once only
             # costs – wait longer each time until an answer reads something
-            self._empty += 1
-            self._empty_at = self.clock()
-            if asked is not None and (self._again is None or differs(self._again, asked)):
-                self._unread = asked
-                if self._pending is not None and self._still_in(self._text):
-                    self._pending = self._whole      # came meanwhile: the whole area, not only its new line
-                    self._look_again(self._seen_now[0])
-            self._not_before = self._empty_at + self._empty_wait(n.strftime("%Y-%m-%d"))
+            self._nothing_read(asked, n)
         added, replaced = self.transcript.add([replace(ln, at=n.strftime("%H:%M")) for ln in outcome.lines])
         self.last_counts = {"read": len(outcome.lines), "foreign": sum(1 for ln in outcome.lines if ln.translate),
                             "new": len(added), "replaced": len(replaced),
@@ -524,6 +536,18 @@ class Engine:
         for line in added:
             self.shown[line.key()] = t
         return bool(added or replaced)
+
+    def _nothing_read(self, asked, n):
+        """A charged answer without a message: wait, longer each time in a row, and show the service the same text only
+        once more."""
+        self._empty += 1
+        self._empty_at = self.clock()
+        if asked is not None and (self._again is None or differs(self._again, asked)):
+            self._unread = asked
+            if self._pending is not None and self._still_in(self._text):
+                self._pending = self._whole          # came meanwhile: the whole area, not only its new line
+                self._look_again(self._seen_now[0])
+        self._not_before = self._empty_at + self._empty_wait(n.strftime("%Y-%m-%d"))
 
     def wanted(self, line: ChatLine) -> bool:
         return line.translate or bool(self.settings["show_all"])
