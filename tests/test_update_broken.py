@@ -271,6 +271,74 @@ def test_what_looks_begun_is_left_where_it_does_not_fit_the_order_git_works_in(f
     assert (folder / "zzz.py").read_text() == "z = 1\n" and (folder / "gone.py").exists()      # the others are put back
 
 
+@pytest.mark.parametrize("name, between", [("zzz.py", "requirements.txt"), ("new/deep.py", "aaa.py")])
+@pytest.mark.parametrize("why", ["only the first is through", "one is old", "one is gone", "one is not the update's",
+                                 "one has only begun"])
+def test_what_looks_begun_is_left_when_git_cannot_have_come_to_it(folder, monkeypatch, name, between, why):
+    """git writes one after the other: with one before it that is not through it was never there."""
+    old = (folder / between).read_bytes()
+
+    def act():
+        if why == "only the first is through":                         # not even the deletion, that comes before all else
+            put_new(folder, "aaa.py")
+            put(folder, name, b"")
+            return
+        git_ended_in(folder, name, b"")
+        if why == "one is gone":
+            (folder / between).unlink()
+        else:
+            put(folder, between, {"one is old": old, "one has only begun": b""}.get(why, b"MINE"))
+    cut_off(folder, monkeypatch, act)
+    got = up.repair(str(folder))
+    assert (folder / name).exists() and (folder / name).read_bytes() == b""
+    assert got == ("broken" if name in OLD or why in ("one is not the update's", "one has only begun") else "")
+
+
+def other_rights(dev, name):
+    """The next release changes nothing of ``name`` but that it may be run (Windows knows it from the index only)."""
+    git(dev, "config", "core.fileMode", "false")
+    git(dev, "update-index", "--chmod=+x", name)
+
+
+@pytest.mark.parametrize("ends", [b"\r\n", b"\n"])
+@pytest.mark.parametrize("name", ["aaa.py", "zzz.py"])
+def test_a_file_that_is_the_same_in_both_versions_is_no_hindrance(folder, monkeypatch, name, ends):
+    """Before the one git was ended in, and behind it; also with line ends git itself would not write here."""
+    dev = folder.parent / "dev"
+    other_rights(dev, "own.py")
+    release(dev, {}, "3")
+    put(folder, "own.py", b"o = 1" + ends)
+    git(folder, "add", "own.py")                                       # the same content for git: it only learns the new size
+    before = state(folder)
+    assert before[3] == ""
+    cut_off(folder, monkeypatch, lambda: git_ended_in(folder, name, b""))
+    assert up.repair(str(folder)) == "" and state(folder) == before and not left(folder)
+    assert update(folder)[0] == "done"
+
+
+def test_a_file_only_the_line_end_rules_make_the_same_is_no_hindrance(folder, monkeypatch):
+    """Another content for git, the same bytes in the folder."""
+    dev = folder.parent / "dev"
+    release(dev, {".gitattributes": "*.txt -text\n", "e.txt": "line\r\n"}, "3")
+    assert update(folder)[0] == "done"
+    release(dev, {".gitattributes": "*.txt text eol=crlf\n", "e.txt": "line\r\n", "f.txt": "more\n"}, "4")
+    assert git(dev, "rev-parse", "HEAD:e.txt").stdout != git(dev, "rev-parse", "HEAD~:e.txt").stdout
+    before = state(folder)
+    cut_off(folder, monkeypatch, lambda: (put_new(folder, ".gitattributes", "e.txt"), put(folder, "f.txt", b"mo")))
+    assert up.repair(str(folder)) == "" and state(folder) == before and not left(folder)
+    assert update(folder)[0] == "done"
+
+
+@pytest.mark.parametrize("name, says", [("zzz.py", "broken"), ("new/more.py", "")])
+def test_a_file_that_is_the_same_in_both_versions_proves_nothing(folder, monkeypatch, name, says):
+    dev = folder.parent / "dev"
+    assert update(folder)[0] == "done"
+    other_rights(dev, "aaa.py")
+    release(dev, {name: "x = 3\n"}, "3")
+    cut_off(folder, monkeypatch, lambda: put(folder, name, b""))
+    assert up.repair(str(folder)) == says and (folder / name).read_bytes() == b""
+
+
 def test_a_file_the_update_deletes_is_never_one_it_had_begun_to_write(folder, monkeypatch):
     dev = folder.parent / "dev"
     assert update(folder)[0] == "done"
@@ -391,14 +459,16 @@ def _size(path) -> int:
         return 0
 
 
-@pytest.mark.parametrize("kind", ["new", "changed"])
+@pytest.mark.parametrize("kind", ["new", "changed", "changed, and one before it only in its rights"])
 def test_the_real_git_ended_while_it_writes_a_file(folder, kind):
     """The updater and its git end at the moment the file has its first bytes. It is 32 MB, git writes it in pieces; a try
     in which git was through before the end reached it says nothing and is made again."""
     dev, big = folder.parent / "dev", folder / "big.txt"
-    if kind == "changed":
-        release(dev, {"big.txt": "small\n"}, "3")
+    if kind != "new":
+        release(dev, {"big.txt": "small\n", "b.py": "b = 3\n"}, "3")
         assert update(folder)[0] == "done"
+    if kind == "changed, and one before it only in its rights":
+        other_rights(dev, "b.py")
     release(dev, {"aaa.py": "a = 4\n", "big.txt": "0123456789 abcdefghijklmnopqrstuvwxyz\n" * 900_000}, "4")
     before, commit = state(folder), up.check(str(folder)).commit
     old, was = head(folder), _size(big)
