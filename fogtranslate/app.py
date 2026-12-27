@@ -1,6 +1,7 @@
 """Control window and the Qt side of the loop."""
 from __future__ import annotations
 
+import html
 import logging
 import os
 import queue
@@ -12,7 +13,7 @@ from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from . import __version__, geometry, i18n, icon, qtgeom, services, single, theme, translate, window
+from . import __version__, geometry, i18n, icon, qtgeom, services, single, theme, translate, whatsnew, window
 from .config import Settings, clean_key
 from .engine import Engine
 from .errlog import where
@@ -23,8 +24,8 @@ from .overlay import TranslationOverlay
 from .picker import RegionPicker
 from .statusview import HINTS, STATUS, View, view
 from .theme import px
-from .updateflow import MODES, UpdateFlow
-from .widgets import (Check, Choices, Combo, MessageList, NoWheelSpinBox, Switch, SwitchRow, box, button, column_page,
+from .updateflow import MODES, WAIT_MS, UpdateFlow
+from .widgets import (Check, Choices, Combo, MessageList, NoWheelSpinBox, Switch, SwitchRow, TextArea, box, button, column_page,
                       label, margins, message_html, name_and_note, nav_icon, rule, stepper)
 
 log = logging.getLogger(__name__)
@@ -62,6 +63,8 @@ class MainWindow(UpdateFlow, QWidget):
         self.picker = None
         self.wizard = None
         self._init_update_state()
+        self._news_since = ""        # after an update: the version used before, until its news are closed
+        self._news_timer = QTimer(self, singleShot=True, interval=WAIT_MS, timeout=self._news_due)
         self.overlay_hidden = False  # hotkey / tray: translations hidden until toggled again
         self.tray = None
         self.hotkey = None
@@ -98,6 +101,7 @@ class MainWindow(UpdateFlow, QWidget):
         main = margins(QVBoxLayout(), 0, 0, 0, 0, 0)
         root.addLayout(main, 1)
         main.addWidget(self._head())
+        main.addWidget(self._news_card())
         main.addWidget(self.tabs, 1)
         main.addLayout(self._callout())
         self.tabs.currentChanged.connect(self._tab_changed)
@@ -167,6 +171,58 @@ class MainWindow(UpdateFlow, QWidget):
         row.addWidget(self.pick_btn)
         row.addWidget(self.run_btn)
         return head
+
+    # ---- what is new, once after an update
+    def _news_card(self):
+        """Above the pages, inside the window: it covers nothing else on the screen. Hidden until ``_refresh`` – shown
+        before it is in the window, it would be a window of its own."""
+        self.news = QWidget()
+        self.news.hide()
+        outer = margins(QVBoxLayout(self.news), 28, 14, 20, 0, 0)
+        card = box("card")
+        col = margins(QVBoxLayout(card), 14, 10, 10, 12, 8)
+        row = margins(QHBoxLayout(), 0, 0, 0, 0, 12)
+        self.news_title = label("", "name", wrap=True)
+        row.addWidget(self.news_title, 1)
+        self.news_btn = button(tr("Close"), self._close_news)
+        row.addWidget(self.news_btn)
+        col.addLayout(row)
+        self.news_text = label("", wrap=True)
+        self.news_text.setTextFormat(Qt.TextFormat.RichText)
+        col.addWidget(TextArea(self.news_text, px(150)))
+        outer.addWidget(card)
+        self._fill_news()
+        return self.news
+
+    def _fill_news(self):
+        rows = whatsnew.load(i18n.current(), self._news_since, __version__)
+        if not rows:
+            self._news_since = ""
+        self.news_title.setText(tr("New since %s") % self._news_since)
+        self.news_text.setText("".join('<p style="margin: 0 0 %dpx 0"><b>%s</b> %s<br>%s</p>' % (
+            0 if row is rows[-1] else px(8), html.escape(row[1]), row[0], html.escape(row[2])) for row in rows))
+
+    def _news_shown(self):
+        self.news.setVisible(bool(self._news_since) and self.picker is None and self.wizard is None)
+
+    def _close_news(self):
+        self._news_since = ""
+        self._news_shown()
+
+    def news_after_start(self):
+        """Another version than the one used before: show what is new. Locked settings hold the defaults – nothing then."""
+        if self.settings["seen_version"] != __version__:
+            self._news_due()
+
+    def _news_due(self):
+        """Once, in a quiet moment (no DBD, no marking, no assistant) with the window open – else looked at again."""
+        if not self.isVisible() or self.isMinimized() or not self._quiet_moment():
+            self._news_timer.start()
+            return
+        self._news_since, self.settings["seen_version"] = self.settings["seen_version"], __version__
+        self.settings.save()
+        self._fill_news()
+        self._news_shown()
 
     def _callout(self):
         """The one thing to do next, with "Show me"; hidden while everything runs."""
@@ -1090,6 +1146,7 @@ class MainWindow(UpdateFlow, QWidget):
         shown = bool(hint) and look != "on"
         self.call.setVisible(shown)
         self.call_row.setContentsMargins(px(28), px(6) if shown else 0, px(20), px(20) if shown else 0)
+        self._news_shown()
         self._look(self.pick_btn, theme.button("primary") if step == "region" else "")
         self._look(self.run_btn, theme.button("danger") if self.running else theme.button("" if step else "primary"))
         self._tray_texts()
@@ -1181,6 +1238,7 @@ def run(argv=None) -> int:
         win.open_setup()
     else:
         win.auto_start_now()
+    win.news_after_start()
     if settings.locked:
         win._say(tr("The settings could not be read – another program may be using the file. Nothing is saved until "
                     "Fog Translate is started again."), 60)

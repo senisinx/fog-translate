@@ -198,6 +198,7 @@ T = {
     "Install automatically": "Automatisch installieren",
     "Do not look for updates": "Nicht nach Updates suchen",
     "When there is an update:": "Wenn es ein Update gibt:",
+    "New since %s": "Neu seit %s",
     "Update available": "Update verfügbar",
     "Install": "Installieren",
     "Later": "Später",

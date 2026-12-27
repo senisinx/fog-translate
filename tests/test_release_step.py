@@ -354,6 +354,30 @@ def test_the_release_comes_out_with_its_three_files_and_the_counts_of_the_others
     assert SHA in notes and re.findall(r"\b[0-9a-f]{64}\b", notes) == [want]
 
 
+def _history(tmp_path, *versions):
+    for name in ("HISTORY.md", "HISTORY.de.md"):
+        (tmp_path / name).write_text("".join("- **T%s %s** – $(touch out) `touch out` \"; %%s\\n ü\n" % (v, v) for v in versions),
+                                     encoding="utf-8")
+
+
+def test_the_notes_say_what_is_new_since_the_newest_release_and_run_nothing(publish, tmp_path):
+    """1.1: a text of the version history is only ever text, and an older release does not count."""
+    _history(tmp_path, "1.2", "1.1.1", "1.1", "1.0")
+    code, out, calls = publish(("v1.0", "v1.1", "other"))
+    notes = (tmp_path / "fake" / "notes").read_text(encoding="utf-8")
+    assert code == 0 and re.findall(r"^## (.+)$", notes, re.M) == ["What is new", "Neu"], out
+    assert re.findall(r"^- \*\*T(\S+) ", notes, re.M) == ["1.2", "1.1.1"] * 2
+    assert notes.count('$(touch out) `touch out` "; %s\\n ü\n') == 4 and not list(tmp_path.rglob("out"))
+    code, out, calls = publish(())                                        # no release yet: this version alone
+    assert code == 0 and re.findall(r"^- \*\*T(\S+) ", (tmp_path / "fake" / "notes").read_text(encoding="utf-8"), re.M) == ["1.2"] * 2
+
+
+def test_a_damaged_version_history_stops_the_job_before_anything_is_published(publish, tmp_path):
+    (tmp_path / "HISTORY.de.md").write_bytes(b"\xff")
+    code, out, calls = publish(("v1.1",))
+    assert code != 0 and not _made(calls), out
+
+
 def test_the_first_release_of_all_comes_out(publish):
     code, out, calls = publish(())
     assert code == 0 and len(_made(calls)) == 1, out

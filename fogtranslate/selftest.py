@@ -1,5 +1,5 @@
 """``FogTranslate.exe --selftest RESULT.json``: checks the packaged program in CI (and on request) – every module
-imports, the libraries load, the window builds offscreen, the logo draws. Writes the result as JSON; exit 0 = ok.
+imports, the libraries load, the window builds offscreen, the logo draws, the version history is there. Writes the result as JSON; exit 0 = ok.
 Sends nothing anywhere; uses a temporary settings folder."""
 from __future__ import annotations
 
@@ -48,6 +48,14 @@ def run(out_path: str) -> int:
             return size
         check("window", window)
         check("logo", lambda: len(__import__("fogtranslate.icon", fromlist=["ico_bytes"]).ico_bytes()))
+
+    def history():
+        from . import i18n, whatsnew
+        newest = {code: whatsnew.read(code)[0][0] for code in i18n.LANGS}
+        if set(newest.values()) != {fogtranslate.__version__}:
+            raise ValueError("newest versions: %s" % newest)
+        return len(newest)
+    check("history", history)
     result = {"ok": all(c["ok"] for c in checks.values()), "seconds": round(time.monotonic() - t0, 2),
               "checks": checks}
     with open(out_path, "w", encoding="utf-8") as fh:
