@@ -20,7 +20,7 @@ import sys
 OLD = "refs/remotes/origin/main"
 MAX_NAME = 120
 ALLOWED = {
-    # new after v0.16 (license texts stay byte for byte): git writes them first, nothing else in that update depends on it
+    # new after v0.16, for the license texts alone; who comes from there still updates with the updater of that version
     ".gitattributes": "fb1920b18733f553e123bd1ca2e11788c17f03a9",
 }
 
