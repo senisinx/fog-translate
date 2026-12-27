@@ -23,7 +23,11 @@ nebeneinander.
    höchstens alle 2 s (Gemini: 6,5 s), höchstens 300-mal am Tag (einstellbar: „Tageslimit“). Geschickt wird nur der
    Streifen mit den neuen Zeilen – das Programm erkennt, wie weit der Chat gescrollt ist. Zeigt der Bereich keine
    Chat-Zeilen (Chat zu, dahinter das Spielbild), wird nichts geschickt; liest der Dienst in einem Bild gar keine
-   Nachricht, wartet das Programm vor der nächsten Anfrage (15 s, dann jeweils doppelt so lang, höchstens 5 min).
+   Nachricht, wartet das Programm vor der nächsten Anfrage (15 s, dann jeweils doppelt so lang, höchstens 5 min; seit 1.0
+   nur, bis der Chat aufgeht oder du den Bereich neu markierst). Seit 1.0 bleibt eine Nachricht, die in dieser Pause kommt,
+   bis zur nächsten Anfrage aufgehoben, auch wenn inzwischen eine Runde beginnt. Steht die Schrift noch da, in der nichts
+   gelesen wurde, geht sie genau einmal nochmals hinaus, grösser und mit dem ganzen Bereich; das zählt ins Tageslimit. In
+   einem kleinen Spielfenster (unter 1440 Pixel hoch) wird das Bild vor dem Senden vergrössert.
 4. Der Dienst liest jede Nachricht, fügt umgebrochene Zeilen zusammen, erkennt die Sprache und übersetzt in deine
    Zielsprache; zurück kommen Name, Original, Sprache und Übersetzung.
    Läuft der Chat schnell, hebt das Programm Zwischenbilder auf und schickt sie gestapelt mit der nächsten Anfrage,

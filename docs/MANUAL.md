@@ -25,7 +25,10 @@ side. Unofficial fan tool, not affiliated with Behaviour Interactive.
    When the chat moves fast, the program keeps intermediate pictures and sends them stacked with the next request,
    so messages that already scrolled out of the area are not lost. If the area shows no chat lines (chat closed, the
    game behind it, since 1.0 also anything without the chat's "Enter text…" line), nothing is sent; if the service reads no message at all in a picture, the program waits before
-   the next request (15 s, then twice as long each time, 5 min at most; since 1.0 only until the chat opens).
+   the next request (15 s, then twice as long each time, 5 min at most; since 1.0 only until the chat opens or the area is marked again).
+   Since 1.0 a message that arrives during this pause is kept until the next request, also when a match begins meanwhile. If the
+   text nothing was read in is still there, it is sent once more, larger and with the whole area; that counts in the daily limit.
+   In a small game window (less than 1440 pixels high) the picture is enlarged before it is sent.
 5. Messages already shown are recognised and not shown again; a better reading of a message replaces the old one.
 6. Foreign messages appear in the overlay above the chat (language, name, translation, original in small print)
    and in the list in the main window. The overlay fades after 25 s without anything new.

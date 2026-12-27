@@ -20,7 +20,10 @@ from .translate import Result, TranslateError
 log = logging.getLogger(__name__)
 KEEP_SHOWN = 6
 KEEP_AT = 0.35                   # scrolled this share of the area since the last kept picture → keep another one
-BACKLOG_MAX = 4                  # kept pictures waiting for the next request (older ones are dropped)
+BACKLOG_MAX = 4                  # kept pictures waiting for the next request (more: see ``_keep``)
+READ_HEIGHT = 1440               # window height at which the chat was read well: text of a smaller window is enlarged …
+LARGEST = 3.0                    # … to the size it has there, at most this many times
+AGAIN_SCALE = 2.0                # text nothing was read in goes out once more, this much larger
 SEAM = 6                         # dark rows between stacked pictures
 ERROR_WAIT_S = 10.0              # after any other failed request
 QUOTA_WAIT_S = 60.0              # after a "limit reached" answer, wait at least this long
@@ -65,6 +68,11 @@ class Engine:
         self._not_before = -1e9      # after a limit answer
         self._pending = None
         self._backlog: list = []     # earlier pictures whose lines may have scrolled out of the current one
+        self._seen: list = []        # … for each of them: (chat for certain, looks it was on screen)
+        self._seen_now = (False, 0)  # … and for the pending one
+        self._under_way = None       # text of the newest picture in the request under way
+        self._unread = None          # text the last answer found no message in: goes out once more
+        self._again = None           # the text that had this second look last
         self._ref = None             # text of the newest picture that is kept or sent
         self._open = 0               # requests sent, answer not yet counted (counted in the window's thread)
         self.last_counts = {}       # numbers of the last answer, for the log (never text)
@@ -154,20 +162,47 @@ class Engine:
             # already waits may still go out
             self._try_send()
             return
+        if far and not line and self._spot is None:      # kept unsent: is it the chat? (``_read`` looks only when it is sent)
+            self._search(img, None, self.clock())
+        sure = line or self._spot is not None            # the entry line is there: the chat for certain
         if self._pending is not None:
             if far:
-                self._keep(img, mask)        # the unsent picture goes to the backlog, this one is the new one
-            elif fired:
-                self._pending = img          # still shows the unsent lines (moved less than KEEP_AT)
+                self._keep(img, mask, sure)  # the unsent picture goes to the backlog, this one is the new one
+            else:
+                if fired:
+                    self._pending = img      # still shows the unsent lines (moved less than KEEP_AT)
+                self._seen_now = (self._seen_now[0] or sure, self._seen_now[1] + 1)
             self._try_send()
             return
         if fired:
             top = self.gate.crop_top
+            if self._unread is not None:     # lines nothing was read in: the whole area, that is their second look
+                top, self._unread, self._again = 0, None, mask
+                self._no_pause(sure)
             self._pending = img[top:] if 0 < top < img.shape[0] - 8 else img     # only the new lines
             self._ref = mask
+            self._seen_now = (sure, 1)
         elif far:
-            self._keep(img, mask)            # a request is under way or the text never settles
+            self._keep(img, mask, sure)      # a request is under way or the text never settles
+        elif self._ask_again(img, mask, sure):
+            return
         self._try_send()
+
+    def _ask_again(self, img, mask, sure: bool) -> bool:
+        """FTR-0018: an answer without any message, and the text it was asked about is still there: it goes out once more –
+        the whole area, larger. Once per text, and it counts like every request. With the entry line there it does not wait
+        for the end of the pause; without it this may be a picture of the game, which is mostly gone by then."""
+        t = self.clock()
+        if self._unread is None or differs(self._unread, mask):
+            return False
+        self._no_pause(sure)
+        if not self._can_send(t):
+            return False
+        self._again, self._unread = self._unread, None
+        self._pending, self._ref = img, mask
+        self.gate.mark_sent(mask)
+        self._try_send(again=True)
+        return True
 
     def _read(self, img, box, game) -> tuple[bool | None, bool]:
         """(fired, line): whether the picture should be sent – None when it does not show the chat – and whether the
@@ -287,18 +322,30 @@ class Engine:
         shift = scroll_shift(ref, mask)
         return shift is None or shift >= KEEP_AT * height
 
+    def _no_pause(self, sure: bool):
+        """The one second look at the chat itself does not wait for the end of the pause after an empty answer."""
+        if sure and self._empty_at is not None:
+            self._not_before = min(self._not_before, self.clock())
+
     def _forget(self):
         """Drop what waits to be sent and what counts as sent: pictures of another size cannot be stacked."""
         self.gate.reset()
-        self._pending = None
-        self._backlog = []
-        self._ref = None
+        self._drop_waiting()
+        self._ref = self._under_way = self._unread = self._again = None
         self._probing = False
+
+    def _drop_waiting(self):
+        self._pending = None
+        self._backlog, self._seen, self._seen_now = [], [], (False, 0)
 
     @_locked
     def new_area(self):
-        """The chat area was marked again: start over with it."""
+        """The chat area was marked again: start over with it. A pause after empty answers was for what the old one showed
+        (FTR-0018: up to 30 s nothing was read after marking); the one after an error or a reached limit stays."""
         self._forget()
+        if self._empty_at is not None:
+            self._not_before = min(self._not_before, self.clock())
+        self._empty, self._empty_at = 0, None
         self.transcript.clear()
         self.shown.clear()
 
@@ -323,28 +370,34 @@ class Engine:
     def failed(self, error):
         self.status, self.error = "error", error.kind
 
-    def _keep(self, img, mask):
-        """The unsent picture moves to the backlog, the current one becomes the pending one."""
+    def _keep(self, img, mask, sure: bool = False):
+        """The unsent picture moves to the backlog, the current one becomes the pending one. Too many: one goes that is not
+        the chat for certain, and of those the one that was on screen the shortest (the oldest of equals). FTR-0018: it was
+        always the oldest – a message that waited for the end of a pause was pushed out by a match and never read."""
         if self._pending is not None:
             self._backlog.append(self._pending)
-            del self._backlog[:-BACKLOG_MAX]
+            self._seen.append(self._seen_now)
+            if len(self._backlog) > BACKLOG_MAX:
+                n = min(range(len(self._seen)), key=self._seen.__getitem__)
+                del self._backlog[n], self._seen[n]
         self._pending = img
+        self._seen_now = (sure, 1)
         self._ref = mask
         self.gate.mark_sent(mask)
 
-    def _stacked(self):
+    def _stacked(self, scale: float = 1.0):
         """Backlog (oldest first) and the pending picture as one picture: top to bottom, and in columns (left
         first) when that keeps the text larger – the service scales the picture to ``MAX_SIDE``, and five
         600-pixel pictures in one column sent the text at half size exactly when the chat was fastest (0.12)."""
         if not self._backlog:
             return self._pending
-        return stack_parts(self._backlog + [self._pending])
+        return stack_parts(self._backlog + [self._pending], want=max(1.0, scale))
 
     def _can_send(self, t: float) -> bool:
         gap = max(float(self.settings["min_gap_s"]), SERVICE_GAP_S.get(self.settings["service"], 0.0))
         return not (self.worker.busy or t - self._last_request < gap or t < self._not_before)
 
-    def _try_send(self):
+    def _try_send(self, again: bool = False):
         if self._pending is None:
             return
         t = self.clock()
@@ -353,18 +406,24 @@ class Engine:
         day = self.now().strftime("%Y-%m-%d")
         if self.settings.requests_today(day) + self._open >= int(self.settings["daily_cap"]):
             self.status = "cap"
-            self._pending = None
-            self._backlog = []
+            self._drop_waiting()
             return
-        picture = self._stacked()
+        scale = text_scale(self._where[1] if self._where else READ_HEIGHT) * (AGAIN_SCALE if again else 1.0)
+        picture = enlarge(self._stacked(scale), scale)
+        waited = len(self._backlog)
         if self.worker.submit(picture):
             self._open += 1
             self.last_sent = picture
             self._last_request = t
-            self._pending = None
-            self._backlog = []
+            self._drop_waiting()
+            self._under_way = self._ref
             self.status = "asking"
             self._asked, self._probe, self._probing = self._spot, self._probing, False
+            known = self._where and field.places(self.settings["chat_field"], self._where[0])
+            log.info("Request: %d×%d, %d text px, %d earlier picture(s), entry line %s, place known %s, second look %s",
+                     picture.shape[1], picture.shape[0], self.gate.stats.get("text_px", 0), waited,
+                     "yes" if self._no_line == 0 or self._spot is not None else "no", "yes" if known else "no",
+                     "yes" if again else "no")                   # numbers only, never text
 
     @_locked
     def answer(self, outcome) -> bool:
@@ -372,6 +431,7 @@ class Engine:
         n = self.now()
         self._open = max(0, self._open - 1)
         self._empty_at = None
+        asked, self._under_way, self._unread = self._under_way, None, None
         if isinstance(outcome, TranslateError):
             if outcome.kind in BILLED_ERRORS:
                 self.settings.count_request(n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), 0.0)
@@ -396,6 +456,8 @@ class Engine:
             # costs – wait longer each time until an answer reads something
             self._empty += 1
             self._empty_at = self.clock()
+            if asked is not None and (self._again is None or differs(self._again, asked)):
+                self._unread = asked
             self._not_before = self._empty_at + self._empty_wait(n.strftime("%Y-%m-%d"))
         added, replaced = self.transcript.add([replace(ln, at=n.strftime("%H:%M")) for ln in outcome.lines])
         self.last_counts = {"read": len(outcome.lines), "foreign": sum(1 for ln in outcome.lines if ln.translate),
@@ -431,10 +493,28 @@ class Engine:
 
 
 
-def stack_parts(parts, max_side: int | None = None):
+def text_scale(height: int) -> float:
+    """How much a picture from a game window of this height is enlarged: DBD's text grows with the window."""
+    return min(LARGEST, max(1.0, READ_HEIGHT / max(1, height)))
+
+
+def enlarge(img, scale: float):
+    """The picture ``scale`` times as large, never beyond ``MAX_SIDE`` – there it stays as it is."""
+    from .translate import MAX_SIDE
+    h, w = img.shape[:2]
+    scale = min(scale, MAX_SIDE / max(h, w))
+    if scale <= 1.0:
+        return img
+    import numpy as np
+    from PIL import Image
+    size = max(1, round(w * scale)), max(1, round(h * scale))
+    return np.asarray(Image.fromarray(np.ascontiguousarray(img)).resize(size, Image.Resampling.BICUBIC))
+
+
+def stack_parts(parts, max_side: int | None = None, want: float = 1.0):
     """Pictures of the same width as one picture: in order top to bottom (``SEAM`` dark rows between them),
     spread over as many columns (``SEAM`` dark columns between them) as gives the largest scale under
-    ``max_side`` – no part is dropped or cut."""
+    ``max_side``, up to ``want`` – no part is dropped or cut."""
     import numpy as np
     from .translate import MAX_SIDE
     max_side = max_side or MAX_SIDE
@@ -445,7 +525,7 @@ def stack_parts(parts, max_side: int | None = None):
         columns = [parts[i:i + per] for i in range(0, len(parts), per)]
         height = max(sum(p.shape[0] for p in c) + SEAM * (len(c) - 1) for c in columns)
         width = len(columns) * w + SEAM * (len(columns) - 1)
-        scale = min(1.0, max_side / max(height, width))
+        scale = min(want, max_side / max(height, width))
         if best is None or scale > best[0] + 1e-9:
             best = (scale, columns, height)
     _scale, columns, height = best
