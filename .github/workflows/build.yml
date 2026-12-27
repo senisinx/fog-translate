@@ -1,18 +1,18 @@
 # Builds Fog Translate as a Windows folder app (PyInstaller, installer/fogtranslate.spec) and its setup (Inno Setup,
-# installer/fogtranslate.iss) on every pull request and push to main; runs the packaged program's self-check, installs
+# installer/fogtranslate.iss) on every pull request and push to main or develop; runs the packaged program's self-check, installs
 # the setup silently, checks it and uninstalls it again. A merge only builds and checks. The job "release" runs only
 # when the workflow is started by hand on main (Actions → Build → Run workflow), as in Fog Scout (wish of the user,
 # 26.12.2026): it publishes the setup and its SHA-256 as GitHub release v<version>, if that version has no release yet,
 # is not older than the newest release and the tests of this commit passed. Only that job may write (contents: write);
 # pull requests and pushes never reach it. Unsigned.
+# Branch model (26.12.2026): merges go to develop; main takes only releases (a pull request from develop or
+# hotfix/<name>, check "release-source") and is still the only branch that publishes.
 name: Build
 
 on:
-  pull_request:
-    paths-ignore:          # text only (rules, notes): no setup to build – a push to main always builds
-      - "**.md"
+  pull_request:           # every pull request: "exe" is a required check on main and develop, a skipped run would block it
   push:
-    branches: [main]
+    branches: [main, develop]
   workflow_dispatch:      # started by hand – the only way to a release
 
 permissions:
@@ -167,56 +167,41 @@ jobs:
     needs: exe
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25    # FTR-0012: up to 15 of them wait for the tests of this commit (tools/release_checks.py)
     permissions:
       contents: write
-      checks: read         # the test checks of this commit, before anything is published
+      actions: read        # FTR-0012: the run of tests.yml for this commit and its jobs (instead of checks: read)
       id-token: write      # only for the build-provenance attestation
       attestations: write
     steps:
-      # only the script for the download counts, no token left in the checkout
+      # only the scripts of this job, no token left in the checkout
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           persist-credentials: false
-          sparse-checkout: tools/release_downloads.py
+          sparse-checkout: |
+            tools/release_downloads.py
+            tools/release_checks.py
+            tools/release_answers.jq
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
         with:
           name: FogTranslate-Setup-${{ github.sha }}
           path: setup
-      # Two checks before anything is published (as in Fog Scout):
-      # - Never an older version: re-running an old run would bring back a release that was deleted, as the newest one.
-      # - Only a tested commit: every check of tests.yml ran on $GITHUB_SHA and passed (the push to main runs them).
+      # Checks before anything is published (as in Fog Scout). FTR-0012: only their last line says publish=yes, and the proof
+      # of origin and the release step run with that word alone.
+      # - Is the version out already? The list of releases says so: "gh release view" ends the same way for "no such release"
+      #   and for "GitHub did not answer"; no answer, or one of another form (tools/release_answers.jq), stops the job here.
+      #   Out from this very commit: nothing to do. From another one: main has new work under the old number – an error, or
+      #   it would look as if that had come out. Only half there (gh makes a draft first and loads the files up): an error.
+      #   Nothing is ever deleted here.
+      # - Only a tested commit: tools/release_checks.py finds the run of tests.yml for the push of $GITHUB_SHA to main, waits
+      #   for it while it is going and wants both jobs green.
+      # - Never an older version: re-running an old run would bring back a release that was deleted, as the newest one. After
+      #   the wait: another release may have come out meanwhile.
+      # - A tag of this name left without a release: gh would hang the release on it as it is (--target counts for a new tag
+      #   only), so it has to be at this very commit.
       - name: Vor dem Veröffentlichen – keine ältere Version, nur ein geprüfter Commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.exe.outputs.version }}
-        run: |
-          set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]
-          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "v$VERSION gibt es schon"; exit 0; fi
-          newest=$(gh api "repos/$GH_REPO/releases?per_page=100" \
-            | jq -r '.[] | .tag_name | select(test("^v[0-9]+(\\.[0-9]+){1,3}$")) | .[1:]' | sort -V | tail -n 1)
-          if [ -n "$newest" ] && [ "$(printf '%s\n%s\n' "$newest" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then
-            echo "::error::Version $VERSION ist älter als das neueste Release v$newest – nichts veröffentlicht"
-            exit 1
-          fi
-          gh api "repos/$GH_REPO/commits/$GITHUB_SHA/check-runs?per_page=100" > checks.json
-          for name in "test (ubuntu-latest)" "test (windows-latest)"; do
-            state=$(jq -r --arg n "$name" '[.check_runs[] | select(.name == $n)] | sort_by(.started_at) | last
-              | if . == null then "fehlt" else (.status + "/" + (.conclusion // "")) end' checks.json)
-            echo "$name: $state"
-            if [ "$state" != "completed/success" ]; then
-              echo "::error::Tests-Prüfung „$name“ für $GITHUB_SHA nicht erfolgreich ($state) – nichts veröffentlicht"
-              exit 1
-            fi
-          done
-      # Proof of origin: anyone can check the setup with `gh attestation verify <setup> -R senisinx/fog-translate`
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
-        with:
-          subject-path: setup/FogTranslate-Setup-*.exe
-      - name: GitHub-Release v<Version> mit Setup und Prüfsumme (nur wenn es die Version noch nicht gibt)
+        id: look
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -225,12 +210,72 @@ jobs:
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]
           tag="v$VERSION"
-          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag gibt es schon – kein neues Release"; exit 0; fi
+          # one JSON document, a list, every entry with the fields read here – anything else stops the job
+          checked() { gh api "repos/$GH_REPO/$1" | jq -s --arg what "$2" -f "$GITHUB_WORKSPACE/tools/release_answers.jq"; }
+          # where the tag is ("commit <id>"; nothing = there is none)
+          tag_at() {
+            refs=$(checked "git/matching-refs/tags/$tag" refs)
+            at=$(jq -r --arg ref "refs/tags/$tag" \
+              '[.[] | select(.ref == $ref) | "\(.object.type) \(.object.sha)"] | join(", ")' <<< "$refs")
+          }
+          releases=$(checked "releases?per_page=100" releases)
+          there=$(jq -r --arg tag "$tag" --arg setup "FogTranslate-Setup-$VERSION.exe" '[.[] | select(.tag_name == $tag)]
+            | if length == 0 then "no" elif length > 1 or .[0].draft or .[0].prerelease then "half" else
+                [.[0].assets[] | select(.state == "uploaded") | .name] as $files
+                | if any($files[]; . == $setup) and any($files[]; . == ($setup + ".sha256"))
+                    and any($files[]; . == "downloads.json") then "whole" else "half" end end' <<< "$releases")
+          if [ "$there" = half ]; then
+            echo "::error::$tag gibt es schon, aber nicht als fertiges Release (Entwurf, Vorabversion, doppelt oder ohne Setup, Prüfsumme und downloads.json) – nichts veröffentlicht, nichts gelöscht; von Hand: zuerst auf der Release-Seite ansehen. Entfernt werden darf nur ein Entwurf ohne Downloads, danach diesen Lauf neu starten; alles andere bleibt stehen (seine Downloadzahlen gingen sonst verloren), dann die Version erhöhen."
+            exit 1
+          fi
+          if [ "$there" = whole ]; then
+            tag_at
+            if [ "$at" != "commit $GITHUB_SHA" ]; then
+              echo "::error::$tag gibt es schon, aber von einem anderen Commit (Tag: ${at:-fehlt}) – nichts veröffentlicht. Für ein neues Release die Version erhöhen (fogtranslate/__init__.py)."
+              exit 1
+            fi
+            echo "::notice::$tag gibt es schon, von diesem Commit – nichts veröffentlicht"
+            echo "publish=no" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [ "$there" = no ]
+          python3 tools/release_checks.py
+          releases=$(checked "releases?per_page=100" releases)
+          newest=$(jq -r '.[] | .tag_name | capture("^v(?<n>[0-9]+([.][0-9]+){1,3})$")? | .n' <<< "$releases" | sort -V | tail -n 1)
+          if [ "$newest" = "$VERSION" ] || [ "$(printf '%s\n%s\n' "$newest" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then
+            echo "::error::Version $VERSION ist nicht neuer als das neueste Release v$newest – nichts veröffentlicht"
+            exit 1
+          fi
+          tag_at
+          if [ -n "$at" ] && [ "$at" != "commit $GITHUB_SHA" ]; then
+            echo "::error::Den Tag $tag gibt es schon ohne Release, aber nicht auf diesem Commit ($at) – nichts veröffentlicht"
+            exit 1
+          fi
+          echo "publish=yes" >> "$GITHUB_OUTPUT"
+      # Proof of origin: anyone can check the setup with `gh attestation verify <setup> -R senisinx/fog-translate`
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        if: steps.look.outputs.publish == 'yes'
+        with:
+          subject-path: setup/FogTranslate-Setup-*.exe
+      - name: GitHub-Release v<Version> mit Setup und Prüfsumme (nur wenn es die Version noch nicht gibt)
+        if: steps.look.outputs.publish == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.exe.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]
+          tag="v$VERSION"
+          # one JSON document, a list, every entry with the fields read here – anything else stops the job
+          checked() { gh api "repos/$GH_REPO/$1" | jq -s --arg what "$2" -f "$GITHUB_WORKSPACE/tools/release_answers.jq"; }
           # Deleting a release loses GitHub's download counts – downloads.json carries them on. A release that has the
           # file must hand it over: a failure stops the job instead of losing counts.
-          gh api "repos/$GH_REPO/releases?per_page=100" > releases.json
+          releases=$(checked "releases?per_page=100" releases)
+          printf '%s\n' "$releases" > releases.json
           mkdir kept
-          for t in $(jq -r '.[] | select(any(.assets[]; .name == "downloads.json")) | .tag_name' releases.json); do
+          with_file=$(jq -r '.[] | select(any(.assets[]; .name == "downloads.json")) | .tag_name' releases.json)
+          for t in $with_file; do
             [[ "$t" =~ ^v[0-9]+(\.[0-9]+){1,3}$ ]] || continue
             gh release download "$t" --pattern downloads.json --output "kept/$t.json"
           done
@@ -248,5 +293,12 @@ jobs:
             printf 'Downloads of earlier versions (setup): %s – per version in downloads.json / Downloads früherer Versionen: %s – je Version in downloads.json\n\n' "$total" "$total"
             printf 'Not signed: Windows SmartScreen asks on the first start (More info → Run anyway). / Nicht signiert: SmartScreen fragt beim ersten Start (Weitere Informationen → Trotzdem ausführen).\n'
           } > notes.md
+          # once more, right before: this one gets --latest and would push out a version that is newer
+          releases=$(checked "releases?per_page=100" releases)
+          newest=$(jq -r '.[] | .tag_name | capture("^v(?<n>[0-9]+([.][0-9]+){1,3})$")? | .n' <<< "$releases" | sort -V | tail -n 1)
+          if [ "$newest" = "$VERSION" ] || [ "$(printf '%s\n%s\n' "$newest" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then
+            echo "::error::Version $VERSION ist nicht neuer als das neueste Release v$newest – nichts veröffentlicht"
+            exit 1
+          fi
           gh release create "$tag" "$setup" "$setup.sha256" downloads.json --target "$GITHUB_SHA" \
             --title "Fog Translate $VERSION" --notes-file notes.md --latest

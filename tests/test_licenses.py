@@ -115,5 +115,5 @@ def test_the_privacy_text_names_every_address_the_program_talks_to():
 def test_the_privacy_text_is_linked():
     from fogtranslate import services
     assert services.PRIVACY_URL.endswith("/blob/main/PRIVACY.md")
-    assert "(PRIVACY.md" in _read("README.md") and "(PRIVACY.md" in _read("README.en.md")
+    assert "(PRIVACY.md" in _read("README.md") and "(PRIVACY.md" in _read("README.de.md")
     assert "services.PRIVACY_URL" in _read("fogtranslate", "app.py")

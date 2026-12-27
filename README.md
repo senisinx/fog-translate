@@ -1,204 +1,92 @@
-<img src="assets/logo.png" alt="" width="96" align="right">
-
 # Fog Translate
 
-*English: [README.en.md](README.en.md)*
+**English** · [Deutsch](README.de.md) · [Italiano](README.it.md) · [Русский](README.ru.md) · [简体中文](README.zh.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-Live-Übersetzung des **Dead by Daylight**-Chats. Du markierst einmal den Chat-Bereich; sobald dort neue Zeilen
-stehen, liest ein KI-Modell sie (jede Schrift: Kyrillisch, Koreanisch, Japanisch, Chinesisch, Latein mit
-Akzenten …), erkennt die Sprache und übersetzt sie. Die Übersetzung erscheint in einem kleinen, klickdurchlässigen Fenster
-direkt über dem Chat.
+Fog Translate translates the Dead by Daylight chat while you play. You mark the chat once; new messages in other languages then appear translated in a small window right above it. For Windows, the program is free of charge and has no account of its own.
 
-Eigenständiges Programm, unabhängig von [Fog Scout](https://github.com/senisinx/fog-scout) – beide laufen
-nebeneinander.
+**[Download the latest release](https://github.com/senisinx/fog-translate/releases/latest)** · [Website](https://fogforge.app/translate/) · [Manual](docs/MANUAL.md)
 
-## So funktioniert es
+> **Unofficial fan tool – use at your own risk.** Fog Translate is not affiliated with Behaviour Interactive, Epic Games (Easy Anti-Cheat) or the providers of the translation services and is **not approved** by them. There is **no guarantee against warnings or bans**. It comes without warranty and without liability; the terms of use are in [`LICENSE`](LICENSE) (all rights reserved). What it reads and what it does not do: [Fair play](#fair-play).
 
-1. **Mark chat area** macht ein Standbild des DBD-Fensters; du ziehst einen Rahmen um den Chat und klickst **Save**.
-   Der Bereich wird relativ zum Spielfenster gespeichert und passt auch bei anderer Fenstergröße.
-2. Nach **Start** schaut das Programm zweimal pro Sekunde auf diesen Bereich (nur Bildschirmpixel). Ist der Bereich
-   markiert und der Dienst eingerichtet, startet es beim Öffnen von selbst („Start automatically …“, abschaltbar).
-3. Verglichen wird nur die **Schrift** im Bereich (helle, scharfe Striche auf dem dunklen Chat-Feld) – die bewegte
-   Lobby dahinter zählt nicht. Hat sich die Schrift geändert, geht das Bild des Bereichs an den gewählten Dienst –
-   höchstens alle 2 s (Gemini: 6,5 s), höchstens 300-mal am Tag (einstellbar: „Daily limit“). Geschickt wird nur der
-   Streifen mit den neuen Zeilen – das Programm erkennt, wie weit der Chat gescrollt ist. Zeigt der Bereich keine
-   Chat-Zeilen (Chat zu, dahinter das Spielbild), wird nichts geschickt; liest der Dienst in einem Bild gar keine
-   Nachricht, wartet das Programm vor der nächsten Anfrage (15 s, dann jeweils doppelt so lang, höchstens 5 min).
-4. Der Dienst liest jede Nachricht, fügt umgebrochene Zeilen zusammen, erkennt die Sprache und übersetzt in deine
-   Zielsprache; zurück kommen Name, Original, Sprache und Übersetzung.
-   Läuft der Chat schnell, hebt das Programm Zwischenbilder auf und schickt sie gestapelt mit der nächsten Anfrage,
-   damit keine Nachricht verloren geht, die schon aus dem Feld gescrollt ist.
-5. Schon gezeigte Nachrichten werden erkannt und nicht doppelt gezeigt; eine bessere Lesung ersetzt die alte.
-6. Fremdsprachige Nachrichten erscheinen im Overlay über dem Chat (Sprache, Name, Übersetzung, Original klein) und
-   in der Liste im Hauptfenster. Das Overlay blendet nach 25 s ohne Neues aus.
+## What it does
 
-## Was das Programm tut – und was nicht
+- **Reads any script:** Cyrillic, Korean, Japanese, Chinese, Latin with accents and more. The language is detected by itself.
+- **Translates into 13 languages:** German, English, French, Spanish, Italian, Portuguese, Polish, Russian, Turkish, Dutch, Chinese (Simplified), Japanese and Korean.
+- **Stays out of the way:** your clicks go through the translations to the game, and they disappear with the chat.
+- **Your choice of service:** Claude, Gemini or ChatGPT with your own API key, or Ollama on your own PC.
 
-- Liest **nur Bildschirmpixel** des markierten Bereichs (wie OBS oder Discord-Bildschirmfreigabe). Nur
-  solange kein anderes Fenster über dem Chat liegt, seit 0.13 auch mit DBD im Vordergrund (Benachrichtigung,
-  angeheftetes Fenster); im Zweifel gilt der Chat als verdeckt. Lesen im Hintergrund ist abschaltbar.
-- **Keine Eingaben ans Spiel**, kein Zugriff auf den Spielprozess, keine Spieldateien. Es schreibt nichts in den
-  Chat.
-- Das Übersetzungsfenster ist in Screenshots und Aufnahmen sichtbar; wer das nicht will, setzt das Häkchen
-  „Hide the translation in screenshots and recordings“. Das Programm liest seine eigene Übersetzung nie mit.
-- Die Oberfläche gibt es auf Englisch, Italienisch, Russisch, Chinesisch (vereinfacht), Japanisch und Koreanisch
-  („Language“, Standard: wie Windows, sonst Englisch) und in Hell oder Dunkel („Appearance“).
-- **Internet:** nur zum gewählten Dienst (siehe unten). Gesendet wird das Bild des markierten Bereichs – **es kann
-  Spielernamen und Nachrichten anderer Spieler zeigen** – und die Zielsprache. Nur wenn sich dort etwas geändert
-  hat, höchstens alle 2 s (Gemini: 6,5 s), höchstens 300 Anfragen am Tag (einstellbar im Fenster: „Daily limit“, 10–5000; danach Pause bis Mitternacht).
-  Findet der Dienst keine Nachricht, macht das Programm eine Pause: höchstens 30 s, und erst wenn heute schon ein
-  Viertel des Tageslimits so verbraucht ist, bis zu 5 Minuten (geht der Chat neu auf, wieder höchstens 30 s; seit 1.0 endet die Pause, sobald das Chatfeld erscheint).
-- Ein Cloud-Dienst sendet erst, wenn sein Hinweis bestätigt ist – auch beim Wechsel des Dienstes während des
-  Laufens (sonst stoppt das Programm). Antworten, die der Dienst berechnet, aber nicht lesbar sind, zählen
-  zum Tageslimit.
-- API-Keys werden mit Windows-DPAPI verschlüsselt gespeichert, nie im Klartext und nie im Log.
-  „Delete“ im Reiter „Service“ löscht den Key des gewählten Dienstes wieder (seit 1.0).
+The program speaks English, German, Italian, Russian, Chinese, Japanese and Korean. It runs independently of [Fog Scout](https://github.com/senisinx/fog-scout), also side by side.
 
-## Dienste
+## Installation
 
-**Modell: „Automatic“ (Standard, seit 0.14).** Das Programm fragt den gewählten Dienst, welche Modelle es gerade gibt,
-und nimmt das passende: bei Claude das neueste Haiku, bei Gemini das neueste Flash, bei ChatGPT das neueste
-GPT Luna, bei Ollama ein installiertes Bildmodell.
-Gibt es ein Modell nicht mehr – auch ein selbst gewähltes –, nimmt es von selbst das nächste ähnliche und
-sagt, welches. „Load models“ zeigt alle Modelle, die der Dienst anbietet. Für die Liste wird kein Bild gesendet.
-Ist ein Modell überlastet oder antwortet es nicht (seit 0.15.1), springt bei „Automatic“ für zehn Minuten ein anderes
-ein – nie ein teureres. Gibt es bei Claude, Gemini oder ChatGPT kein gleich günstiges Modell mehr, hält das Programm an
-und warnt (seit 1.0), statt ein teureres zu nehmen; dann wählst du selbst. ChatGPT braucht API-Guthaben, das vom ChatGPT-Abo getrennt ist.
+1. Download `FogTranslate-Setup-<version>.exe` from the [latest release](https://github.com/senisinx/fog-translate/releases/latest).
+2. Run it. The setup is not signed, so Windows SmartScreen may warn you: "More info" → "Run anyway". Only do this with a file from this page; you can [check the download](SECURITY.md#check-a-download--download-prüfen) first. Administrator rights are not needed.
+3. Accept the terms of use. At the first start, the setup assistant helps you with the service and the API key.
 
-**Gemini nur mit Abrechnung (seit 1.0).** Google verlangt für Nutzer im EWR, in der Schweiz und in Großbritannien den
-bezahlten Dienst und ein Alter ab 18. Fog Translate verlangt beides von allen und fragt nicht nach dem Land. Wer Gemini schon
-benutzt hat, bestätigt das einmal neu; bis dahin geht keine Anfrage an Google, der Key bleibt gespeichert. Ob die Abrechnung
-aktiv ist, kann das Programm nicht erkennen.
+After starting, Fog Translate asks GitHub for a new version and by default installs it only if you agree ("Options").
 
-**Gemini ohne Speicherung im Projekt (seit 1.0).** Bei Google-Projekten, die seit dem 26.10.2026 angelegt wurden, speichert Google
-Anfragen und Antworten sonst bis zu 55 Tage im Projekt. Fog Translate bittet bei jeder Übersetzung, das nicht zu tun
-(`store: false`). Nimmt Google die Angabe nicht an, hält die Übersetzung an und sagt es. Googles Missbrauchsprüfung bleibt davon
-unberührt (siehe `PRIVACY.md`).
+## First steps
 
-Am schnellsten übersetzen **Claude Haiku** und **Gemini Flash-Lite**; Claude Opus liest schwierige
-Schriften am zuverlässigsten, braucht aber länger.
+1. Choose a service and the language you want to read. Enter the API key and confirm the notice.
+2. Open Dead by Daylight in a lobby with the chat visible and click "Mark chat area". Drag a box around the whole chat, including its input line ("Enter text…" in the English game) and a little wider than the longest line.
+3. Click "Save". The translation then starts by itself, otherwise click "Start".
 
-| Dienst | Was du brauchst | Kosten | Daten |
-|---|---|---|---|
-| **Claude** (Anthropic) | API-Key von https://console.anthropic.com | je Anfrage grob 0,5–1 Cent (Opus), Haiku ein Bruchteil | gehen an Anthropic |
-| **Gemini** (Google) | API-Key von https://aistudio.google.com/apikey aus einem Google-Projekt mit [aktivierter Abrechnung](https://aistudio.google.com/billing); ab 18 Jahren | je Anfrage meist unter 1 Cent (Flash) | gehen an Google |
-| **ChatGPT** (OpenAI, seit 0.14) | API-Key mit Guthaben von https://platform.openai.com/api-keys – ein ChatGPT-Abo enthält die API nicht | je Anfrage ein Bruchteil eines Cents (GPT Luna) | gehen an OpenAI |
-| **Ollama** (lokal) | [Ollama](https://ollama.com) + Bildmodell, z. B. `ollama pull qwen2.5vl:7b` (≈ 6 GB, Grafikkarte ≥ 8 GB) oder `gemma3:4b` | gratis | bleiben auf dem PC |
+`Ctrl+Alt+T` hides and shows the translations.
 
-Bei Ollama spricht das Programm nur mit `127.0.0.1` (Port einstellbar, Standard 11434), auch an einem
-eingestellten Proxy vorbei – das Bild verlässt den PC nicht. „Load models“
-füllt die Liste mit den installierten Modellen; Cloud-Modelle von Ollama werden dabei ausgelassen.
+## Services and costs
 
-Seit 0.12 spricht das Programm Claude direkt an (ohne das Anthropic-SDK): 16 Pakete weniger, schnellerer Start.
-Schreiben alle gleichzeitig, gehen mehrere Chat-Bilder in einer Anfrage in Spalten nebeneinander statt in einer
-langen Reihe – so bleibt die Schrift lesbar groß. „Test service“ zählt auch im Assistenten als Anfrage.
+| Service | What you need | Cost |
+|---|---|---|
+| **Claude** (Anthropic) | [API key](https://console.anthropic.com) | a fraction of a cent per request (Haiku), about 0.5–1 cent (Opus) |
+| **Gemini** (Google) | [API key](https://aistudio.google.com/apikey) of a Google project with [active billing](https://aistudio.google.com/billing); 18 or older | usually less than a cent per request (Flash) |
+| **ChatGPT** (OpenAI) | [API key](https://platform.openai.com/api-keys) with credit; a ChatGPT subscription does not include it | a fraction of a cent per request (GPT Luna) |
+| **Ollama** (on your PC) | [Ollama](https://ollama.com) with a vision model and a suitable graphics card | none |
 
-Seit 0.16 (aus Fog Scout übernommen): Ein zweiter Start – etwa ein Klick auf die Verknüpfung, während das Programm im
-Infobereich läuft – zeigt das vorhandene Fenster, statt ein zweites Programm zu öffnen. Ist `settings.json` gerade
-von einem anderen Programm gesperrt, wird sie nicht mehr mit Standardwerten überschrieben; eine beschädigte bleibt
-als `settings.json.broken` erhalten. In schmalen Fenstern lassen sich „Service“ und „Options“ seitlich scrollen.
+You pay the provider directly; the amounts are estimates. The program sends a request only when the chat has changed, at most 300 a day. You can change this daily limit.
 
-Seit 1.0 sendet das Programm nur noch, wenn der Chat wirklich offen ist. Vorher hielt es in der Runde oft Perk-Symbole
-für Schrift, verbrauchte damit Anfragen und machte danach Pause, gerade wenn der Chat aufging. Jetzt erkennt es die
-Eingabezeile des Chats und auf Monitoren breiter als 16:9 auch den schwarzen Rand neben dem Bild der Runde. Wo die
-Zeile liegt, lernt es beim ersten gelesenen Chat; bis dahin arbeitet es wie zuvor, nur mit schwarzem Rand sendet es
-nichts. Der Rahmen sollte deshalb die Zeile „Enter text…“ mit einschließen. Gespeichert werden nur vier Zahlen je Ort,
-nie ein Bild. Nach „Mark chat area“ oder bei anderer Fenstergröße lernt es neu.
+## Requirements
 
-## Installieren
+- Windows 10 or 11 (64-bit) and Dead by Daylight in a window or in "Windowed Fullscreen".
+- An internet connection and an API key, or Ollama. For Ollama with `qwen2.5vl:7b`, a graphics card with 8 GB or more.
 
-**Einfach:** Unter [Releases](https://github.com/senisinx/fog-translate/releases/latest) die Datei
-`FogTranslate-Setup-<Version>.exe` laden und starten – keine Admin-Rechte, kein Python nötig. Das Setup ist nicht
-signiert: Windows SmartScreen fragt beim ersten Start (Weitere Informationen → Trotzdem ausführen). Updates:
-**Check for updates** zeigt eine neue Version, **Download update** lädt das Setup und prüft seine SHA-256,
-**Install and restart** installiert es und startet neu – Einstellungen und Keys bleiben. Das Setup selbst gibt es
-auch auf Italienisch, Russisch, Chinesisch, Japanisch und Koreanisch – samt Nutzungsbedingungen in der gewählten
-Sprache (Übersetzungen zur Orientierung; maßgeblich ist der englische Text in `LICENSE`).
+## Questions
 
-**Aus dem Quelltext:**
+**Can I get banned for this?** Nobody can promise that you will not. The decision is BHVR's. If you do not want that risk, do not use Fog Translate.
 
-1. Python 3.12–3.14 von python.org installieren.
-2. `start.bat` doppelklicken (beim ersten Mal werden die Pakete installiert, alle Versionen fest und per SHA-256
-   geprüft).
-3. Beim ersten Start führt der **Einrichtungs-Assistent** durch Dienst, API-Key (mit Test) und Hinweis – später
-   jederzeit über „Setup assistant“. Der Key wird nie im Installer abgefragt, sondern im Programm und dort sofort
-   verschlüsselt gespeichert.
-4. DBD öffnen (Lobby mit sichtbarem Chat), **Mark chat area**: das Programm zeigt ein Standbild des Spiels – Rahmen um
-   den ganzen Chat ziehen (etwas breiter als die längste Zeile), **Save** – danach startet es von selbst (sonst **Start**).
+**Nothing is translated.** The line at the top of the window says what is missing, and "Show me" leads there. "Show last capture" shows the picture that was sent last. If lines are cut off, mark the area again, a little wider.
 
-Test ohne Spiel: `.venv\Scripts\python -m fogtranslate --test chat.png [--service gemini]` übersetzt einen
-Bildausschnitt einmal. Keys gehen auch über `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` bzw. `OPENAI_API_KEY`.
+**Is the translation always right?** No. AI models can misread or mistranslate a message, so do not rely on a translation alone, for example when reporting someone.
 
-## Bedienung
+**Can viewers of my stream see the translations?** Yes, unless you tick "Hide the translation in screenshots and recordings".
 
-- **Fenster** (seit 0.13 neu): Links die Seitenleiste mit den drei Seiten **Translations** (die übersetzten
-  Nachrichten mit Sprache und Uhrzeit), **Service** (Dienst, Modell, Zielsprache, Key, Hinweis, Tageslimit, Test) und
-  **Options** (Übersetzungsfenster, Verhalten, Sprache, Aussehen), darunter Verbrauch, Assistent und Updates. Oben
-  steht, was das Programm gerade tut (Punkt: grau = gestoppt, grün = liest, gelb = wartet, rot = Fehler), unten der
-  nächste Schritt – fehlt etwas, führt **Show me** an die Stelle. Der Knopf, der jetzt dran ist, ist orange.
-- **Show last capture** öffnet neben den Nachrichten genau das Bild, das zuletzt gesendet wurde.
-- **Start** führt zum fehlenden Schritt, statt mit einem Fehler zu enden: ohne bestätigten Hinweis oder Key zeigt es
-  die Stelle, ohne markierten Bereich öffnet es das Markieren und startet danach. Ein eingetippter, noch nicht
-  gespeicherter Key wird dabei übernommen (Enter im Feld speichert ihn auch).
-- **Zielsprache:** Deutsch, Englisch, Französisch, Spanisch, Italienisch, Portugiesisch, Polnisch, Russisch,
-  Türkisch, Niederländisch, Chinesisch (vereinfacht), Japanisch, Koreanisch. Gelesen wird jede Sprache und Schrift.
-- **Test service** prüft Key, Modell und Dienst mit einem erfundenen Beispiel-Chat und zeigt die Antwortzeit.
-- **Overlay:** Schriftgröße und Anzeigedauer unter „Options“; **Preview** zeigt für ein paar Sekunden eine
-  Beispiel-Übersetzung an der Stelle, an der die echten erscheinen (ohne Spiel in der Bildschirmmitte) – auch
-  beim Ändern der Schriftgröße. Dafür wird nichts gelesen oder gesendet. Die Übersetzungen stehen
-  direkt über dem Chat; mit **Choose position** legst du auf einem Standbild des Spiels eine andere Stelle fest
-  (Rahmen ziehen, die Übersetzungen beginnen an seiner linken oberen Ecke; nicht auf dem Chat selbst), **Reset
-  position** stellt sie zurück. Mit der Maus verschieben lässt sich das Fenster nicht: es lässt jeden Klick zum
-  Spiel durch. **Strg+Alt+T** blendet die Übersetzungen aus und wieder ein
-  (auch über das Symbol im Infobereich).
-- **Nur mit Chat:** Die Übersetzungen stehen nur da, solange im markierten Bereich der Chat zu sehen ist. Verschwindet
-  er (Match, Menü ohne Chat, anderes Fenster darüber, DBD minimiert), sind sie nach etwa einer Sekunde weg und
-  kommen mit dem Chat wieder. Abschaltbar: „Show translations only while the chat is visible“.
-- **Infobereich (Tray):** Fenster zeigen, Start/Stop, Übersetzungen aus/ein, Beenden. Mit „Keep running in the tray
-  when I close the window“ läuft das Programm weiter, wenn du das Fenster schließt.
-- Über den Nachrichten steht, ob das Spiel gefunden ist und wie lange die letzte Antwort gebraucht hat.
+**Where is my data?** In `%LOCALAPPDATA%\FogTranslate`. Uninstalling (Windows Settings → Apps) leaves this folder; delete it by hand.
 
-## Updates
+## Fair play
 
-Knopf **Check for updates** unten rechts – das Programm fragt GitHub. Das Ergebnis steht
-oben in der Statuszeile; gibt es nichts Neues, zeigt auch der Knopf kurz „Up to date“ (oder „Check failed“).
+**What it does not do:** it sends no input to the game, writes nothing into the chat, does not access the game process or its memory, and does not read or change game files.
 
-- Mit `git clone` installiert: zeigt, ob es Neues gibt; **Update and restart** holt es (nur wenn im
-  Ordner nichts geändert wurde) und startet neu. `start.bat` installiert geänderte Pakete dabei automatisch. Ein Klon
-  unter dem alten GitHub-Kontonamen wird dabei auf `github.com/senisinx/fog-translate` umgestellt.
-- Als ZIP installiert: zeigt die neue Versionsnummer und öffnet die Download-Seite.
-- Mit dem Setup installiert (.exe), seit 0.15 wie bei Fog Scout: Kurz nach dem Start fragt das Programm einmal GitHub
-  nach dem neuesten Release (ohne Antwort bis zu dreimal erneut, nach 1, 5 und 15 Minuten). Unter „Options“ → **When there is an update** legst du fest, was dann geschieht: **Show a
-  pop-up** (Standard: „Install“ lädt, prüft und installiert ohne weitere Rückfrage, „Later“ fragt beim nächsten Start
-  wieder), **Install automatically** (ohne Klick, je Version höchstens ein Versuch, danach das Pop-up) oder **Do not
-  look for updates**. Solange Dead by Daylight läuft, warten Pop-up und Installation. Ist `settings.json` beim Start
-  gesperrt, sucht es nicht von selbst (seit 0.16) – deine Wahl ist dann nicht lesbar; der Knopf geht weiter.
-- Von Hand geht es weiter mit drei Klicks auf denselben Knopf. **Check for
-  updates** fragt nur das neueste Release dieses Repositorys ab. **Download update** lädt das Setup von dort
-  (nur `github.com/senisinx/fog-translate/releases/download/…`) nach `%LOCALAPPDATA%\FogTranslate\update` und
-  behält es nur, wenn die SHA-256 zur Prüfsumme des Releases passt. **Install and restart** prüft die Datei noch
-  einmal, startet das Setup und beendet das Programm; das Setup wartet darauf, installiert ohne Fragen und startet
-  die neue Version. Bricht es ab, startet die alte wieder. Benutzt ein anderes Programm gerade eine
-  Programmdatei, bricht das Setup ab, bevor es etwas ändert (seit 0.16).
+**What it reads:** the screen pixels of the area you marked, and window information, to find the game and to see whether another window covers the chat.
 
-## Wenn etwas nicht stimmt
+**What the rules say:** we know of no official approval for translation overlays, and Fog Translate is not approved. The decision is Behaviour's. Following the game's rules is your responsibility.
 
-- **Show last capture** zeigt genau das Bild, das zuletzt verschickt wurde. Sind Zeilen rechts
-  abgeschnitten, den Bereich neu markieren – etwas breiter als der Chat.
-- Log: `%LOCALAPPDATA%\FogTranslate\fogtranslate.log`, bei einem Absturz zusätzlich `crash.txt`.
+## Privacy
 
-## Einstellungen
+With Claude, Gemini or ChatGPT, a picture of the marked area goes to the provider you chose. **It can show other players' names and messages**, and they do not know about it. With Ollama the picture stays on your PC.
 
-`%LOCALAPPDATA%\FogTranslate\settings.json` (Log: `fogtranslate.log` daneben).
+Fog Translate has no server of its own, no account, no telemetry and no advertising. It does not store pictures, messages or translations. API keys are stored encrypted with Windows (DPAPI). It also goes online for updates (GitHub). Details: [`PRIVACY.md`](PRIVACY.md#privacy-policy--fog-translate).
 
-## Lizenz / License
+## Report a problem
 
-Nutzen und **unverändert** weitergeben ist erlaubt (am besten den Link zu diesem Repository teilen).
-**Bearbeiten, Verändern und das Veröffentlichen veränderter Fassungen nur mit meiner schriftlichen Erlaubnis** –
-frag einfach per GitHub-Issue. Inoffizielles Fan-Tool, Nutzung auf eigene Gefahr. Details: [LICENSE](LICENSE),
-Bibliotheken: [THIRD_PARTY.md](THIRD_PARTY.md), Datenschutz: [PRIVACY.md](PRIVACY.md).
+- **Bugs and ideas:** [open an issue](https://github.com/senisinx/fog-translate/issues). The log `fogtranslate.log` is in the folder named above; look through it before you share it, because error messages can contain your Windows user name.
+- **Pictures of the chat** show player names. Make them unreadable before you share them.
+- **Security problems:** please report them privately, see [`SECURITY.md`](SECURITY.md).
 
-Use and sharing the **unmodified** program is allowed (best: share the link to this repository). **Modifying it or
-publishing modified versions requires my written permission** – just ask in a GitHub issue. Unofficial fan tool,
-use at your own risk. Details: [LICENSE](LICENSE), libraries: [THIRD_PARTY.md](THIRD_PARTY.md).
+## Running it from source
 
+For developers; everyone else should use the setup. With Python 3.12 to 3.14, clone the repository and run `start.bat`. It sets up its own environment. The branch `main` is the released state. Tests: `python -m pytest tests`.
+
+## License
+
+Copyright (c) 2026 senisinx. All rights reserved. You may use Fog Translate and share it **unmodified**, both free of charge; the easiest way is the link to this page. Modifying it or publishing modified versions needs written permission, and selling it is not permitted. Third-party parts have their own licenses: [`THIRD_PARTY.md`](THIRD_PARTY.md). The terms in [`LICENSE`](LICENSE) apply.
+
+Dead by Daylight is a trademark of Behaviour Interactive.

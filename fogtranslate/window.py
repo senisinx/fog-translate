@@ -6,14 +6,13 @@ from __future__ import annotations
 
 import ctypes
 import sys
+from ctypes import wintypes
 from dataclasses import dataclass
 
 IS_WIN = sys.platform == "win32"
 GAME_CLASS = "UnrealWindow"
 
 if IS_WIN:
-    from ctypes import wintypes
-
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
@@ -126,10 +125,13 @@ def game_in_front(game: GameWindow | None) -> bool:
 
 
 # ------------------------------------------------------------------ is the chat region hidden?
-def _cloaked(hwnd) -> bool:
-    """"Visible" but not drawn (other virtual desktop, suspended store app)."""
+def _cloaked(hwnd, unknown: bool = False) -> bool:
+    """"Visible" but not drawn (other virtual desktop, suspended store app). ``unknown``: the answer when Windows does not
+    say – each caller takes the one that never reads too much."""
     v = ctypes.c_int(0)
-    return dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, ctypes.byref(v), ctypes.sizeof(v)) == 0 and v.value != 0
+    if dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, ctypes.byref(v), ctypes.sizeof(v)) != 0:
+        return unknown
+    return v.value != 0
 
 
 def _rect(hwnd):
@@ -144,12 +146,13 @@ def windows_above(hwnd, limit: int = 500) -> list | None:
     """Screen rects of the windows above ``hwnd`` in the Z order that can hide part of it: visible, not
     minimised, not cloaked, not click-through (overlays like ours), not the taskbar. Window-manager
     information only (Z order, style, position); no process is touched. ``None`` when more than ``limit``
-    windows lie above: the walk goes upwards, so the window in front would be the one never looked at."""
+    windows lie above: the walk goes upwards, so the window in front would be the one never looked at. ``None`` too when
+    a window's position is unknown (it is just closing: that costs this one look)."""
     if not IS_WIN or not hwnd:
         return []
     out = []
     click_through = WS_EX_LAYERED | WS_EX_TRANSPARENT
-    h = user32.GetWindow(hwnd, GW_HWNDPREV)
+    last, h = hwnd, user32.GetWindow(hwnd, GW_HWNDPREV)
     steps = 0
     while h and steps < limit:
         steps += 1
@@ -158,12 +161,15 @@ def windows_above(hwnd, limit: int = 500) -> list | None:
                     and (user32.GetWindowLongW(h, GWL_EXSTYLE) & click_through) != click_through
                     and _class(h) not in NOT_COVERING):
                 r = _rect(h)
-                if r and r[2] > 0 and r[3] > 0:
+                if r is None:
+                    return None
+                if r[2] > 0 and r[3] > 0:
                     out.append(r)
         except OSError:
-            pass
-        h = user32.GetWindow(h, GW_HWNDPREV)
-    return None if h else out
+            return None
+        last, h = h, user32.GetWindow(h, GW_HWNDPREV)
+    # the walk also ends at a window that has just closed; only then its position cannot be read: not walked to the end
+    return None if h or not user32.GetWindowRect(last, ctypes.byref(wintypes.RECT())) else out
 
 
 def overlaps(box, rects) -> bool:
@@ -173,9 +179,11 @@ def overlaps(box, rects) -> bool:
 
 
 def still_there(game: GameWindow) -> bool:
-    """The window found up to a second ago is still the game, at the same place and not minimised – otherwise the
-    screen already shows what was behind it."""
-    return is_game(game.hwnd) and not user32.IsIconic(game.hwnd) and _client(game.hwnd) == game.client
+    """The window found up to a second ago is still the game, at the same place, not minimised and shown on this desktop
+    (Windows says it is not cloaked) – otherwise the screen already shows what was behind it. Checked here, not in
+    ``find_game``: a game on another desktop still runs (an update must not take it for closed)."""
+    return (is_game(game.hwnd) and not user32.IsIconic(game.hwnd) and not _cloaked(game.hwnd, unknown=True)
+            and _client(game.hwnd) == game.client)
 
 
 def region_free(game: GameWindow | None, box) -> bool:

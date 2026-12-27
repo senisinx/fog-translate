@@ -10,8 +10,10 @@ import io
 import logging
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 
+from .errlog import where
 from .i18n import N_
 from .lines import ChatLine
 
@@ -69,6 +71,10 @@ SCHEMA = {
     "required": ["lines"],
     "additionalProperties": False,
 }
+
+
+class NotSent(Exception):
+    """The request could not even be built (a sign in a header that has no place there): nothing went out."""
 
 
 class TranslateError(Exception):
@@ -158,6 +164,18 @@ def answer_lines(text: str) -> list[ChatLine]:
     return parse(data)
 
 
+@contextmanager
+def answered():
+    """Around taking an answer apart: the service has answered and charged, so an unexpected form is "answer" (counted,
+    ``engine.BILLED_ERRORS``) – never "other", which counts as nothing sent."""
+    try:
+        yield
+    except TranslateError:
+        raise
+    except Exception as e:
+        raise TranslateError("answer", type(e).__name__) from None
+
+
 class Worker:
     """Runs one request in a thread; ``done(result_or_error)`` is called in that thread."""
 
@@ -175,18 +193,27 @@ class Worker:
             return False
 
         def run():
+            outcome = TranslateError("other", "ended")
             try:
                 t0 = time.monotonic()
                 result = self.translator.request(img)
                 result.seconds = time.monotonic() - t0
-                self._done(result)
+                outcome = result
             except TranslateError as e:
-                self._done(e)
+                outcome = e
             except Exception as e:                   # never let the thread die silently
-                log.exception("Übersetzung fehlgeschlagen")
-                self._done(TranslateError("other", type(e).__name__))
-            finally:
-                self._busy.release()
+                log.error("Übersetzung fehlgeschlagen: %s", where(e))
+                outcome = TranslateError("other", type(e).__name__)
+            finally:                                 # exactly one answer per request, whatever happened
+                try:
+                    outcome.worker = self
+                    self._done(outcome)
+                finally:
+                    self._busy.release()
 
-        threading.Thread(target=run, name="translate", daemon=True).start()
+        try:
+            threading.Thread(target=run, name="translate", daemon=True).start()
+        except BaseException:
+            self._busy.release()
+            raise
         return True

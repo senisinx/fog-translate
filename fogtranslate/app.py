@@ -13,8 +13,9 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QMe
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from . import __version__, geometry, i18n, icon, qtgeom, services, single, theme, translate, window
-from .config import Settings
+from .config import Settings, clean_key
 from .engine import Engine
+from .errlog import where
 from .lines import ChatLine
 from .i18n import N_, tr
 from .looper import Looper
@@ -351,7 +352,7 @@ class MainWindow(UpdateFlow, QWidget):
                                       bool(s["hide_in_captures"]), self._settings_changed)
         if s["hide_hotkey"]:
             col.addSpacing(px(10))
-            col.addWidget(label(tr("%s hides and shows the translations.") % s["hide_hotkey"], "muted", wrap=True))
+            col.addWidget(label(tr("%s hides and shows the translations.") % i18n.keys(s["hide_hotkey"]), "muted", wrap=True))
         col.addSpacing(px(26))
         col.addWidget(label(tr("Program"), "name"))
         col.addSpacing(px(4))
@@ -476,7 +477,7 @@ class MainWindow(UpdateFlow, QWidget):
 
     def _take_typed_key(self):
         """A key typed but not saved yet is saved before it is needed (Start, test)."""
-        if self.key.text().strip():
+        if clean_key(self.key.text()):
             self._save_key()
 
     def auto_start_now(self) -> bool:
@@ -620,6 +621,8 @@ class MainWindow(UpdateFlow, QWidget):
         self.target.setCurrentIndex(self.target.findData(s["target"]))
         self._filling = False
         self._service_ui()
+        if self.running and self.engine.asks_another_service():
+            self._start_worker()              # built again meanwhile (another language), so choosing it above changed nothing
         self.tabs.setCurrentIndex(0)
         self._refresh()
         self.show_window()
@@ -759,7 +762,7 @@ class MainWindow(UpdateFlow, QWidget):
         return getattr(chooser, "model", "")
 
     def _save_key(self):
-        text = self.key.text().strip()
+        text = clean_key(self.key.text())
         service = self.settings["service"]
         if not text or not services.is_cloud(service):
             return
@@ -905,8 +908,8 @@ class MainWindow(UpdateFlow, QWidget):
                 picture = grabber.grab(game.client)
             finally:
                 grabber.close()
-        except Exception:
-            log.exception("Screenshot for marking failed")
+        except Exception as e:
+            log.error("Screenshot for marking failed: %s", where(e))
         self.show()
         if picture is None:
             self._start_after_pick = False
@@ -927,9 +930,8 @@ class MainWindow(UpdateFlow, QWidget):
         self.picker = None
         asked, self._start_after_pick = self._start_after_pick, False
         if rel is not None:
-            self.settings["region"] = list(rel)
+            self.engine.new_area(rel)
             self.settings.save()
-            self.engine.new_area()            # also drops waiting pictures of the old size
             if asked and not self.running:
                 self.toggle()                 # Start was what the user clicked
             else:
@@ -939,8 +941,8 @@ class MainWindow(UpdateFlow, QWidget):
     # ---------------------------------------------------------------- loop
     def _start_looper(self):
         """(Re)start the look thread; it builds the translator itself, so the window never waits."""
-        self._stop_looper()
-        self.engine.starting(NoWorker())
+        self._stop_looper()                      # first: a look thread still starting may set its worker until it is stopped
+        self.engine.starting(NoWorker())         # … and this takes back what it set before
         settings = self.settings
         game = window.find_game()
         log.info("Start: service %s, scale %.2f, game window %s, chat area %s", settings["service"], qtgeom.ratio(),
@@ -1019,8 +1021,9 @@ class MainWindow(UpdateFlow, QWidget):
             elif kind == "tick":
                 self.game = value
             elif kind == "started":
-                self.engine.started()
-            elif kind == "start_failed":
+                if value is self.looper:
+                    self.engine.started()
+            elif kind == "start_failed" and value.looper is self.looper:
                 self.running = False
                 self._stop_looper()
                 self.engine.failed(value)
@@ -1035,7 +1038,7 @@ class MainWindow(UpdateFlow, QWidget):
                 elif hasattr(value, "kind"):
                     # the detail is an HTTP status or the name of an error – never text of the chat or the key
                     log.info("Answer: error %s (%s)", value.kind, value.detail or "-")
-                    if value.kind in ("dearer", "store") and self.running:
+                    if value.kind in ("dearer", "store") and self.running and self.engine.current(value):
                         self._stop_and_warn(value.kind)
                 self.settings.save()
         if self._update_note[0] and self._update_note[1] <= time.monotonic():
@@ -1080,7 +1083,7 @@ class MainWindow(UpdateFlow, QWidget):
         step, look, goal = v.step, v.look, v.goal
         hint = tr(HINTS[v.hint]) if v.hint else ""
         if look == "on" and self.settings["hide_hotkey"]:
-            hint += " " + tr("%s hides and shows the translations.") % self.settings["hide_hotkey"]
+            hint += " " + tr("%s hides and shows the translations.") % i18n.keys(self.settings["hide_hotkey"])
         self.hint.setText(hint)
         self._hint_step = goal
         self.hint_btn.setVisible(bool(goal))

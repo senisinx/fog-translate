@@ -15,7 +15,7 @@ import time
 
 from . import http
 from .i18n import N_
-from .translate import SCHEMA, SYSTEM, Result, TranslateError, answer_lines, instruction, png_bytes
+from .translate import SCHEMA, SYSTEM, Result, TranslateError, answer_lines, answered, instruction, png_bytes
 
 NAME = "gemini"
 HOST = "https://generativelanguage.googleapis.com"
@@ -155,6 +155,8 @@ class Translator:
             try:
                 status, data = self._post("POST", url, {"x-goog-api-key": self._key}, self._body(picture),
                                           self.timeout)
+            except http.Unread as e:
+                raise TranslateError("answer", str(e)) from None
             except http.NetError as e:
                 if retried:
                     raise TranslateError("net", str(e)) from None
@@ -174,18 +176,19 @@ class Translator:
             break
         if status != 200:
             raise _error(status, data)
-        feedback = data.get("promptFeedback") or {}
-        if feedback.get("blockReason"):
-            raise TranslateError("refused")
-        candidates = data.get("candidates") or []
-        if not candidates:
-            raise TranslateError("answer")
-        cand = candidates[0] if isinstance(candidates[0], dict) else {}
-        if cand.get("finishReason") in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"):
-            raise TranslateError("refused")
-        parts = (cand.get("content") or {}).get("parts") or []
-        text = "".join(p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought"))
-        return Result(answer_lines(text), cost_usd(self.model, data.get("usageMetadata")))
+        with answered():
+            feedback = data.get("promptFeedback") or {}
+            if feedback.get("blockReason"):
+                raise TranslateError("refused")
+            candidates = data.get("candidates") or []
+            if not candidates:
+                raise TranslateError("answer")
+            cand = candidates[0] if isinstance(candidates[0], dict) else {}
+            if cand.get("finishReason") in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"):
+                raise TranslateError("refused")
+            parts = (cand.get("content") or {}).get("parts") or []
+            text = "".join(p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought"))
+            return Result(answer_lines(text), cost_usd(self.model, data.get("usageMetadata")))
 
 
 def _message(data: dict) -> str:

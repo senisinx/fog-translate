@@ -1,8 +1,8 @@
-<img src="assets/logo.png" alt="" width="96" align="right">
+<img src="../assets/logo.png" alt="" width="96" align="right">
 
-# Fog Translate
+# Fog Translate – Manual
 
-*Deutsch: [README.md](README.md)*
+*Deutsch: [HANDBUCH.de.md](HANDBUCH.de.md) · Short version: [README](../README.md)*
 
 Live translation of the **Dead by Daylight** chat. You mark the chat area once; whenever new lines appear there,
 an AI model reads them (any script: Cyrillic, Korean, Japanese, Chinese, Latin with accents …), detects the
@@ -25,7 +25,10 @@ side. Unofficial fan tool, not affiliated with Behaviour Interactive.
    When the chat moves fast, the program keeps intermediate pictures and sends them stacked with the next request,
    so messages that already scrolled out of the area are not lost. If the area shows no chat lines (chat closed, the
    game behind it, since 1.0 also anything without the chat's "Enter text…" line), nothing is sent; if the service reads no message at all in a picture, the program waits before
-   the next request (15 s, then twice as long each time, 5 min at most; since 1.0 only until the chat opens).
+   the next request (15 s, then twice as long each time, 5 min at most; since 1.0 only until the chat opens or the area is marked again).
+   Since 1.0 a message that arrives during this pause is kept until the next request, also when a match begins meanwhile. If the
+   text nothing was read in is still there, it is sent once more, larger and with the whole area; that counts in the daily limit.
+   In a small game window (less than 1440 pixels high) the picture is enlarged before it is sent.
 5. Messages already shown are recognised and not shown again; a better reading of a message replaces the old one.
 6. Foreign messages appear in the overlay above the chat (language, name, translation, original in small print)
    and in the list in the main window. The overlay fades after 25 s without anything new.
@@ -41,6 +44,7 @@ side. Unofficial fan tool, not affiliated with Behaviour Interactive.
 - **Internet:** only the chosen service (see below). Sent are the picture of the marked area – **it can show other
   players' names and messages** – and the target language.
 - API keys are stored encrypted with Windows DPAPI, never in plain text and never in the log.
+  Spaces and line breaks in a pasted key do not matter. For an error, the log names only its kind and place.
   "Delete" on the "Service" tab removes the key of the chosen service again (since 1.0).
 
 ## Services
@@ -99,7 +103,7 @@ another window size it learns again.
 needed. The setup is not signed: Windows SmartScreen asks on the first start (More info → Run anyway). Updates:
 **Check for updates** shows a new version, **Download update** fetches the setup and checks its SHA-256,
 **Install and restart** installs it and starts again – settings and keys stay. The window comes in English,
-Italian, Russian, Chinese (Simplified), Japanese and Korean ("Language", default: as Windows, else English) and in a
+German, Italian, Russian, Chinese (Simplified), Japanese and Korean ("Language", default: as Windows, else English) and in a
 light or dark look ("Appearance"); the setup itself speaks these languages too and shows the terms of use in
 the chosen language (translations for convenience; the English text in `LICENSE` is the one that applies).
 
@@ -116,6 +120,12 @@ the chosen language (translations for convenience; the English text in `LICENSE`
 
 Test without the game: `.venv\Scripts\python -m fogtranslate --test chat.png [--service gemini]` translates one
 picture once. Keys can also come from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY`.
+
+**Which state you get:** a **release** is a finished version with setup and checksum – the right one for almost
+everybody. It is only made by hand, from `main`, and only when the tests of exactly that state have passed. The branch
+**`main`** is the approved state the releases come from; `git clone` and the ZIP give you that one, and it may be a little
+ahead of the latest release. **`develop`** is reviewed work that is not approved yet; it reaches `main` with the next
+release. An urgent repair may go there directly. Only a folder on `main` is updated.
 
 ## Using it
 
@@ -153,6 +163,16 @@ line at the top; when there is nothing new, the button itself says "Up to date" 
 - Installed with `git clone`: shows whether there is something new; **Update and restart** fetches it (only if
   nothing in the folder was changed) and restarts. `start.bat` installs changed packages automatically. A clone
   under the old GitHub account name is switched to `github.com/senisinx/fog-translate` on the way.
+  What gets installed is exactly the state the check found; if the folder has changed since, everything stays as it is and
+  the program says why – also when a file of your own is where the update brings a new one. If an update breaks off halfway
+  (a file is open just then, the program is ended), the program brings the old state back as far as possible – mostly at
+  once, or at the next start through `start.bat`. After a power cut that only works with what Windows had written to the
+  disk by then. Where it is not certain that all files belong to one version, `start.bat` does not start the program, and
+  the message says what to do (`git status`, `git stash -u`, a `.git\index.lock` that was left behind). What is yours is left
+  alone as far as possible: taken back is what equals the update or, by the order of the files, can only come from it. In
+  doubt a file stays, and the program says so, at the next update at the latest. Every file is looked at once more right
+  before it is taken back. If you save a program file at that very moment, that change can still be lost. The lock of
+  another git program is left alone.
 - Installed from a ZIP: shows the new version number and opens the download page.
 - Installed with the setup (.exe), since 0.15 as in Fog Scout: shortly after the start the program asks GitHub once for
   the latest release (without an answer up to three times more, after 1, 5 and 15 minutes). "Options" → **When there is an update** sets what happens then: **Show a pop-up** (default:
@@ -180,4 +200,4 @@ line at the top; when there is nothing new, the button itself says "Up to date" 
 
 Using the program and sharing it **unmodified** is allowed (best: share the link to this repository). **Modifying
 it or publishing modified versions requires my written permission** – just ask in a GitHub issue. Unofficial fan
-tool, use at your own risk. Details: [LICENSE](LICENSE), libraries: [THIRD_PARTY.md](THIRD_PARTY.md), privacy: [PRIVACY.md](PRIVACY.md#privacy-policy--fog-translate).
+tool, use at your own risk. Details: [LICENSE](../LICENSE), libraries: [THIRD_PARTY.md](../THIRD_PARTY.md), privacy: [PRIVACY.md](../PRIVACY.md#privacy-policy--fog-translate).

@@ -6,10 +6,13 @@ import pytest
 from fogtranslate import deps, update
 
 
+COMMIT = "c" * 40                          # what origin/main is after the fetch
+
+
 class FakeGit:
     def __init__(self, branch="main", dirty="", ahead="0", behind="0", fail=None):
-        self.answers = {"rev-parse": branch, "status": dirty, "fetch": ""}
-        self.counts = {"origin/main..HEAD": ahead, "HEAD..origin/main": behind}
+        self.answers = {"symbolic-ref": "refs/heads/" + branch, "status": dirty, "fetch": ""}
+        self.counts = {COMMIT + "..HEAD": ahead, "HEAD.." + COMMIT: behind}
         self.fail = fail
         self.calls = []
 
@@ -17,6 +20,8 @@ class FakeGit:
         self.calls.append(args)
         if self.fail and args[0] == self.fail:
             raise RuntimeError("no network")
+        if args == ("rev-parse", "--verify", "--quiet", "refs/remotes/origin/main^{commit}"):
+            return COMMIT
         if args[0] == "rev-list":
             return self.counts[args[-1]]
         return self.answers.get(args[0], "")
@@ -24,7 +29,7 @@ class FakeGit:
 
 def test_an_update_is_offered_only_on_a_clean_main():
     assert update.check(git=FakeGit(behind="3")).state == "behind"
-    assert update.check(git=FakeGit(behind="3")).behind == 3
+    assert update.check(git=FakeGit(behind="3")).behind == 3 and update.check(git=FakeGit(behind="3")).commit == COMMIT
     assert update.check(git=FakeGit()).state == "current"
     assert update.check(git=FakeGit(branch="dev")).state == "branch"
     assert update.check(git=FakeGit(dirty=" M fogtranslate/app.py")).state == "dirty"
@@ -35,7 +40,9 @@ def test_an_update_is_offered_only_on_a_clean_main():
 def test_nothing_is_fetched_before_branch_and_changes_are_checked():
     g = FakeGit(dirty=" M x")
     update.check(git=g)
-    assert ("fetch", "--quiet", "origin", "main") not in g.calls
+    assert "fetch" not in [c[0] for c in g.calls]
+    update.check(git=(g := FakeGit()))
+    assert ("fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main") in g.calls
 
 
 def test_a_clone_from_the_old_account_is_moved_to_the_new_address(tmp_path):
@@ -69,11 +76,28 @@ def test_the_check_moves_the_origin_before_it_fetches():
     assert ("remote", "set-url", "origin", update.REPO_URL + ".git") in g.calls
 
 
-def test_applying_is_fast_forward_only():
-    g = FakeGit()
-    assert update.apply(git=g) is True
-    assert g.calls == [("merge", "--ff-only", "--quiet", "origin/main")]
-    assert update.apply(git=FakeGit(fail="merge")) is False
+def test_applying_is_fast_forward_only(tmp_path, monkeypatch):
+    """FTR-0012: to the commit that was checked, not to whatever origin/main is by now; the only thing that writes."""
+    for fail, state in ((None, "done"), ("merge", "kept"), ("status", "kept")):
+        g = FakeGit(fail=fail)
+        root = tmp_path / str(fail)
+        (root / ".git").mkdir(parents=True)
+        (root / ".git" / "index").touch()
+        g.answers["diff-tree"] = ""
+
+        def run(_root, *a, **_kw):
+            try:
+                out = g(*a)
+            except RuntimeError as e:
+                return 1, str(e)
+            merged = ("merge", "--ff-only", "--quiet", "--no-overwrite-ignore", COMMIT) in g.calls and fail != "merge"
+            return 0, (COMMIT if merged else "a" * 40) if a == ("rev-parse", "HEAD") else out
+        monkeypatch.setattr(update, "_run", run)
+        assert update.apply(str(root), COMMIT).state == state
+        reads = ("rev-parse", "status", "merge-base", "rev-list", "symbolic-ref", "diff-tree", "diff", "update-index",
+                 "config")
+        assert [c for c in g.calls if c[0] not in reads] == ([] if fail == "status" else
+                                                            [("merge", "--ff-only", "--quiet", "--no-overwrite-ignore", COMMIT)])
 
 
 def test_a_zip_install_compares_the_version_on_github(monkeypatch):

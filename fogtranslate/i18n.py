@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import importlib
 
-LANGS = {"en": "English", "it": "Italiano", "ru": "Русский", "zh": "简体中文", "ja": "日本語", "ko": "한국어"}
+LANGS = {"en": "English", "de": "Deutsch", "it": "Italiano", "ru": "Русский", "zh": "简体中文", "ja": "日本語", "ko": "한국어"}
 _table: dict[str, str] = {}
 _current = "en"
 
@@ -50,6 +50,11 @@ def table(code: str) -> dict:
     if code == "en" or code not in LANGS:
         return {}
     return dict(importlib.import_module("%s.lang_%s" % (__package__, code)).T)
+
+
+def keys(combo: str) -> str:
+    """A key combination as the keyboards of this language name it."""
+    return combo.replace("Ctrl", "Strg") if _current == "de" else combo
 
 
 def set_language(setting: str) -> str:

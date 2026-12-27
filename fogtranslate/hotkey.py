@@ -10,6 +10,8 @@ import ctypes
 import logging
 import sys
 
+from .errlog import where
+
 log = logging.getLogger(__name__)
 IS_WIN = sys.platform == "win32"
 WM_HOTKEY = 0x0312
@@ -79,8 +81,8 @@ class Hotkey:
                     if bytes(event_type) == b"windows_generic_MSG" and message_id(int(message)) == HOTKEY_ID:
                         owner.pressed()
                         return True, 0
-                except Exception:                     # never break the event loop
-                    log.exception("Hotkey filter")
+                except Exception as e:                # never break the event loop
+                    log.error("Hotkey filter: %s", where(e))
                 return False, 0
 
         self._filter = Filter()

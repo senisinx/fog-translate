@@ -1,6 +1,11 @@
 """Rules that keep the program safe next to Dead by Daylight (see CLAUDE.md)."""
 import os
 import re
+import shutil
+import subprocess
+import sys
+
+import pytest
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fogtranslate")
 
@@ -89,10 +94,133 @@ def test_every_action_is_pinned_to_a_full_commit_sha():
         if not name.endswith((".yml", ".yaml")):
             continue
         uses = re.findall(r"^\s*-?\s*uses:\s*(\S+)(.*)$", _workflow(name), re.M)
-        assert uses, name
+        # release-source.yml uses no action at all (it runs nothing of a pull request), see below
+        assert uses or name == "release-source.yml", name
         for ref, comment in uses:
             assert re.fullmatch(r"actions/[\w.-]+@[0-9a-f]{40}", ref), (name, ref)   # only GitHub's own actions
             assert re.search(r"#\s*v\d", comment), (name, ref, "the tag belongs in the comment")
+
+
+def _release_source_script() -> str:
+    """The shell lines of the check's one step, as GitHub runs them (they are the end of the file)."""
+    text = _workflow("release-source.yml")
+    lines = text[text.index("        run: |\n") + len("        run: |\n"):].splitlines()
+    assert lines and all(not x.strip() or x.startswith(" " * 10) for x in lines)
+    return "\n".join(x[10:] for x in lines) + "\n"
+
+
+RELEASE_SOURCE_SHAPE = """\
+name: Release source
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches: [main]
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  release-source:
+    name: release-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Nach main nur von develop oder hotfix/<Name>
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+"""
+
+
+def _bare(text: str) -> str:
+    """A workflow without its comments and its empty lines."""
+    lines = (re.sub(r"(^| +)#.*$", "", x).rstrip() for x in text.splitlines())
+    return "".join(x + "\n" for x in lines if x)
+
+
+def test_main_takes_only_releases_from_develop_or_a_hotfix():
+    """Branch model (26.12.2026): every reviewed change goes to develop; main gets only what the owner releases – a pull
+    request from develop or hotfix/<name> of this repository. The check is the job "release-source"; that main requires
+    it is a setting of the repository, which no test here can see. start.bat follows main: with the merge the source
+    is there for those users, that push builds the installer, publishing it starts by hand on main alone.
+    Second review: the check is a workflow of its own, for pull requests into main only (also when a base is changed
+    to main), without a condition on the job or its step (a skipped job passes as a required check), and a started
+    run is not cancelled. Everything of that workflow outside its script is pinned here word for word – another
+    shell, a condition, the names moved to another step, more rights: whoever changes the gate changes this as well.
+    Both other workflows run on every pull request and on pushes to develop."""
+    tests, build, source = (_workflow(n) for n in ("tests.yml", "build.yml", "release-source.yml"))
+    for wf in (tests, build):
+        on = re.sub(r" +#.*", "", wf[wf.index("\non:\n"):wf.index("\npermissions:") + 1])   # without the comments
+        assert "\n  pull_request:\n  push:\n    branches: [main, develop]\n" in on          # every pull request, both branches
+        assert "types:" not in on and "branches-ignore" not in on
+        assert "paths-ignore" not in on and "paths:" not in on      # "exe" is required: a run left out would block
+    for name in sorted(os.listdir(WORKFLOWS)):                      # that check name comes from one job, nowhere else
+        if name.endswith((".yml", ".yaml")) and name != "release-source.yml":
+            assert "release-source" not in _bare(_workflow(name)), name
+    cut = source.index("        run: |\n") + len("        run: |\n")
+    assert _bare(source[:cut]) == RELEASE_SOURCE_SHAPE
+    script = _release_source_script()
+    assert script.splitlines()[:2] == ["set -euo pipefail", "export LC_ALL=C"]     # an error ends it; plain ASCII classes
+    assert "${{" not in script                                   # names of branches only through the environment
+    assert "github.ref == 'refs/heads/main'" in build and "refs/heads/develop" not in build     # publishes: main only
+    from fogtranslate import update
+    assert update.BRANCH == "main"                                        # start.bat: main
+
+
+OWN = "senisinx/fog-translate"
+RELEASE_SOURCES = [                                           # base, head, the head's repository, this repository, passes
+    ("main", "develop", OWN, OWN, True), ("main", "hotfix/crash", OWN, OWN, True),
+    ("main", "hotfix/1.59.3_fix-a", OWN, OWN, True), ("main", "hotfix/A-Z.09_x", OWN, OWN, True),
+    # the workflow runs for main alone; should it ever run for another base, that is no pass either
+    ("develop", "feature/x", OWN, OWN, False), ("develop", "develop", OWN, OWN, False),
+    ("develop", "feature/x", "someone/fork", OWN, False), ("release", "hotfix/a", OWN, OWN, False),
+    ("Main", "develop", OWN, OWN, False), ("main2", "develop", OWN, OWN, False),
+    ("main", "feature/x", OWN, OWN, False), ("main", "fix/x", OWN, OWN, False), ("main", "main", OWN, OWN, False),
+    ("main", "Develop", OWN, OWN, False), ("main", "develop2", OWN, OWN, False), ("main", "develop/x", OWN, OWN, False),
+    ("main", "hotfix", OWN, OWN, False), ("main", "hotfix/", OWN, OWN, False), ("main", "hotfix/a/b", OWN, OWN, False),
+    ("main", "xhotfix/a", OWN, OWN, False), ("main", "Hotfix/a", OWN, OWN, False), ("main", "hotfix/a b", OWN, OWN, False),
+    ("main", "hotfix/a\nb", OWN, OWN, False), ("main", "hotfix/$(exit 0)", OWN, OWN, False),
+    ("main", "hotfix/*", OWN, OWN, False),
+    ("main", "hotfix/a+b", OWN, OWN, False), ("main", "hotfix/a@b", OWN, OWN, False),     # Git takes these, the rule not
+    ("main", "", OWN, OWN, False), ("main", "develop", "", OWN, False), ("main", "develop", OWN, "", False),
+    ("main", "develop", "", "", False),                       # two empty names are not "the same repository"
+    ("main", "develop", "someone/fork", OWN, False), ("main", "hotfix/a", "someone/fork", OWN, False),
+    ("main", "develop", OWN.upper(), OWN, False),
+    ("", "develop", OWN, OWN, False), ("", "", "", "", False),  # no base: nothing can be said, so it does not pass
+]
+REFUSALS = {"::error::No base branch – nothing can be checked", "::error::This check is for pull requests into main only",
+            "::error::Pull requests into main come from this repository only",
+            "::error::Pull requests into main come from develop or hotfix/<name> only – open it against develop"}
+
+
+def _run_release_source(env):
+    return subprocess.run(["bash", "-c", _release_source_script()], env=dict(env, PATH=os.environ["PATH"]),
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="the script runs in bash, as on GitHub")
+@pytest.mark.parametrize("base, head, head_repo, base_repo, passes", RELEASE_SOURCES)
+def test_the_release_source_script_lets_through_only_what_it_says(base, head, head_repo, base_repo, passes):
+    """The real script of the workflow with the four names of a pull request: 0 = this check accepts it, 1 = it refuses.
+    It says one of its own fixed lines or nothing – never a name it was given (a name could be a workflow command)."""
+    r = _run_release_source({"BASE": base, "HEAD": head, "HEAD_REPO": head_repo, "BASE_REPO": base_repo})
+    assert r.returncode == (0 if passes else 1), r.stdout + r.stderr
+    assert r.stderr == "" and (r.stdout == "" if passes else r.stdout.strip() in REFUSALS), r.stdout + r.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="the script runs in bash, as on GitHub")
+@pytest.mark.parametrize("missing", ["BASE", "HEAD", "HEAD_REPO", "BASE_REPO", "all"])
+def test_the_release_source_script_refuses_when_a_name_is_missing(missing):
+    """A pull request into main that would pass, with one of its names (or all) not set at all: refused."""
+    env = {"BASE": "main", "HEAD": "develop", "HEAD_REPO": OWN, "BASE_REPO": OWN}
+    assert _run_release_source(env).returncode == 0
+    for name in (list(env) if missing == "all" else [missing]):
+        del env[name]
+    r = _run_release_source(env)
+    assert r.returncode != 0 and OWN not in r.stdout + r.stderr
 
 
 def test_only_the_release_job_may_write_and_attest():
@@ -104,6 +232,38 @@ def test_only_the_release_job_may_write_and_attest():
         assert len(re.findall(r"^ +%s\b" % right, wf, re.M)) == 1 and right in release, right
     assert "actions/attest-build-provenance@" in release
     assert release.index("attest-build-provenance") < release.index("gh release create")
+
+
+def _rights(text: str) -> list:
+    """[(indent, right), …]: every line below every ``permissions:`` of a workflow, however it is written – quoted, after an
+    empty line or a comment; what stands behind the word itself counts too („permissions: write-all“)."""
+    found, inside = [], None
+    for line in text.splitlines():
+        words = line.split(" #")[0].strip()
+        if not words or words.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if inside is not None and indent > inside:
+            found.append((inside, re.sub("[\"' ]", "", words)))
+            continue
+        inside = None
+        if re.match("[\"']?permissions[\"']? *:", words):
+            inside, rest = indent, words.split(":", 1)[1].strip()
+            if rest:
+                found.append((indent, rest))
+    return found
+
+
+RELEASE_RIGHTS = ["actions:read", "attestations:write", "contents:write", "id-token:write"]
+
+
+def test_the_look_at_the_rights_sees_the_whole_block():
+    wf = _workflow("build.yml")
+    last = re.search(r"^      attestations: write.*\n", wf, re.M).group(0)
+    for more in ('      "issues": write\n', "\n      packages: write\n", "  # a word\n      packages: write\n", "      'pages' : write\n",
+                 "        packages: write\n"):
+        assert len(_rights(wf.replace(last, last + more))) == len(_rights(wf)) + 1, more
+    assert (4, "write-all") in _rights(wf.replace("    steps:\n", "    permissions: write-all\n    steps:\n", 1))
 
 
 def test_a_release_is_only_made_when_the_workflow_is_started_by_hand():
@@ -119,10 +279,23 @@ def test_a_release_is_only_made_when_the_workflow_is_started_by_hand():
     assert re.search(r"^  group: .*github\.event_name", head, re.M)
     # nothing is published before the version and the tests of this commit were checked
     before = release[:release.index("attest-build-provenance")]
-    assert "check-runs" in before and "sort -V" in before
+    assert before.index("python3 tools/release_checks.py") < before.index("sort -V") < before.index('echo "publish=yes"')
+    with open(os.path.join(os.path.dirname(ROOT), "tools", "release_checks.py"), encoding="utf-8") as fh:
+        jobs = re.search(r"^JOBS = \((.+?)\)  ", fh.read(), re.M).group(1)
     for name in re.findall(r"os: \[(.+)\]", _workflow("tests.yml"))[0].split(", "):
-        assert '"test (%s)"' % name in before, name
-    assert len(re.findall(r"^ +checks: read\b", wf, re.M)) == 1 and "checks: read" in release
+        assert '"test (%s)"' % name in jobs, name
+    # FTR-0012: exactly these rights, and the word of the look is what the steps after it run with (test_release_step.py)
+    assert sorted(_rights(release)) == [(4, right) for right in RELEASE_RIGHTS]
+    assert _rights(wf[:wf.index("\n  release:")]) == [(0, "contents:read")]                # and no other job has any of its own
+    assert release.count("if: steps.look.outputs.publish == 'yes'") == 2
+
+
+def test_the_files_of_the_updater_are_in_the_privacy_text():
+    from fogtranslate import update as up
+    with open(os.path.join(os.path.dirname(ROOT), "PRIVACY.md"), encoding="utf-8") as fh:
+        german, english = fh.read().split("\n# Privacy Policy", 1)
+    for name in (up.NOTE_FILE, up.LOCK_FILE, up.OWN_INDEX, up.RUN_FILE, "index.lock"):
+        assert name in german and name in english, name
 
 
 def test_the_updater_reaches_only_this_repository_on_github():

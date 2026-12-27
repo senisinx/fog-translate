@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from . import claude, gemini, models, ollama, openai
+from .errlog import where
 from .i18n import N_
-from .translate import TranslateError
+from .translate import NotSent, TranslateError
 
 SERVICES = {                     # id → (label, sends to the internet)
     "claude": ("Claude (Anthropic)", True),
@@ -85,6 +86,19 @@ def _only_while_kept(settings, service: str, send):
     def call(*args, **kwargs):
         if settings.key_deletions.get(service, 0) != before:
             raise TranslateError("key")
+        try:
+            return send(*args, **kwargs)
+        except NotSent as e:
+            raise TranslateError("other", str(e)) from None      # never sent, so never counted
+    return call
+
+
+def _only_while_chosen(settings, service: str, send):
+    """``send`` until the user chooses another service: finding the model or a second try can take seconds, and the
+    picture must not go to the one before then."""
+    def call(*args, **kwargs):
+        if settings["service"] != service:
+            raise TranslateError("net", "service changed")       # never sent, so never counted
         return send(*args, **kwargs)
     return call
 
@@ -111,7 +125,7 @@ def list_models(settings, service: str):
         return e
     except Exception as e:
         import logging
-        logging.getLogger(__name__).exception("Model list failed")
+        logging.getLogger(__name__).error("Model list failed: %s", where(e))
         return TranslateError("other", type(e).__name__)
 
 
@@ -128,10 +142,12 @@ def make(settings):
     module = MODULES[service]
     if service == "ollama":
         port = int(settings["ollama_port"])
-        return models.Chooser(model, lambda m: ollama.Translator(m, target, port), lambda: ollama.available(port),
+        post = _only_while_chosen(settings, service, ollama.http.request)
+        return models.Chooser(model, lambda m: ollama.Translator(m, target, port, post), lambda: ollama.available(port),
                               ollama.rank, ollama.offline, ollama.STAND_IN)
     _confirmed(settings, service)
     get, post = (_only_while_kept(settings, service, send) for send in (module.GET, module.POST))    # before the key is read
+    post = _only_while_chosen(settings, service, post)
     key = settings.api_key(service)
     if not key:
         raise TranslateError("key")
@@ -155,7 +171,7 @@ def test_request(settings, make_translator=None):
     except translate.TranslateError as e:
         return e
     except Exception as e:
-        logging.getLogger(__name__).exception("Test failed")
+        logging.getLogger(__name__).error("Test failed: %s", where(e))
         return translate.TranslateError("other", type(e).__name__)
 
 

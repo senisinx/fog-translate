@@ -164,7 +164,9 @@ def test_nothing_calls_gemini_free():
         assert not [t for t in shown if FREE.search(table[t])], code
         assert not [k for k, v in table.items() if GOOGLE.search(k + v) and FREE.search(k + v)], code
         assert "18" in table[services.NOTICES["gemini"]] and "18" in table[services.ACCEPT["gemini"]], code
-    places = [os.path.join(ROOT, n) for n in ("README.md", "README.en.md", "CLAUDE.md")]
+    places = [os.path.join(ROOT, n) for n in os.listdir(ROOT) if re.fullmatch(r"(README.*|CLAUDE)\.md", n)]
+    assert len(places) == 8
+    places += [os.path.join(ROOT, "docs", n) for n in ("MANUAL.md", "HANDBUCH.de.md")]
     places += [os.path.join(ROOT, "fogtranslate", n) for n in os.listdir(os.path.join(ROOT, "fogtranslate"))
                if n.endswith(".py")]
     found = []

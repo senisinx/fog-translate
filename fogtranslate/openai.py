@@ -13,7 +13,7 @@ from datetime import date
 
 from . import http
 from .i18n import N_
-from .translate import SCHEMA, SYSTEM, Result, TranslateError, answer_lines, instruction, png_bytes
+from .translate import SCHEMA, SYSTEM, Result, TranslateError, answer_lines, answered, instruction, png_bytes
 
 NAME = "openai"
 HOST = "https://api.openai.com"
@@ -122,6 +122,8 @@ class Translator:
         for attempt in range(2):
             try:
                 status, data = self._post("POST", URL, {"Authorization": "Bearer " + self._key}, body, TIMEOUT_S)
+            except http.Unread as e:
+                raise TranslateError("answer", str(e)) from None
             except http.NetError as e:
                 if attempt:
                     raise TranslateError("net", str(e)) from None
@@ -132,15 +134,16 @@ class Translator:
             break
         if status != 200:
             raise _error(status, data)
-        output = data.get("output") if isinstance(data.get("output"), list) else []
-        parts = [p for item in output if isinstance(item, dict) and item.get("type") == "message"
-                 for p in (item.get("content") or []) if isinstance(p, dict)]
-        why = data.get("incomplete_details")
-        if (any(p.get("type") == "refusal" for p in parts)
-                or (isinstance(why, dict) and why.get("reason") == "content_filter")):
-            raise TranslateError("refused")
-        text = "".join(str(p.get("text", "")) for p in parts if p.get("type") == "output_text")
-        return Result(answer_lines(text), cost_usd(self.model, data.get("usage")))
+        with answered():
+            output = data.get("output") if isinstance(data.get("output"), list) else []
+            parts = [p for item in output if isinstance(item, dict) and item.get("type") == "message"
+                     for p in (item.get("content") or []) if isinstance(p, dict)]
+            why = data.get("incomplete_details")
+            if (any(p.get("type") == "refusal" for p in parts)
+                    or (isinstance(why, dict) and why.get("reason") == "content_filter")):
+                raise TranslateError("refused")
+            text = "".join(str(p.get("text", "")) for p in parts if p.get("type") == "output_text")
+            return Result(answer_lines(text), cost_usd(self.model, data.get("usage")))
 
 
 def _error(status: int, data: dict) -> TranslateError:

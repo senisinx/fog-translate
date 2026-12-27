@@ -10,6 +10,7 @@ import threading
 import time
 
 from . import window
+from .errlog import where
 from .translate import TranslateError, Worker
 
 log = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ class Looper(threading.Thread):
     def _failed(self, error):
         """A stopped looper (settings changed while it started) says nothing: its message would stop the new one."""
         if not self.stop_event.is_set():
+            error.looper = self
             self.post(("start_failed", error))
 
     def _grab_without_us(self, grabber):
@@ -56,14 +58,15 @@ class Looper(threading.Thread):
             self._failed(e)
             return
         except Exception as e:
-            log.exception("Übersetzer nicht gestartet")
+            log.error("Übersetzer nicht gestartet: %s", where(e))
             self._failed(TranslateError("other", type(e).__name__))
             return
         if self.stop_event.is_set():
             return
-        self.engine.worker = Worker(translator, lambda outcome: self.post(("answer", outcome)))
+        if not self.engine.install(Worker(translator, lambda outcome: self.post(("answer", outcome))), self.stop_event):
+            return
         log.info("Übersetzer bereit nach %.1f s", time.monotonic() - t0)
-        self.post(("started", None))
+        self.post(("started", self))
         grabber = None
         game, game_at = None, -1e9
         try:
@@ -73,7 +76,7 @@ class Looper(threading.Thread):
             try:
                 grabber = self._grabber_factory()
             except Exception as e:
-                log.exception("Bildschirmaufnahme nicht gestartet")
+                log.error("Bildschirmaufnahme nicht gestartet: %s", where(e))
                 self._failed(TranslateError("other", type(e).__name__))
                 return
             while not self.stop_event.is_set():
@@ -82,9 +85,9 @@ class Looper(threading.Thread):
                     game, game_at = self._find_game(), now
                 try:
                     self.engine.look(game, self._in_front(game), self._grab_without_us(grabber),
-                                     self._region_free)
-                except Exception:
-                    log.exception("Blick fehlgeschlagen")
+                                     lambda *a: not self.stop_event.is_set() and self._region_free(*a))
+                except Exception as e:
+                    log.error("Blick fehlgeschlagen: %s", where(e))
                 self.post(("tick", game))
                 self.stop_event.wait(self.interval)
         finally:
