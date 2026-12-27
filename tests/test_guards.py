@@ -234,6 +234,38 @@ def test_only_the_release_job_may_write_and_attest():
     assert release.index("attest-build-provenance") < release.index("gh release create")
 
 
+def _rights(text: str) -> list:
+    """[(indent, right), …]: every line below every ``permissions:`` of a workflow, however it is written – quoted, after an
+    empty line or a comment; what stands behind the word itself counts too („permissions: write-all“)."""
+    found, inside = [], None
+    for line in text.splitlines():
+        words = line.split(" #")[0].strip()
+        if not words or words.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if inside is not None and indent > inside:
+            found.append((inside, re.sub("[\"' ]", "", words)))
+            continue
+        inside = None
+        if re.match("[\"']?permissions[\"']? *:", words):
+            inside, rest = indent, words.split(":", 1)[1].strip()
+            if rest:
+                found.append((indent, rest))
+    return found
+
+
+RELEASE_RIGHTS = ["actions:read", "attestations:write", "contents:write", "id-token:write"]
+
+
+def test_the_look_at_the_rights_sees_the_whole_block():
+    wf = _workflow("build.yml")
+    last = re.search(r"^      attestations: write.*\n", wf, re.M).group(0)
+    for more in ('      "issues": write\n', "\n      packages: write\n", "  # a word\n      packages: write\n", "      'pages' : write\n",
+                 "        packages: write\n"):
+        assert len(_rights(wf.replace(last, last + more))) == len(_rights(wf)) + 1, more
+    assert (4, "write-all") in _rights(wf.replace("    steps:\n", "    permissions: write-all\n    steps:\n", 1))
+
+
 def test_a_release_is_only_made_when_the_workflow_is_started_by_hand():
     """As in Fog Scout (wish of the user, 26.12.2026): a merge builds and checks, it never publishes. Before 0.16's
     successor every push to main with a new version number was a release at once."""
@@ -253,9 +285,8 @@ def test_a_release_is_only_made_when_the_workflow_is_started_by_hand():
     for name in re.findall(r"os: \[(.+)\]", _workflow("tests.yml"))[0].split(", "):
         assert '"test (%s)"' % name in jobs, name
     # FTR-0012: exactly these rights, and the word of the look is what the steps after it run with (test_release_step.py)
-    rights = re.search(r"^    permissions:\n((?: {6}.+\n)+)", release, re.M).group(1)
-    assert sorted(re.findall(r"^      ([\w-]+: \w+)", rights, re.M)) == [
-        "actions: read", "attestations: write", "contents: write", "id-token: write"]
+    assert sorted(_rights(release)) == [(4, right) for right in RELEASE_RIGHTS]
+    assert _rights(wf[:wf.index("\n  release:")]) == [(0, "contents:read")]                # and no other job has any of its own
     assert release.count("if: steps.look.outputs.publish == 'yes'") == 2
 
 

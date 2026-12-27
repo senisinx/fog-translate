@@ -138,15 +138,15 @@ def place(folder):
     return folder
 
 
-def _deps(place, **kw):
-    return subprocess.Popen([str(_python(place)), "-m", "fogtranslate.deps"], cwd=place, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True, **kw)
+def _deps(place, stdout=subprocess.PIPE):
+    return subprocess.Popen([str(_python(place)), "-m", "fogtranslate.deps"], cwd=place, stdout=stdout,
+                            stderr=subprocess.STDOUT, text=True)
 
 
 def _until(true, p):
-    end = time.time() + 60
+    end = time.monotonic() + 60
     while not true():
-        assert p.poll() is None and time.time() < end, p.communicate()[0]
+        assert p.poll() is None and time.monotonic() < end, "ended, or nothing for 60 s"
         time.sleep(0.02)
 
 
@@ -157,11 +157,12 @@ def test_two_starts_at_once_run_one_pip_after_the_other_or_not_at_all(place, kin
         (place / ".git").rename(place.parent / "git-away")
     (place / "hold").touch()
     one = _deps(place)
-    two = None
+    two, said = None, place.parent / "two.txt"
     try:
         _until((place / "pip.txt").exists, one)
-        two = _deps(place)
-        time.sleep(1.5)
+        with open(said, "wb") as fh:
+            two = _deps(place, fh)
+        _until(lambda: b"Another start is at it" in said.read_bytes(), two)           # it came to the lock, and found it taken
         assert two.poll() is None and (place / "pip.txt").read_text() == "+"          # waits, runs none of its own
         (place / "hold").unlink()
         assert one.wait(60) == 0 and two.wait(60) == 0
@@ -170,7 +171,7 @@ def test_two_starts_at_once_run_one_pip_after_the_other_or_not_at_all(place, kin
         for p in (one, two):
             if p is not None:
                 p.kill()
-                p.communicate()
+                p.communicate(timeout=30)
 
 
 @needs_git

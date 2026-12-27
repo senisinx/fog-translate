@@ -1,5 +1,6 @@
 """FTR-0012 (as in Fog Scout, FSC-0024): the look before a release (.github/workflows/build.yml, job ``release``) run as the runner runs it – bash
 and jq, with a made-up ``gh`` and ``python3`` before everything else on the PATH. Nothing goes out."""
+import hashlib
 import json
 import os
 import re
@@ -112,6 +113,8 @@ def shell(tmp_path):
             stubs = {name: f'#!{there}\nexec "{_tool(name).replace(os.sep, "/")}" "$@"\n', **stubs}
         if sys.platform == "win32":                   # jq ends its lines there with CR LF, the runner's (Linux) does not
             stubs["jq"] = f'#!{there}\nset -o pipefail\n"{_tool("jq").replace(os.sep, "/")}" "$@" | tr -d "\\r"\n'
+            # there it marks the name with "*" unless told that the file is text
+            stubs["sha256sum"] = f'#!{there}\nexec "{_tool("sha256sum").replace(os.sep, "/")}" -t "$@"\n'
         for name, text in stubs.items():
             (bin_ / name).write_text(text.replace("#!/usr/bin/env bash", "#!" + there), encoding="utf-8", newline="\n")
             (bin_ / name).chmod(0o755)
@@ -346,7 +349,9 @@ def test_the_release_comes_out_with_its_three_files_and_the_counts_of_the_others
     counts = json.loads((tmp_path / "setup" / "downloads.json").read_text(encoding="utf-8"))
     assert counts["total"] == 6 and list(counts["versions"]) == ["v1.0", "v1.1"]
     notes = (tmp_path / "fake" / "notes").read_text(encoding="utf-8")
-    assert SHA in notes and (tmp_path / "setup" / (setup + ".sha256")).read_text().split()[0] in notes
+    want = hashlib.sha256((tmp_path / "setup" / setup).read_bytes()).hexdigest()            # not taken from what the step says
+    assert (tmp_path / "setup" / (setup + ".sha256")).read_bytes() == f"{want}  {setup}\n".encode()
+    assert SHA in notes and re.findall(r"\b[0-9a-f]{64}\b", notes) == [want]
 
 
 def test_the_first_release_of_all_comes_out(publish):
