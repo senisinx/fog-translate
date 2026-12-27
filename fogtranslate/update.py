@@ -212,10 +212,13 @@ def pending(root: str = ROOT) -> bool:
     return os.path.lexists(_in_git(root, NOTE_FILE))
 
 
-def _patiently(act) -> bool:
-    """``act()``, a few times: a virus scanner holds a file just written for a moment."""
+def _patiently(act, still=None) -> bool:
+    """``act()``, a few times: a virus scanner holds a file just written for a moment. ``still()`` is asked before every
+    try whether it is the thing to act on: somebody may have saved it, or taken the lock, during the pause."""
     for pause in (0.1, 0.3, 0.6, 1, 0):
         try:
+            if still and not still():
+                return False
             act()
             return True
         except FileNotFoundError:
@@ -318,16 +321,35 @@ def _content_id(root: str, path: str) -> str:
     return out if code == 0 and FULL_ID.fullmatch(out) else "?"
 
 
+def _seen(root: str, path: str):
+    """The bytes of the file as it is now; None = there is none. OSError: it cannot be read, or is not ours to touch."""
+    full = os.path.join(root, path)
+    if not _ours(root, path) or os.path.islink(full):
+        raise OSError(path)
+    try:
+        with open(full, "rb") as fh:
+            return fh.read()
+    except FileNotFoundError:
+        return None
+
+
 def _put_back(root: str, note: dict, path: str, old_id: str, new_id: str):
     """One file as the old version has it: False = left as it is (not the update's doing), None = it was like that."""
+    try:
+        seen = _seen(root, path)                             # before git is asked: its answer is about these bytes, or
+    except OSError:                                          # ``still`` finds others
+        seen = "?"
     now = _content_id(root, path)
     if now == old_id or (not old_id and path in note["had"]):
         return None
     if now not in ("", new_id) or "?" in (now, old_id):
         return False
     full = os.path.join(root, path)
+
+    def still():
+        return _seen(root, path) == seen
     if not old_id:
-        return _content_id(root, path) == now and _patiently(lambda: os.remove(full))
+        return _patiently(lambda: os.remove(full), still)
     code, data = _run(root, "cat-file", "--filters", "%s:%s" % (note["old"], path), raw=True)   # with this folder's line ends
     if code != 0:
         return False
@@ -338,9 +360,8 @@ def _put_back(root: str, note: dict, path: str, old_id: str, new_id: str):
         os.makedirs(os.path.dirname(full), exist_ok=True)
     except OSError:
         return False
-    # once more right before: it may have been saved meanwhile. A missing one: rename never replaces a file on Windows
-    done = _content_id(root, path) == now and _patiently(
-        lambda: os.replace(new_file, full) if now else os.rename(new_file, full))
+    # a missing one: rename never replaces a file on Windows
+    done = _patiently(lambda: os.replace(new_file, full) if now else os.rename(new_file, full), still)
     if not done:
         _patiently(lambda: os.remove(new_file))
     return done
@@ -385,7 +406,7 @@ def _hold(root: str) -> bool:
 
 def _let_go(root: str) -> None:
     if _marked(root):
-        _patiently(lambda: os.remove(_in_git(root, "index.lock")))
+        _patiently(lambda: os.remove(_in_git(root, "index.lock")), lambda: _marked(root))
 
 
 def _run_merge(root: str, new: str):
@@ -424,8 +445,8 @@ def _git_ended(root: str) -> bool:
 
 
 def _take_index(root: str) -> bool:
-    """The copy becomes the index (in one step, as git does it)."""
-    return _patiently(lambda: os.replace(_in_git(root, OWN_INDEX), _in_git(root, "index")))
+    """The copy becomes the index (in one step, as git does it) – while it is locked by us, not by another git."""
+    return _patiently(lambda: os.replace(_in_git(root, OWN_INDEX), _in_git(root, "index")), lambda: _marked(root))
 
 
 def _drop_index(root: str) -> None:
