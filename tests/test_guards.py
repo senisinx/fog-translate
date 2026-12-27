@@ -247,10 +247,16 @@ def test_a_release_is_only_made_when_the_workflow_is_started_by_hand():
     assert re.search(r"^  group: .*github\.event_name", head, re.M)
     # nothing is published before the version and the tests of this commit were checked
     before = release[:release.index("attest-build-provenance")]
-    assert "check-runs" in before and "sort -V" in before
+    assert before.index("python3 tools/release_checks.py") < before.index("sort -V") < before.index('echo "publish=yes"')
+    with open(os.path.join(os.path.dirname(ROOT), "tools", "release_checks.py"), encoding="utf-8") as fh:
+        jobs = re.search(r"^JOBS = \((.+?)\)  ", fh.read(), re.M).group(1)
     for name in re.findall(r"os: \[(.+)\]", _workflow("tests.yml"))[0].split(", "):
-        assert '"test (%s)"' % name in before, name
-    assert len(re.findall(r"^ +checks: read\b", wf, re.M)) == 1 and "checks: read" in release
+        assert '"test (%s)"' % name in jobs, name
+    # FTR-0012: exactly these rights, and the word of the look is what the steps after it run with (test_release_step.py)
+    rights = re.search(r"^    permissions:\n((?: {6}.+\n)+)", release, re.M).group(1)
+    assert sorted(re.findall(r"^      ([\w-]+: \w+)", rights, re.M)) == [
+        "actions: read", "attestations: write", "contents: write", "id-token: write"]
+    assert release.count("if: steps.look.outputs.publish == 'yes'") == 2
 
 
 def test_the_updater_reaches_only_this_repository_on_github():
