@@ -405,6 +405,7 @@ def _look(root: str, note: dict, path: str, old_id: str, new_id: str):
                          rules=note[what]) if there else (1, b"")
         if code == 0:
             whole[what] = out
+    other = "other" if len(whole) == bool(old_id) + bool(new_id) else "?"    # not compared with each: nobody can say
     most = 2 * max(map(len, whole.values()), default=0) + 1024               # with other line ends; more is another file
     try:
         data = _read(root, path, most)
@@ -413,15 +414,17 @@ def _look(root: str, note: dict, path: str, old_id: str, new_id: str):
     if data is None:
         return "gone", None
     if len(data) > most:
-        return "other", None
+        return other, None
     fits = [what for what in whole if data == whole[what]]
     for what in () if fits else whole:
         code, out = _run(root, "hash-object", "--stdin", "--path=" + path, raw=True, rules=note[what], data=data)
-        if code == 0 and out.strip().decode("ascii", "replace") == {"old": old_id, "new": new_id}[what]:
+        if code != 0:
+            other = "?"
+        elif out.strip().decode("ascii", "replace") == {"old": old_id, "new": new_id}[what]:
             fits.append(what)
     if fits:
         return ("same", None) if len(fits) == 2 or whole.get("old") == whole.get("new") else (fits[0], data)
-    return ("begun", data) if "new" in whole and whole["new"].startswith(data) else ("other", None)
+    return ("begun", data) if "new" in whole and whole["new"].startswith(data) else (other, None)
 
 
 def _half_written(files, looks):
