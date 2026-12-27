@@ -380,8 +380,9 @@ def _read(root: str, path: str, most: int):
 
 def _look(root: str, note: dict, path: str, old_id: str, new_id: str):
     """(what is there, its bytes when it may be the update's) – all from one reading of the file: "old" | "new" (whole, by
-    what git would write or, with other line ends, by its id) | "begun" (the first bytes of the new one, or none yet) |
-    "gone" | "other". Each version is compared by its own .gitattributes, whatever lies in the folder by now."""
+    what git would write or, with other line ends, by its id) | "same" (whole, but it is the same in both) | "begun" (the
+    first bytes of the new one, or none yet) | "gone" | "other". Each version is compared by its own .gitattributes,
+    whatever lies in the folder by now."""
     if not old_id and path in note["had"]:
         return "old", None                                   # there before the update: nobody reads it
     if "?" in (old_id, new_id) or not _ours(root, path):
@@ -403,23 +404,27 @@ def _look(root: str, note: dict, path: str, old_id: str, new_id: str):
         return "gone", None
     if len(data) > most:
         return "other", None
-    for what in whole:
-        if data == whole[what]:
-            return what, data
-    for what in whole:
+    fits = [what for what in whole if data == whole[what]]
+    for what in () if fits else whole:
         code, out = _run(root, "hash-object", "--stdin", "--path=" + path, raw=True, rules=note[what], data=data)
         if code == 0 and out.strip().decode("ascii", "replace") == {"old": old_id, "new": new_id}[what]:
-            return what, data
+            fits.append(what)
+    if fits:
+        return ("same", None) if len(fits) == 2 or whole.get("old") == whole.get("new") else (fits[0], data)
     return ("begun", data) if "new" in whole and whole["new"].startswith(data) else ("other", None)
 
 
 def _half_written(files, looks):
     """Which of ``files`` (in the order git works in) git was ended in, or None. It deletes first, then writes one after the
-    other: something before that one is through and nothing behind it has begun. Anything else leaves a doubt."""
+    other: all before that one is through, at least one file, and nothing behind it has begun. A file that is the "same" in
+    both versions says nothing. Anything else leaves a doubt – also when git could not write one before it (held open) and
+    was ended later: then it stays."""
     through = [what == ("new" if new_id else "gone") for (_path, _old, new_id), (what, _data) in zip(files, looks)]
-    waiting = [what == "old" or what == "gone" and not old_id for (_path, old_id, _new), (what, _data) in zip(files, looks)]
+    waiting = [what in ("old", "same") or what == "gone" and not old_id
+               for (_path, old_id, _new), (what, _data) in zip(files, looks)]
     for i, (what, _data) in enumerate(looks):
-        if what == "begun" and any(through[:i]) and all(waiting[i + 1:]):
+        before = [done for done, (other, _data) in zip(through[:i], looks) if other != "same"]
+        if what == "begun" and before and all(before) and all(waiting[i + 1:]):
             return i
     return None
 
@@ -427,7 +432,7 @@ def _half_written(files, looks):
 def _put_back(root: str, note: dict, path: str, old_id: str, what: str, seen) -> bool:
     """One file as the old version has it. False = it is not. ``what``, ``seen``: from ``_look``; it is looked at again before
     every try to change it."""
-    if what == "old":
+    if what in ("old", "same"):
         return True
     if what in ("begun", "other"):                           # in doubt it stays; one only the new version has does no
         return not old_id                                    # harm: the old one is whole beside it
