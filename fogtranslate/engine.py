@@ -72,7 +72,9 @@ class Engine:
         self._seen: list = []        # … for each of them: (chat for certain, looks it was on screen)
         self._seen_now = (False, 0)  # … and for the pending one
         self._text = None            # text of the pending picture
+        self._whole = None           # the whole area it was cut from (the picture itself without a cut)
         self._second = False         # the pending picture is the second look at text nothing was read in
+        self._large = False          # such a picture waits: what goes out next is enlarged
         self._hurry = False          # … and does not wait for the end of the pause after an empty answer
         self._hurried = False        # that happened since a message was last read
         self._under_way = None       # text of the newest picture in the request under way
@@ -174,32 +176,33 @@ class Engine:
             if far:
                 self._keep(img, mask, sure)  # the unsent picture goes to the backlog, this one is the new one
             else:
-                if self._still_unread(mask):         # came while the request was under way: the whole area, not its strip
-                    self._pending, self._text = img, mask
-                    self._look_again(sure)
-                elif fired:
-                    self._pending, self._text = img, mask    # still shows the unsent lines (moved less than KEEP_AT)
+                if fired:                    # still shows the unsent lines (moved less than KEEP_AT)
+                    self._pending, self._whole, self._text = img, img, mask
                 self._seen_now = (self._seen_now[0] or sure, self._seen_now[1] + 1)
             self._try_send()
             return
         if fired:
             top = self.gate.crop_top
-            if self._still_unread(mask):     # lines nothing was read in: the whole area, that is their second look
+            if self._still_in(mask):     # lines nothing was read in: the whole area, that is their second look
                 top = 0
                 self._look_again(sure)
             self._pending = img[top:] if 0 < top < img.shape[0] - 8 else img     # only the new lines
-            self._ref = self._text = mask
+            self._ref, self._text, self._whole = mask, mask, img
             self._seen_now = (sure, 1)
         elif far:
+            large = self._still_in(mask)
             self._keep(img, mask, sure)      # a request is under way or the text never settles
+            if large:
+                self._large, self._unread = True, None
         elif self._unread is not None and not differs(self._unread, mask) and self._can_send(self.clock(), self._may_hurry(sure)):
-            self._pending, self._ref, self._text, self._seen_now = img, mask, mask, (sure, 1)
+            self._pending = self._whole = img
+            self._ref, self._text, self._seen_now = mask, mask, (sure, 1)
             self._look_again(sure)
             self.gate.mark_sent(mask)
         self._try_send()
 
-    def _still_unread(self, mask) -> bool:
-        """Whether the text an answer found no message in is still (partly) there."""
+    def _still_in(self, mask) -> bool:
+        """Whether the text an answer found no message in is (partly) in this one too."""
         return self._unread is not None and (not differs(self._unread, mask) or scroll_shift(self._unread, mask) is not None)
 
     def _may_hurry(self, sure: bool) -> bool:
@@ -211,7 +214,7 @@ class Engine:
         """FTR-0018: the pending picture shows text an answer found no message in. It goes out once more – the whole area,
         larger. Once per text, and it counts like every request. Without the entry line it waits for the end of the pause:
         it may be a picture of the game, which is mostly gone by then."""
-        self._second, self._hurry = True, self._may_hurry(sure)
+        self._second, self._large, self._hurry = True, True, self._may_hurry(sure)
         self._unread = None
 
     def _read(self, img, box, game) -> tuple[bool | None, bool]:
@@ -340,9 +343,9 @@ class Engine:
         self._probing = False
 
     def _drop_waiting(self):
-        self._pending = self._text = None
+        self._pending = self._whole = self._text = None
         self._backlog, self._seen, self._seen_now = [], [], (False, 0)
-        self._second = self._hurry = False
+        self._second = self._large = self._hurry = False
 
     @_locked
     def new_area(self):
@@ -386,10 +389,10 @@ class Engine:
             if len(self._backlog) > BACKLOG_MAX + SAVED_MAX:
                 n = min(range(SAVED_MAX + 1), key=lambda i: (self._seen[i], -i))
                 del self._backlog[n], self._seen[n]
-        self._pending = img
+        self._pending = self._whole = img
         self._seen_now = (sure, 1)
         self._ref = self._text = mask
-        self._hurry = False                  # that was for the picture that waited until now
+        self._second = self._hurry = False   # that was the picture that waited until now; the new one has its own second look
         self.gate.mark_sent(mask)
 
     def _stacked(self, scale: float = 1.0):
@@ -417,14 +420,14 @@ class Engine:
             self.status = "cap"
             self._drop_waiting()
             return
-        scale = text_scale(self._where[1] if self._where else READ_HEIGHT) * (AGAIN_SCALE if self._second else 1.0)
+        scale = text_scale(self._where[1] if self._where else READ_HEIGHT) * (AGAIN_SCALE if self._large else 1.0)
         picture = enlarge(self._stacked(scale), scale)
         waited = len(self._backlog)
         if self.worker.submit(picture):
             self._open += 1
             self.last_sent = picture
             self._last_request = t
-            again, self._under_way = self._second, self._text
+            again, large, self._under_way = self._second, self._large, self._text
             if again:
                 self._again = self._text
                 self._hurried = self._hurried or self._hurry
@@ -435,7 +438,7 @@ class Engine:
             log.info("Request: %d×%d, %d text px, %d earlier picture(s), entry line %s, place known %s, second look %s",
                      picture.shape[1], picture.shape[0], self.gate.stats.get("text_px", 0), waited,
                      "yes" if self._no_line == 0 or self._spot is not None else "no", "yes" if known else "no",
-                     "yes" if again else "no")                   # numbers only, never text
+                     "yes" if large else "no")                   # numbers only, never text
 
     @_locked
     def answer(self, outcome) -> bool:
@@ -471,6 +474,9 @@ class Engine:
             self._empty_at = self.clock()
             if asked is not None and (self._again is None or differs(self._again, asked)):
                 self._unread = asked
+                if self._pending is not None and self._still_in(self._text):
+                    self._pending = self._whole      # came meanwhile: the whole area, not only its new line
+                    self._look_again(self._seen_now[0])
             self._not_before = self._empty_at + self._empty_wait(n.strftime("%Y-%m-%d"))
         added, replaced = self.transcript.add([replace(ln, at=n.strftime("%H:%M")) for ln in outcome.lines])
         self.last_counts = {"read": len(outcome.lines), "foreign": sum(1 for ln in outcome.lines if ln.translate),

@@ -158,6 +158,49 @@ def test_a_line_that_comes_while_the_request_is_under_way_takes_the_unread_ones_
     assert len(p.worker.sent) == 2 and p.worker.sent[1].shape[:2] == (814, 1212)
 
 
+def slow(waiting, looks=6):
+    """The first request is under way while more lines come; then its answer has no message."""
+    p = Play([RESULT])
+    p.answer = lambda reads: None
+    p.look(chat(1), 3)
+    p.worker.busy = True
+    for n in waiting:
+        p.look(chat(n), looks)
+    p.worker.busy = False
+    Play.answer(p, False)
+    return p
+
+
+def test_a_picture_that_has_not_settled_does_not_replace_the_one_that_waits():
+    p = slow((2, 3), 12)
+    p.look(chat(2), 1)
+    p.look(chat(0), 60)
+    assert len(p.worker.sent) == 2
+    assert shown_in(p.worker.sent[1], np.asarray(en.enlarge(chat(3), en.AGAIN_SCALE)), (180, 230))     # the third line
+
+
+def test_the_unread_lines_go_along_also_when_the_chat_closes_at_once():
+    p = slow((2,))
+    p.look(chat(0), 60)
+    assert len(p.worker.sent) == 2 and p.worker.sent[1].shape[:2] == (814, 1212)
+
+
+def test_a_new_picture_does_not_use_up_its_second_look_with_the_one_of_an_older_text():
+    p = Play([RESULT])
+    p.s["min_gap_s"] = 5
+    p.look(chat(1), 3)
+    p.look(chat(2), 2)
+    last = None
+    for k in range(7):
+        last = chat(3, seed=k + 5)
+        last[30:130, 81:535] = 30
+        write(last, 34 + 12 * k, 105, 6, 7000 + k)
+        p.look(last, 2)
+    p.look(last, 100)
+    assert any(s.shape[:2] == (814, 1212) and shown_in(s, np.asarray(en.enlarge(last, en.AGAIN_SCALE)), (200, 260))
+               for s in p.worker.sent[-1:])
+
+
 def test_the_pause_is_skipped_once_until_a_message_was_read():
     """The entry line is there, nothing is ever read, and new text keeps coming: as many requests as before FTR-0018."""
     p = Play([RESULT])
