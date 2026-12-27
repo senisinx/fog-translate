@@ -1,8 +1,8 @@
-<img src="assets/logo.png" alt="" width="96" align="right">
+<img src="../assets/logo.png" alt="" width="96" align="right">
 
-# Fog Translate
+# Fog Translate – Manual
 
-*Deutsch: [README.md](README.md)*
+*Deutsch: [HANDBUCH.de.md](HANDBUCH.de.md) · Short version: [README](../README.md)*
 
 Live translation of the **Dead by Daylight** chat. You mark the chat area once; whenever new lines appear there,
 an AI model reads them (any script: Cyrillic, Korean, Japanese, Chinese, Latin with accents …), detects the
@@ -196,4 +196,4 @@ line at the top; when there is nothing new, the button itself says "Up to date" 
 
 Using the program and sharing it **unmodified** is allowed (best: share the link to this repository). **Modifying
 it or publishing modified versions requires my written permission** – just ask in a GitHub issue. Unofficial fan
-tool, use at your own risk. Details: [LICENSE](LICENSE), libraries: [THIRD_PARTY.md](THIRD_PARTY.md), privacy: [PRIVACY.md](PRIVACY.md#privacy-policy--fog-translate).
+tool, use at your own risk. Details: [LICENSE](../LICENSE), libraries: [THIRD_PARTY.md](../THIRD_PARTY.md), privacy: [PRIVACY.md](../PRIVACY.md#privacy-policy--fog-translate).
