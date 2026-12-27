@@ -58,7 +58,9 @@ class UpdateFlow:
         "from the update.\n\n"
         "1. Close programs that have files of the program folder open, then check for updates again.\n"
         "2. If this message stays: in the program folder, \"git status\" shows the files; \"git stash -u\" puts all changes "
-        "aside, your own too (\"git stash pop\" brings them back). Then check for updates again.\n\n"
+        "aside, your own too (\"git stash pop\" brings them back). Then check for updates again.\n"
+        "3. If git reports \"index.lock\": first close other git programs or restart the PC, then delete the file "
+        ".git\\index.lock and go on with step 2.\n\n"
         "Until then Fog Translate does not start again.")
 
     def _update_button(self):
