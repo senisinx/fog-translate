@@ -179,6 +179,25 @@ def test_a_tag_or_branch_with_the_name_of_the_remote_branch_does_not_stand_in_fo
     assert apply(folder, c).state == "done" and head(folder) == c.commit
 
 
+def test_a_tag_with_the_name_of_the_branch_does_not_hide_that_it_is_main(folder):
+    """git says „heads/main“ then, when it is asked for the short name."""
+    git(folder, "tag", "main", "HEAD")
+    git(folder, "branch", "origin/main", "HEAD")
+    assert git(folder, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() != "main"
+    c = looked(folder)
+    assert c.commit == head(folder.parent / "dev")
+    assert apply(folder, c).state == "done" and head(folder) == c.commit
+    assert git(folder, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/main"
+    assert git(folder, "status", "--porcelain").stdout == "" and up.check(str(folder)).state == "current"
+
+
+def test_no_branch_is_said_as_such_and_a_folder_git_cannot_read_is_not(folder):
+    git(folder, "checkout", "--detach")
+    assert up.check(str(folder)).state == "branch"
+    write(folder / ".git" / "HEAD", "nothing git knows\n")
+    assert up.check(str(folder)).state == "error"
+
+
 def test_the_fetch_says_itself_where_the_branch_goes(folder):
     """Not left to remote.origin.fetch: the update would look at an old main for ever."""
     git(folder, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/elsewhere/main")

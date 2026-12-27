@@ -11,7 +11,7 @@ COMMIT = "c" * 40                          # what origin/main is after the fetch
 
 class FakeGit:
     def __init__(self, branch="main", dirty="", ahead="0", behind="0", fail=None):
-        self.answers = {"rev-parse": branch, "status": dirty, "fetch": ""}
+        self.answers = {"symbolic-ref": "refs/heads/" + branch, "status": dirty, "fetch": ""}
         self.counts = {COMMIT + "..HEAD": ahead, "HEAD.." + COMMIT: behind}
         self.fail = fail
         self.calls = []
@@ -83,7 +83,7 @@ def test_applying_is_fast_forward_only(tmp_path, monkeypatch):
         root = tmp_path / str(fail)
         (root / ".git").mkdir(parents=True)
         (root / ".git" / "index").touch()
-        g.answers.update({"symbolic-ref": "refs/heads/main", "diff-tree": ""})
+        g.answers["diff-tree"] = ""
 
         def run(_root, *a, **_kw):
             try:

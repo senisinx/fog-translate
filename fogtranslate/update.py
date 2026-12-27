@@ -115,6 +115,15 @@ def _git(root: str, *args: str) -> str:
     return out
 
 
+def _on_main(git) -> bool:
+    """By the full name: the short one of git is "heads/main" as soon as there is a tag "main" too."""
+    try:
+        return git("symbolic-ref", "--quiet", "HEAD") == "refs/heads/" + BRANCH
+    except RuntimeError:
+        git("rev-parse", "HEAD")                         # no branch checked out – or git cannot read the folder: an error
+        return False
+
+
 def check(root: str = ROOT, git=None, fetch_version=None) -> Check:
     """What an update would do now (network: one git fetch, or one small HTTPS read)."""
     if git is None:
@@ -125,7 +134,7 @@ def check(root: str = ROOT, git=None, fetch_version=None) -> Check:
             return Check(left)
         git = lambda *a: _git(root, *a)                 # noqa: E731
     try:
-        if git("rev-parse", "--abbrev-ref", "HEAD") != BRANCH:
+        if not _on_main(git):
             return Check("branch")
         if git("status", "--porcelain", "--untracked-files=no"):
             return Check("dirty")
@@ -159,7 +168,7 @@ def _problem(root: str, commit: str) -> str:
     """Why ``commit`` cannot be installed here now ("" = it can): what ``check`` looked at, once more."""
     if not FULL_ID.fullmatch(commit or ""):
         return "moved"
-    if _git(root, "rev-parse", "--abbrev-ref", "HEAD") != BRANCH:
+    if not _on_main(lambda *a: _git(root, *a)):
         return "branch"
     if _git(root, "status", "--porcelain", "--untracked-files=no"):
         return "dirty"
