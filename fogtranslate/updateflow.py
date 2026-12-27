@@ -357,9 +357,8 @@ class UpdateFlow:
             return
         log.info("Update installiert, Neustart")
         single.release()                                 # the new copy must not take this one for a running one
-        if update.restart():
+        if update.restart() or not single.claim():       # not started, but another copy is there by now: it shows itself
             self.close()
             QApplication.quit()
         else:
-            single.claim()
             self._say(tr("Update installed – please restart Fog Translate."))
