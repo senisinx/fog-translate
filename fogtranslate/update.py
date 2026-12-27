@@ -666,7 +666,10 @@ def restart(root: str = ROOT) -> bool:
     bat = os.path.join(root, "start.bat")
     if sys.platform != "win32" or not os.path.isfile(bat):
         return False
-    os.startfile(bat)                                    # noqa: S606 – our own start.bat, absolute path
+    try:
+        os.startfile(bat)                                # noqa: S606 – our own start.bat, absolute path
+    except OSError:                                      # e.g. nothing may open .bat files here
+        return False
     return True
 
 
