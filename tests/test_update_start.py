@@ -95,6 +95,17 @@ def test_the_message_says_how_to_get_rid_of_a_lock_that_was_left_behind(code):
     assert ("restart the PC" in text) == (code == "en")
 
 
+CAREFUL = {"en": "as far as possible", "it": "per quanto possibile", "ru": "насколько это возможно", "zh": "尽可能",
+           "ja": "できる限り", "ko": "가능한 한"}
+
+
+@pytest.mark.parametrize("code", i18n.LANGS)
+def test_the_message_promises_no_more_than_the_readme(code):
+    i18n.set_language(code)
+    first = i18n.tr(MainWindow.UPDATE_BROKEN).split("\n\n")[0]
+    assert CAREFUL[code] in first and "Nothing was changed" not in MainWindow.UPDATE_BROKEN
+
+
 def test_a_restart_windows_refuses_is_said_and_this_copy_stays_the_running_one(win, monkeypatch):
     def refused(path):
         raise OSError(1155, "no program for it")

@@ -54,8 +54,9 @@ class UpdateFlow:
     }
 
     UPDATE_BROKEN = N_(
-        "Update incomplete: the program files are not certain to be of one version. Nothing was changed that did not come "
-        "from the update.\n\n"
+        "Update incomplete: the program files are not certain to be of one version. Only files that look like the "
+        "update are taken back, each one looked at again right before; your own changes are left alone as far as "
+        "possible.\n\n"
         "1. Close programs that have files of the program folder open, then check for updates again.\n"
         "2. If this message stays: in the program folder, \"git status\" shows the files; \"git stash -u\" puts all changes "
         "aside, your own too (\"git stash pop\" brings them back). Then check for updates again.\n"
