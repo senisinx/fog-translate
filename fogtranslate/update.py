@@ -94,6 +94,7 @@ def _run(root: str, *args: str, timeout: float = GIT_TIMEOUT_S, raw: bool = Fals
     to work on instead of .git/index (its lock is then beside that one)."""
     env = {k: v for k, v in os.environ.items() if k.upper() not in ELSEWHERE}
     env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GIT_OPTIONAL_LOCKS"] = "0"          # a mere look does not write the index: ended there it would leave a lock
     if index:
         env["GIT_INDEX_FILE"] = os.path.abspath(index)
     text = {} if raw else {"text": True, "encoding": "utf-8", "errors": "replace"}
@@ -266,8 +267,8 @@ def _drop_note(root: str) -> bool:
 
 
 def _clean(root: str) -> bool:
-    """Files and index as in HEAD (files git does not know do not count)."""
-    return all(_run(root, "diff", *args, "--quiet", "HEAD")[0] == 0 for args in ((), ("--cached",)))
+    """Files and index as in HEAD (files git does not know do not count). Not "diff": it writes the index all the same."""
+    return _run(root, "status", "--porcelain", "--untracked-files=no") == (0, "")
 
 
 def _at(root: str, commit: str) -> bool:
