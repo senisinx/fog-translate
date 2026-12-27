@@ -49,7 +49,7 @@ Nur bei einer Installation mit `git clone` oder als ZIP (Start über `start.bat`
 - Nur einen API-Key löschst du im Reiter „Service“ mit „Delete“, je Dienst. Eine laufende Übersetzung hält dabei an, und das Programm schickt keine weitere Anfrage mit diesem Key.
 - Gibt es die Datei `settings.json.broken`, können darin noch ältere Keys stehen, ebenfalls verschlüsselt. Lösche sie von Hand.
 - Das Deinstallieren entfernt das Programm, lässt diesen Ordner aber stehen.
-- Die Dateien des Updates gehen mit dem Programmordner. Von Hand löschst du sie nur, wenn kein Update läuft.
+- Die Dateien des Updates gehen mit dem Programmordner. Lösche sie nicht einzeln: Ohne den Merker startet das Programm auch mit gemischten Dateien. Bleibt etwas liegen, hilft „Check for updates“ oder die Anleitung in der Meldung.
 - Beim Anbieter bleibt ein gelöschter Key gültig, bis du ihn dort sperrst. Was schon dort ist, löschst du über dein Konto beim Anbieter.
 
 ## Andere Spieler, Streams und Aufnahmen
@@ -111,7 +111,7 @@ Only with an installation by `git clone` or from the ZIP (started with `start.ba
 - To delete only an API key, use "Delete" on the "Service" tab, for each service. A running translation stops, and the program sends no further request with that key.
 - If there is a file `settings.json.broken`, older keys may still be in it, encrypted as well. Delete it by hand.
 - Uninstalling removes the program but keeps this folder.
-- The files of the update go with the program folder. Delete them by hand only while no update is running.
+- The files of the update go with the program folder. Do not delete them one by one: without the note the program starts from mixed files too. If something stays, "Check for updates" or the instructions in the message help.
 - At the provider a deleted key stays valid until you revoke it there. What is already there you delete through your account at the provider.
 
 ## Other players, streams and recordings

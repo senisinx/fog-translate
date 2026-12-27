@@ -46,8 +46,8 @@ class UpdateFlow:
         "ahead": N_("Cannot update: the program folder has its own commits."),
         "moved": N_("The update is not the one that was checked any more – please check for updates again."),
         "busy": N_("Another Fog Translate is updating this folder right now – please try again in a moment."),
-        "git": N_("Another git program is working in the program folder (.git/index.lock). Please end it first, then check "
-                  "for updates again."),
+        "git": N_("Another git program is working in the program folder. Close it, then check for updates again. If none is "
+                  "running: restart the PC, then delete the file .git\\index.lock."),
         "in the way": N_("Cannot update: the update brings \"%s\", and something of that name is in the program folder already. "
                          "Please move it away or rename it, then check for updates again."),
         "error": N_("Update check failed (no connection to GitHub?)."),
@@ -58,8 +58,9 @@ class UpdateFlow:
         "update are taken back, each one looked at again right before; your own changes are left alone as far as "
         "possible.\n\n"
         "1. Close programs that have files of the program folder open, then check for updates again.\n"
-        "2. If this message stays: in the program folder, \"git status\" shows the files; \"git stash -u\" puts all changes "
-        "aside, your own too (\"git stash pop\" brings them back). Then check for updates again.\n"
+        "2. If this message stays: \"git status\" in the program folder shows the files. First copy your own files somewhere "
+        "else. Then \"git stash -u\" puts all changes aside. Check for updates again, and copy your own files back one by "
+        "one. Do not use \"git stash pop\": it brings back half-written files of the update too.\n"
         "3. If git reports \"index.lock\": first close other git programs or restart the PC, then delete the file "
         ".git\\index.lock and go on with step 2.\n\n"
         "Until then Fog Translate does not start again.")
@@ -352,7 +353,7 @@ class UpdateFlow:
             self._update_button()
             text = self.UPDATE_TEXT.get(r.reason) if r.reason != "error" else None
             text = tr(text) if text else tr("Update failed (see log).")
-            self._say(text % r.detail if r.reason == "in the way" else text)
+            self._say(text % r.detail if r.reason == "in the way" else text, 60 if r.reason == "git" else 15)
             log.warning("Update: nicht installiert (%s: %s)", r.reason, r.detail)
             return
         log.info("Update installiert, Neustart")

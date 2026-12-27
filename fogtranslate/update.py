@@ -748,7 +748,8 @@ def main(argv) -> int:
         return 2
     left = repair(ROOT, 60, lambda: print("Another Fog Translate is updating this folder - waiting ...", flush=True))
     if left and other_git(ROOT):
-        print("Another git program is working in this folder (.git\\index.lock). Please end it first.")
+        print("Another git program is working in this folder (.git\\index.lock). Please end it first. "
+              "If none is running, see below.")
     return 1 if left else 0
 
 
