@@ -64,9 +64,10 @@ def test_the_window_installs_the_commit_it_found_and_starts_again(win, monkeypat
 @pytest.mark.parametrize("reason", ["", "error", "git", "running"])
 def test_a_broken_update_starts_nothing_and_says_what_to_do(win, monkeypatch, reason):
     _answer(monkeypatch, "broken", reason)
-    monkeypatch.setattr(up, "other_git", lambda *a: reason == "git", raising=False)
+    monkeypatch.setattr(up, "other_git", lambda *a: "refs/heads/main.lock" if reason == "git" else "")
     win.update_clicked()
     assert win.done == [] and "git stash" in win._broken_box.text()
+    assert (".git\\refs\\heads\\main.lock" in win._broken_box.text()) == (reason == "git")
     assert ("Another git program" in win._broken_box.text()) == (reason == "git")
     assert win.update_btn.text() == "Check for updates"                       # the next click looks again
 
@@ -78,7 +79,7 @@ def test_half_an_update_is_not_told_as_changed_files(win):
 
 @pytest.mark.parametrize("reason, says", [("branch", "main"), ("dirty", "were changed"), ("ahead", "own commits"),
                                           ("moved", "check for updates again"), ("busy", "right now"),
-                                          ("git", "index.lock"), ("in the way", "a%sb"), ("error", "Update failed")])
+                                          ("git", ".git\\a%sb"), ("in the way", "a%sb"), ("error", "Update failed")])
 def test_an_update_that_was_not_installed_says_why(win, monkeypatch, reason, says):
     _answer(monkeypatch, "kept", reason)
     win.update_clicked()
@@ -99,14 +100,20 @@ RESTART_PC = {"en": "restart the PC", "it": "riavvia il PC", "ru": "переза
               "ja": "PC を再起動", "ko": "PC를 다시 시작"}
 
 
+@pytest.mark.parametrize("name", ["index.lock", "HEAD.lock", "refs/remotes/origin/main.lock"])
+@pytest.mark.parametrize("click", ["check", "install"])
 @pytest.mark.parametrize("code", i18n.LANGS)
-def test_the_lock_of_another_git_is_not_a_dead_end(win, monkeypatch, code):
-    """It may have been left behind long ago: then there is no program to close (review 2: 15)."""
+def test_the_lock_of_another_git_is_not_a_dead_end(win, monkeypatch, code, click, name):
+    """It may have been left behind long ago: then there is no program to close (review 2: 15), only the file to delete."""
     i18n.set_language(code)
-    _answer(monkeypatch, "kept", "git")
-    win.update_clicked()
+    if click == "check":
+        win._update_checked(up.Check("git", detail=name))
+    else:
+        monkeypatch.setattr(up, "apply", lambda *a: up.Applied("kept", "git", name))
+        win.update_clicked()
     text = win.status.text()
-    assert text.index(RESTART_PC[code]) < text.index(".git\\index.lock")
+    assert text.index(RESTART_PC[code]) < text.index(".git\\" + name.replace("/", "\\"))
+    assert text.count(".lock") == 1
     left = win._test_until - time.time()
     assert 50 < left <= 60                                                  # so long to read
 
@@ -159,10 +166,12 @@ def test_a_restart_windows_refuses_ends_this_copy_when_another_one_is_there_by_n
 
 
 def test_the_repair_says_where_the_way_out_of_a_lock_left_behind_is(monkeypatch, capsys):
-    """start.bat prints it below (review 2: 15)."""
+    """What start.bat prints below is about index.lock only (review 2: 15)."""
     monkeypatch.setattr(up, "repair", lambda *a: "broken")
-    monkeypatch.setattr(up, "other_git", lambda *a: True)
-    assert up.main(["--repair"]) == 1 and "If none is running, see below." in capsys.readouterr().out
+    monkeypatch.setattr(up, "other_git", lambda *a: "refs/heads/main.lock")
+    assert up.main(["--repair"]) == 1
+    out = capsys.readouterr().out
+    assert out.index("If none is running: restart the PC") < out.index("delete .git\\refs\\heads\\main.lock")
 
 
 def test_the_privacy_page_does_not_say_to_delete_the_files_of_the_update_one_by_one():

@@ -253,6 +253,54 @@ def test_a_folder_of_the_program_that_becomes_a_file_is_not_in_the_way(folder, o
     assert git(folder, "status", "--porcelain").stdout == ""
 
 
+# ------------------------------------------------------------------ a lock left behind (or another git at work)
+LOCKS = ["index.lock", "HEAD.lock", "refs/heads/main.lock", "ORIG_HEAD.lock"]
+
+
+@pytest.mark.parametrize("name", LOCKS)
+def test_with_a_lock_there_the_update_is_not_begun_and_the_lock_is_named(folder, monkeypatch, name):
+    """git ended while it moved HEAD leaves one of these: every update after it would be written and taken back again."""
+    lock = folder / ".git" / name
+    c = looked(folder)
+    lock.write_bytes(b"")
+    before, asked, real = state(folder), [], up._run
+    with monkeypatch.context() as m:
+        m.setattr(up, "_run", lambda root, *a, **kw: asked.append(a[0]) or real(root, *a, **kw))
+        for _ in range(2):
+            r = apply(folder, c)
+            assert (r.state, r.reason, r.detail) == ("kept", "git", name) and up.other_git(str(folder)) == name
+    assert "merge" not in asked and not (folder / ".git" / up.NOTE_FILE).exists()
+    assert state(folder) == before and lock.read_bytes() == b""        # never deleted: it may be another git's
+    lock.unlink()
+    assert not up.other_git(str(folder)) and apply(folder, looked(folder)).state == "done"
+
+
+@pytest.mark.parametrize("name", LOCKS[1:])
+def test_a_lock_that_comes_only_with_the_merge_is_named_too(folder, monkeypatch, name):
+    lock, real, before = folder / ".git" / name, up._run_merge, state(folder)
+    monkeypatch.setattr(up, "_run_merge", lambda *a: lock.write_bytes(b"") or real(*a))
+    r = apply(folder, looked(folder))
+    assert (r.state, r.reason, r.detail) == ("kept", "git", name) and lock.read_bytes() == b""
+    assert state(folder) == before and not (folder / ".git" / up.NOTE_FILE).exists()
+
+
+def test_a_lock_the_fetch_stops_at_is_not_told_as_no_connection(folder):
+    lock = folder / ".git" / "refs" / "remotes" / "origin" / "main.lock"
+    lock.write_bytes(b"")
+    c = up.check(str(folder))
+    assert (c.state, c.detail) == ("git", "refs/remotes/origin/main.lock") and lock.exists()
+    lock.unlink()
+    c = looked(folder)
+    lock.write_bytes(b"")
+    assert up.check(str(folder)).state == "behind"                     # nothing new to fetch: it is in nobody's way
+    assert apply(folder, c).state == "done" and lock.exists()
+
+
+def test_no_connection_is_still_no_connection(folder):
+    git(folder, "remote", "set-url", "origin", str(folder.parent / "nowhere"))
+    assert up.check(str(folder)).state == "error"
+
+
 # ------------------------------------------------------------------ what could not be taken back is not begun
 def arrive(dev, name: bytes, mode="100644"):
     """A commit on main with ``name`` – any bytes, any kind of entry: made without a folder, no Windows could write it."""

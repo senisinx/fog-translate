@@ -192,7 +192,7 @@ def test_a_file_git_had_only_begun_to_write_is_taken_back(folder, monkeypatch, n
 
 def hold(monkeypatch, path):
     """Another program has ``path`` open: nobody can replace or delete it."""
-    for how in ("replace", "remove"):
+    for how in ("replace", "remove", "rename"):
         def held(*args, real=getattr(os, how)):
             if os.path.normcase(str(args[-1])) == os.path.normcase(str(path)):
                 raise PermissionError(13, "open elsewhere")
@@ -210,6 +210,82 @@ def test_a_file_only_begun_that_is_held_open_is_taken_back_the_next_time(folder,
         hold(m, folder / name)
         assert up.repair(str(folder)) == "broken" and state(folder)[-1] == half
     assert up.repair(str(folder)) == "" and state(folder) == before and not left(folder)
+
+
+def test_git_ended_while_it_moved_head_is_taken_back_and_its_lock_named(folder, monkeypatch):
+    before, lock = state(folder), folder / ".git" / "HEAD.lock"
+    cut_off(folder, monkeypatch, lambda: (index_too(folder), lock.write_bytes(b"")))
+    assert up.repair(str(folder)) == "" and state(folder) == before and not left(folder)
+    assert update(folder) == ("kept", "git") and lock.exists()
+
+
+# ------------------------------------------------------------------ whole, though not all of it is as the old version says
+FLAGS = ["--skip-worktree", "--assume-unchanged"]
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+def test_a_changed_file_git_was_told_not_to_look_at_does_not_block_for_ever(folder, monkeypatch, flag):
+    """git's merge stops at it, its status does not show it, and no "git stash" takes it away."""
+    git(folder, "update-index", flag, "zzz.py")
+    put(folder, "zzz.py", b"MINE longer\r\n")
+    before = state(folder)
+    assert update(folder) == ("kept", "error") and state(folder) == before and not left(folder)
+    cut_off(folder, monkeypatch, lambda: ((folder / "gone.py").unlink(), put_new(folder, "aaa.py", "new/deep.py")))
+    assert up.repair(str(folder)) == "" and state(folder) == before and not left(folder)
+
+
+def test_after_other_line_ends_were_chosen_the_way_out_works(folder, monkeypatch):
+    """core.autocrlf changed after the clone: git takes the files for unchanged by their time and size alone."""
+    for p in folder.rglob("*"):
+        if p.is_file() and ".git" not in p.parts:
+            os.utime(p, (time.time() - 100,) * 2)
+    git(folder, "update-index", "--refresh")
+    git(folder, "config", "core.autocrlf", "false")
+    assert git(folder, "status", "--porcelain").stdout == ""
+    cut_off(folder, monkeypatch, lambda: ((folder / "gone.py").unlink(), put_new(folder, "aaa.py")))
+    assert up.repair(str(folder)) == "broken" and (folder / "aaa.py").read_bytes() == b"a = 1\n"
+    git(folder, "stash", "-u")
+    assert up.repair(str(folder)) == "" and not left(folder)
+    assert (folder / "zzz.py").read_bytes() == b"z = 1\r\n" and up.check(str(folder)).state == "behind"
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("what", ["new", "begun", "gone", "deleted", "a new file"])
+def test_what_is_the_updates_is_never_whole_also_when_git_does_not_look(folder, monkeypatch, flag, what):
+    git(folder, "update-index", flag, "aaa.py", "gone.py")
+    before = state(folder)
+    name = {"deleted": "gone.py", "a new file": "new/deep.py"}.get(what, "aaa.py")
+
+    def act():
+        (folder / "gone.py").unlink()
+        if what == "begun":
+            put(folder, name, b"a =")
+        elif what == "gone":
+            (folder / name).unlink()
+        elif what != "deleted":
+            put_new(folder, name)
+    cut_off(folder, monkeypatch, act)
+    with monkeypatch.context() as m:
+        hold(m, folder / name)
+        assert up.repair(str(folder)) == "broken" and (folder / ".git" / NOTE).exists()
+    assert up.repair(str(folder)) == "" and state(folder) == before and not left(folder)
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+@pytest.mark.parametrize("what", ["new", "begun", "gone"])
+def test_nor_is_it_while_another_git_has_the_index(folder, monkeypatch, flag, what):
+    """Then it is only looked at, nothing is taken back."""
+    git(folder, "update-index", flag, "aaa.py")
+
+    def act():
+        put_new(folder, "aaa.py")
+        if what == "begun":
+            put(folder, "aaa.py", b"a =")
+        elif what == "gone":
+            (folder / "aaa.py").unlink()
+    cut_off(folder, monkeypatch, act)
+    (folder / ".git" / LOCK).write_bytes(b"")
+    assert up.repair(str(folder)) == "broken" and (folder / ".git" / NOTE).exists()
 
 
 def test_with_a_note_of_no_use_nothing_that_looks_begun_is_touched(folder):
