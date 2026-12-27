@@ -175,18 +175,27 @@ class Worker:
             return False
 
         def run():
+            outcome = TranslateError("other", "ended")
             try:
                 t0 = time.monotonic()
                 result = self.translator.request(img)
                 result.seconds = time.monotonic() - t0
-                self._done(result)
+                outcome = result
             except TranslateError as e:
-                self._done(e)
+                outcome = e
             except Exception as e:                   # never let the thread die silently
                 log.exception("Übersetzung fehlgeschlagen")
-                self._done(TranslateError("other", type(e).__name__))
-            finally:
-                self._busy.release()
+                outcome = TranslateError("other", type(e).__name__)
+            finally:                                 # exactly one answer per request, whatever happened
+                try:
+                    outcome.worker = self
+                    self._done(outcome)
+                finally:
+                    self._busy.release()
 
-        threading.Thread(target=run, name="translate", daemon=True).start()
+        try:
+            threading.Thread(target=run, name="translate", daemon=True).start()
+        except BaseException:
+            self._busy.release()
+            raise
         return True
