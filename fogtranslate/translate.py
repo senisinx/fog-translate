@@ -73,6 +73,10 @@ SCHEMA = {
 }
 
 
+class NotSent(Exception):
+    """The request could not even be built (a sign in a header that has no place there): nothing went out."""
+
+
 class TranslateError(Exception):
     """kind: key (no/invalid key), scope (the key may not do this), quota (rate limit), credit (none left), net (connection), refused, answer,
     model (unknown model), server (local service not running), busy (the service has a problem), dearer (only dearer

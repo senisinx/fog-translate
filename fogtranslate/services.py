@@ -1,10 +1,10 @@
 """The translation services the user can choose, and building the chosen one from the settings."""
 from __future__ import annotations
 
-from . import claude, gemini, http, models, ollama, openai
+from . import claude, gemini, models, ollama, openai
 from .errlog import where
 from .i18n import N_
-from .translate import TranslateError
+from .translate import NotSent, TranslateError
 
 SERVICES = {                     # id → (label, sends to the internet)
     "claude": ("Claude (Anthropic)", True),
@@ -88,7 +88,7 @@ def _only_while_kept(settings, service: str, send):
             raise TranslateError("key")
         try:
             return send(*args, **kwargs)
-        except http.NotSent as e:
+        except NotSent as e:
             raise TranslateError("other", str(e)) from None      # never sent, so never counted
     return call
 

@@ -11,6 +11,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .translate import NotSent
+
 MAX_BYTES = 4 * 1024 * 1024
 
 
@@ -35,10 +37,6 @@ class NetError(Exception):
 
 class Unread(NetError):
     """Status 200 came, the rest could not be read: a list is not there, but a translation was made and charged."""
-
-
-class NotSent(Exception):
-    """The request could not even be built (a sign in a header that has no place there): nothing went out."""
 
 
 def request(method: str, url: str, headers: dict | None = None, body=None, timeout: float = 60.0,
