@@ -42,6 +42,9 @@ NOTE_FILE = "fogtranslate-update.json"                 # start.bat looks for thi
 LOCK_FILE = "fogtranslate.lock"                        # one update, repair or pip at a time (deps.py; ZIP: in .venv)
 OWN_INDEX = "fogtranslate-index"                       # the index git's merge works on meanwhile
 RUN_FILE = "fogtranslate-git.run"                      # held open by the git of the merge for as long as it runs
+# what git locks when it writes its index and moves HEAD; ended just then, it leaves the file, and every later try stops there
+LOCKS = ("index.lock", "HEAD.lock", "refs/heads/%s.lock" % BRANCH, "ORIG_HEAD.lock")
+FETCH_LOCK = REMOTE + ".lock"
 MARK = b"Fog Translate update\n"                       # what .git/index.lock says meanwhile (git's own never say that)
 ELSEWHERE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE")
 MAX_BYTES = 64 * 1024
@@ -55,7 +58,8 @@ FULL_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 @dataclass
 class Check:
-    state: str              # current | behind | ahead | dirty | branch | newer (ZIP) | busy | broken | error
+    state: str              # current | behind | ahead | dirty | branch | newer (ZIP) | busy | broken | error |
+                            # git (``detail``: the lock in .git the fetch stopped at)
     behind: int = 0
     remote_version: str = ""
     detail: str = ""
@@ -65,7 +69,8 @@ class Check:
 @dataclass
 class Applied:
     state: str              # done | kept (the version that was there, whole) | broken (nobody knows: start nothing)
-    reason: str = ""        # branch | dirty | ahead | moved (look again) | busy | git (another one works) | running |
+    reason: str = ""        # branch | dirty | ahead | moved (look again) | busy | running |
+                            # git (another one works, or did: ``detail`` is its lock in .git) |
                             # in the way (``detail``: a file or folder of the user) | error
     detail: str = ""
 
@@ -145,7 +150,12 @@ def check(root: str = ROOT, git=None, fetch_version=None) -> Check:
         if git("status", "--porcelain", "--untracked-files=no"):
             return Check("dirty")
         move_origin(git)
-        git("fetch", "--quiet", "origin", "+refs/heads/%s:%s" % (BRANCH, REMOTE))
+        try:
+            git("fetch", "--quiet", "origin", "+refs/heads/%s:%s" % (BRANCH, REMOTE))
+        except RuntimeError:
+            if os.path.lexists(_in_git(root, FETCH_LOCK)):
+                return Check("git", detail=FETCH_LOCK)
+            raise
         commit = git("rev-parse", "--verify", "--quiet", REMOTE + "^{commit}")
         if not FULL_ID.fullmatch(commit):
             return Check("error", detail="commit")
@@ -381,12 +391,12 @@ def _read(root: str, path: str, most: int):
 def _look(root: str, note: dict, path: str, old_id: str, new_id: str):
     """(what is there, its bytes when it may be the update's) – all from one reading of the file: "old" | "new" (whole, by
     what git would write or, with other line ends, by its id) | "same" (whole, but it is the same in both) | "begun" (the
-    first bytes of the new one, or none yet) | "gone" | "other". Each version is compared by its own .gitattributes,
-    whatever lies in the folder by now."""
+    first bytes of the new one, or none yet) | "gone" | "other" | "?" (nobody can say). Each version is compared by its own
+    .gitattributes, whatever lies in the folder by now."""
     if not old_id and path in note["had"]:
         return "old", None                                   # there before the update: nobody reads it
     if "?" in (old_id, new_id) or not _ours(root, path):
-        return "other", None
+        return "?", None
     if not os.path.lexists(os.path.join(root, path)):
         return "gone", None                                  # before git is asked for a content it may not have
     whole = {}
@@ -399,7 +409,7 @@ def _look(root: str, note: dict, path: str, old_id: str, new_id: str):
     try:
         data = _read(root, path, most)
     except OSError:
-        return "other", None
+        return "?", None
     if data is None:
         return "gone", None
     if len(data) > most:
@@ -434,7 +444,7 @@ def _put_back(root: str, note: dict, path: str, old_id: str, what: str, seen) ->
     every try to change it."""
     if what in ("old", "same"):
         return True
-    if what in ("begun", "other"):                           # in doubt it stays; one only the new version has does no
+    if what in ("begun", "other", "?"):                      # in doubt it stays; one only the new version has does no
         return not old_id                                    # harm: the old one is whole beside it
     full = os.path.join(root, path)
 
@@ -467,9 +477,12 @@ def _marked(root: str) -> bool:
         return False
 
 
-def other_git(root: str = ROOT) -> bool:
-    """Another git has the index locked (or left its lock behind)."""
-    return os.path.lexists(_in_git(root, "index.lock")) and not _marked(root)
+def other_git(root: str = ROOT) -> str:
+    """The lock in .git another git holds, or left behind ("" = none): it stays, only the user can know which."""
+    for name in LOCKS:
+        if os.path.lexists(_in_git(root, name)) and not (name == LOCKS[0] and _marked(root)):
+            return name
+    return ""
 
 
 def _hold(root: str) -> bool:
@@ -585,11 +598,14 @@ def _restore(root: str, note: dict) -> bool:
 
 
 def _untouched(root: str, note: dict) -> bool:
-    """The folder is whole at the old version, and no new file came: git's merge had not begun to write."""
+    """The folder is whole at the old version, and no new file came: git's merge had not begun to write, or all of it is taken
+    back. By git's status, and by the files themselves: a file git was told not to look at (skip-worktree) is in no status.
+    There an own content stays, and says nothing against it – what is, or may be, the update's does."""
     files = _changed_files(root, note["old"], note["new"]) if _at(root, note["old"]) else None
     return (files is not None and _clean(root)
             and not any(os.path.lexists(os.path.join(root, p)) for p, old_id, _new in files
-                        if not old_id and p not in note["had"]))
+                        if not old_id and p not in note["had"])
+            and all(_look(root, note, *f)[0] in ("old", "same", "other") for f in files if f[1]))
 
 
 def _finish_earlier(root: str) -> bool:
@@ -620,7 +636,7 @@ def _tidy(root: str, note: dict, held: bool) -> bool:
             _index(root, "read-tree", at)                    # ended after the last file, before the index took its place
             _index(root, "update-index", "-q", "--refresh")
         return _clean(root)
-    if _restore(root, note) if held else _untouched(root, note):
+    if held and _restore(root, note) or _untouched(root, note):
         return True
     # the user works on a branch of their own there
     return _run(root, "symbolic-ref", "--quiet", "HEAD") != (0, "refs/heads/" + BRANCH) and _clean(root)
@@ -657,18 +673,23 @@ def _merge(root: str, commit: str) -> Applied:
     in_the_way = _in_the_way(root, files)
     if in_the_way:                                       # git would stop at it too – but only once there is a note
         return Applied("kept", "in the way", in_the_way[0])
+    lock = other_git(root)
+    if lock:                                             # else all would be written, and taken back again
+        return Applied("kept", "git", lock)
     note = {"old": old, "new": commit,
             "had": [p for p, old_id, _new in files if not old_id and os.path.lexists(os.path.join(root, p))],
             "no_dirs": sorted(d for d in _new_dirs(files) if not os.path.lexists(os.path.join(root, d)))}
     if not _write_note(root, note):
         return Applied("kept", "error", NOTE_FILE)
     if not _hold(root):
-        return Applied("kept" if _drop_note(root) else "broken", "git")
+        return Applied("kept" if _drop_note(root) else "broken", "git", other_git(root) or LOCKS[0])
     try:
         r = _merge_held(root, note)
         if (r.state, r.reason) == ("kept", "error"):
-            in_the_way = _in_the_way(root, files)        # it came meanwhile
-        return Applied("kept", "in the way", in_the_way[0]) if in_the_way else r
+            in_the_way, lock = _in_the_way(root, files), other_git(root)           # it came meanwhile
+            if in_the_way or lock:
+                return Applied("kept", *(("in the way", in_the_way[0]) if in_the_way else ("git", lock)))
+        return r
     finally:
         if not os.path.lexists(_in_git(root, RUN_FILE)):     # else its git still runs: the lock stays with it
             _let_go(root)
@@ -690,7 +711,8 @@ def _merge_held(root: str, note: dict) -> Applied:
         if _at(root, new) and _clean(root):
             return Applied("done" if _drop_note(root) else "broken")
     _drop_index(root)
-    return Applied("kept" if _restore(root, note) and _drop_note(root) else "broken", "error", out)
+    whole = _restore(root, note) or _untouched(root, note)
+    return Applied("kept" if whole and _drop_note(root) else "broken", "error", out)
 
 
 def apply(root: str, commit: str) -> Applied:
@@ -752,9 +774,10 @@ def main(argv) -> int:
         print("usage: python -m fogtranslate.update --repair")
         return 2
     left = repair(ROOT, 60, lambda: print("Another Fog Translate is updating this folder - waiting ...", flush=True))
-    if left and other_git(ROOT):
-        print("Another git program is working in this folder (.git\\index.lock). Please end it first. "
-              "If none is running, see below.")
+    lock = left and other_git(ROOT)
+    if lock:
+        print("Another git program is working in this folder. Please end it first. "
+              "If none is running: restart the PC, then delete .git\\%s." % lock.replace("/", "\\"))
     return 1 if left else 0
 
 

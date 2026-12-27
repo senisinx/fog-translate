@@ -47,7 +47,7 @@ class UpdateFlow:
         "moved": N_("The update is not the one that was checked any more – please check for updates again."),
         "busy": N_("Another Fog Translate is updating this folder right now – please try again in a moment."),
         "git": N_("Another git program is working in the program folder. Close it, then check for updates again. If none is "
-                  "running: restart the PC, then delete the file .git\\index.lock."),
+                  "running: restart the PC, then delete the file .git\\%s."),
         "in the way": N_("Cannot update: the update brings \"%s\", and something of that name is in the program folder already. "
                          "Please move it away or rename it, then check for updates again."),
         "error": N_("Update check failed (no connection to GitHub?)."),
@@ -238,7 +238,10 @@ class UpdateFlow:
         elif c.state == "newer":
             self._say(tr("Version %s is available (installed: %s).") % (c.remote_version, __version__))
         else:
-            self._say(tr(self.UPDATE_TEXT.get(c.state, c.state)))
+            if c.state == "git":
+                self._say(self._git_text(c.detail), 60)
+            else:
+                self._say(tr(self.UPDATE_TEXT.get(c.state, c.state)))
             self._note_update(c.state)
         self._update_button()
         log.info("Update-Prüfung: %s", c.state)
@@ -324,14 +327,19 @@ class UpdateFlow:
         log.info("Update: Setup gestartet, Programm endet")
         self.quit()
 
+    def _git_text(self, lock: str) -> str:
+        """``lock``: the file in .git, as update.py names it."""
+        return tr(self.UPDATE_TEXT["git"]) % lock.replace("/", "\\")
+
     def _update_is_broken(self):
         """The folder may hold two versions (update.py could not take it back): no restart, what to do instead. The next
         click tries again; start.bat starts nothing until then."""
         from . import update
         self._say(tr("Update incomplete"), 600)
         text = tr(self.UPDATE_BROKEN)
-        if update.other_git():
-            text = tr(self.UPDATE_TEXT["git"]) + "\n\n" + text
+        lock = update.other_git()
+        if lock:
+            text = self._git_text(lock) + "\n\n" + text
         box = self._broken_box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Warning)
         box.setWindowTitle(tr("Update incomplete"))
@@ -353,7 +361,10 @@ class UpdateFlow:
             self._update_button()
             text = self.UPDATE_TEXT.get(r.reason) if r.reason != "error" else None
             text = tr(text) if text else tr("Update failed (see log).")
-            self._say(text % r.detail if r.reason == "in the way" else text, 60 if r.reason == "git" else 15)
+            if r.reason == "git":
+                self._say(self._git_text(r.detail), 60)
+            else:
+                self._say(text % r.detail if r.reason == "in the way" else text, 15)
             log.warning("Update: nicht installiert (%s: %s)", r.reason, r.detail)
             return
         log.info("Update installiert, Neustart")
