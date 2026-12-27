@@ -46,11 +46,25 @@ def paused(learnt=(), **kw):
 @pytest.mark.parametrize("picture", [chat, no_line])
 def test_a_message_that_waits_is_not_pushed_out_by_a_match(picture):
     p, img = paused(), picture(1)
-    assert p.look(img, 6 if picture is no_line else 1) <= 1
-    if picture is chat:
-        return                                       # the entry line ends the pause: nothing has to wait
+    if picture is chat:                              # the entry line ends the pause: nothing has to wait
+        assert p.look(img, 3) == 1 and shown_in(p.worker.sent[1], img, (30, 60))
+        return
+    assert p.look(img, 6) == 0
     for k in range(20):
         p.look(round_picture(k + 1), 3)
+        if len(p.worker.sent) > 1:
+            break
+    assert shown_in(p.worker.sent[1], img, (30, 60))
+
+
+def test_a_message_seen_shorter_than_the_match_before_it_is_not_pushed_out_first():
+    """The newest pictures stay as they always did: what stays longer comes on top of them."""
+    p, img = paused(), no_line(1)
+    for k in range(4):
+        p.look(round_picture(k + 1), 4)
+    p.look(img, 2)
+    for k in range(12):
+        p.look(round_picture(k + 100), 4)
         if len(p.worker.sent) > 1:
             break
     assert shown_in(p.worker.sent[1], img, (30, 60))
@@ -65,17 +79,17 @@ def test_a_picture_with_the_entry_line_goes_last():
     p.look(img, 3)
     for k in range(12):
         p.look(round_picture(k + 1), 5)
-    assert p.worker.sent == [] and len(p.e._backlog) == en.BACKLOG_MAX
+    assert p.worker.sent == [] and len(p.e._backlog) == en.BACKLOG_MAX + en.SAVED_MAX
     p.t = 61.0
     p.look(round_picture(99), 1)
     assert shown_in(p.worker.sent[0], img, (30, 90))
 
 
-def test_no_more_pictures_wait_than_before():
+def test_only_so_many_pictures_wait():
     p = paused()
     for k in range(9):
         p.look(round_picture(k + 1), 3)
-        assert len(p.e._backlog) == len(p.e._seen) <= en.BACKLOG_MAX
+        assert len(p.e._backlog) == len(p.e._seen) <= en.BACKLOG_MAX + en.SAVED_MAX
 
 
 def test_what_waited_for_another_area_leaves_nothing_behind():
@@ -121,11 +135,42 @@ def test_it_is_the_whole_area_even_when_only_a_new_line_was_sent():
     assert p.look(chat(4), 8, reads=True) == 1 and p.worker.sent[-1].shape[0] == 407 * 2
 
 
+def test_the_second_look_is_at_the_text_that_was_sent():
+    """More lines came while the request waited for its turn: the second look goes by them, not by the first of them."""
+    p = Play([RESULT])
+    p.s["min_gap_s"] = 5
+    assert p.look(chat(1), 3, reads=True) == 1
+    p.look(chat(2), 3)
+    assert p.look(chat(3), 40) == 2
+    assert [s.shape[:2] for s in p.worker.sent[1:]] == [(407, 606), (814, 1212)]
+
+
+def test_a_line_that_comes_while_the_request_is_under_way_takes_the_unread_ones_along():
+    p = Play([RESULT])
+    p.answer = lambda reads: None                    # a slow service
+    p.look(chat(3), 3)
+    p.worker.busy = True
+    p.look(chat(4), 6)
+    assert p.e._pending.shape[0] < 407               # only the strip with the new line waits
+    p.worker.busy = False
+    Play.answer(p, False)
+    p.look(chat(4), 8)
+    assert len(p.worker.sent) == 2 and p.worker.sent[1].shape[:2] == (814, 1212)
+
+
+def test_the_pause_is_skipped_once_until_a_message_was_read():
+    """The entry line is there, nothing is ever read, and new text keeps coming: as many requests as before FTR-0018."""
+    p = Play([RESULT])
+    for k in range(200):
+        p.look(chat(2 + k % 7, seed=k), 3)
+    assert 8 <= len(p.worker.sent) <= 11
+
+
 def test_a_new_message_takes_the_unread_one_along():
     """One request for both, with the whole area – and the unread text has had its second look with it."""
     p = Play([RESULT])
     assert p.look(chat(3), 3, reads=True) == 1 and p.look(chat(4), 3) == 1
-    assert p.look(chat(5), 12) == 1 and p.worker.sent[-1].shape[0] >= 407
+    assert p.look(chat(5), 12) == 1 and p.worker.sent[-1].shape[0] == 814
     p.t += 60
     assert p.look(chat(5), 60) == 0
 
@@ -158,7 +203,7 @@ def test_a_match_costs_no_more_requests_than_before():
     """Never learnt, no black gap: pictures that change all the time. The engine sent 11 in these five minutes before FTR-0018 too."""
     p = Play()
     n = sum(p.look(round_picture(k), 4) for k in range(150))
-    assert n <= 11, n
+    assert 8 <= n <= 11, n
 
 
 def test_a_still_picture_of_the_game_costs_one_request_more():

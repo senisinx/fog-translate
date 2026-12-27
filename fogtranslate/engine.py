@@ -20,7 +20,8 @@ from .translate import Result, TranslateError
 log = logging.getLogger(__name__)
 KEEP_SHOWN = 6
 KEEP_AT = 0.35                   # scrolled this share of the area since the last kept picture → keep another one
-BACKLOG_MAX = 4                  # kept pictures waiting for the next request (more: see ``_keep``)
+BACKLOG_MAX = 4                  # kept pictures waiting for the next request: the newest ones …
+SAVED_MAX = 2                    # … and of those pushed out the ones most likely to be the chat (``_keep``)
 READ_HEIGHT = 1440               # window height at which the chat was read well: text of a smaller window is enlarged …
 LARGEST = 3.0                    # … to the size it has there, at most this many times
 AGAIN_SCALE = 2.0                # text nothing was read in goes out once more, this much larger
@@ -70,6 +71,10 @@ class Engine:
         self._backlog: list = []     # earlier pictures whose lines may have scrolled out of the current one
         self._seen: list = []        # … for each of them: (chat for certain, looks it was on screen)
         self._seen_now = (False, 0)  # … and for the pending one
+        self._text = None            # text of the pending picture
+        self._second = False         # the pending picture is the second look at text nothing was read in
+        self._hurry = False          # … and does not wait for the end of the pause after an empty answer
+        self._hurried = False        # that happened since a message was last read
         self._under_way = None       # text of the newest picture in the request under way
         self._unread = None          # text the last answer found no message in: goes out once more
         self._again = None           # the text that had this second look last
@@ -169,40 +174,45 @@ class Engine:
             if far:
                 self._keep(img, mask, sure)  # the unsent picture goes to the backlog, this one is the new one
             else:
-                if fired:
-                    self._pending = img      # still shows the unsent lines (moved less than KEEP_AT)
+                if self._still_unread(mask):         # came while the request was under way: the whole area, not its strip
+                    self._pending, self._text = img, mask
+                    self._look_again(sure)
+                elif fired:
+                    self._pending, self._text = img, mask    # still shows the unsent lines (moved less than KEEP_AT)
                 self._seen_now = (self._seen_now[0] or sure, self._seen_now[1] + 1)
             self._try_send()
             return
         if fired:
             top = self.gate.crop_top
-            if self._unread is not None:     # lines nothing was read in: the whole area, that is their second look
-                top, self._unread, self._again = 0, None, mask
-                self._no_pause(sure)
+            if self._still_unread(mask):     # lines nothing was read in: the whole area, that is their second look
+                top = 0
+                self._look_again(sure)
             self._pending = img[top:] if 0 < top < img.shape[0] - 8 else img     # only the new lines
-            self._ref = mask
+            self._ref = self._text = mask
             self._seen_now = (sure, 1)
         elif far:
             self._keep(img, mask, sure)      # a request is under way or the text never settles
-        elif self._ask_again(img, mask, sure):
-            return
+        elif self._unread is not None and not differs(self._unread, mask) and self._can_send(self.clock(), self._may_hurry(sure)):
+            self._pending, self._ref, self._text, self._seen_now = img, mask, mask, (sure, 1)
+            self._look_again(sure)
+            self.gate.mark_sent(mask)
         self._try_send()
 
-    def _ask_again(self, img, mask, sure: bool) -> bool:
-        """FTR-0018: an answer without any message, and the text it was asked about is still there: it goes out once more –
-        the whole area, larger. Once per text, and it counts like every request. With the entry line there it does not wait
-        for the end of the pause; without it this may be a picture of the game, which is mostly gone by then."""
-        t = self.clock()
-        if self._unread is None or differs(self._unread, mask):
-            return False
-        self._no_pause(sure)
-        if not self._can_send(t):
-            return False
-        self._again, self._unread = self._unread, None
-        self._pending, self._ref = img, mask
-        self.gate.mark_sent(mask)
-        self._try_send(again=True)
-        return True
+    def _still_unread(self, mask) -> bool:
+        """Whether the text an answer found no message in is still (partly) there."""
+        return self._unread is not None and (not differs(self._unread, mask) or scroll_shift(self._unread, mask) is not None)
+
+    def _may_hurry(self, sure: bool) -> bool:
+        """The second look at the chat itself does not wait for the end of the pause after an empty answer – once until a
+        message was read, so that the pause keeps saving requests."""
+        return sure and not self._hurried
+
+    def _look_again(self, sure: bool):
+        """FTR-0018: the pending picture shows text an answer found no message in. It goes out once more – the whole area,
+        larger. Once per text, and it counts like every request. Without the entry line it waits for the end of the pause:
+        it may be a picture of the game, which is mostly gone by then."""
+        self._second, self._hurry = True, self._may_hurry(sure)
+        self._unread = None
 
     def _read(self, img, box, game) -> tuple[bool | None, bool]:
         """(fired, line): whether the picture should be sent – None when it does not show the chat – and whether the
@@ -322,11 +332,6 @@ class Engine:
         shift = scroll_shift(ref, mask)
         return shift is None or shift >= KEEP_AT * height
 
-    def _no_pause(self, sure: bool):
-        """The one second look at the chat itself does not wait for the end of the pause after an empty answer."""
-        if sure and self._empty_at is not None:
-            self._not_before = min(self._not_before, self.clock())
-
     def _forget(self):
         """Drop what waits to be sent and what counts as sent: pictures of another size cannot be stacked."""
         self.gate.reset()
@@ -335,8 +340,9 @@ class Engine:
         self._probing = False
 
     def _drop_waiting(self):
-        self._pending = None
+        self._pending = self._text = None
         self._backlog, self._seen, self._seen_now = [], [], (False, 0)
+        self._second = self._hurry = False
 
     @_locked
     def new_area(self):
@@ -371,18 +377,19 @@ class Engine:
         self.status, self.error = "error", error.kind
 
     def _keep(self, img, mask, sure: bool = False):
-        """The unsent picture moves to the backlog, the current one becomes the pending one. Too many: one goes that is not
-        the chat for certain, and of those the one that was on screen the shortest (the oldest of equals). FTR-0018: it was
-        always the oldest – a message that waited for the end of a pause was pushed out by a match and never read."""
+        """The unsent picture moves to the backlog, the current one becomes the pending one. The newest ``BACKLOG_MAX`` stay as
+        always. FTR-0018: a message that waited for the end of a pause was pushed out by a match and never read – so of the
+        older ones ``SAVED_MAX`` stay too: with the entry line first, then those on screen the longest, then the oldest."""
         if self._pending is not None:
             self._backlog.append(self._pending)
             self._seen.append(self._seen_now)
-            if len(self._backlog) > BACKLOG_MAX:
-                n = min(range(len(self._seen)), key=self._seen.__getitem__)
+            if len(self._backlog) > BACKLOG_MAX + SAVED_MAX:
+                n = min(range(SAVED_MAX + 1), key=lambda i: (self._seen[i], -i))
                 del self._backlog[n], self._seen[n]
         self._pending = img
         self._seen_now = (sure, 1)
-        self._ref = mask
+        self._ref = self._text = mask
+        self._hurry = False                  # that was for the picture that waited until now
         self.gate.mark_sent(mask)
 
     def _stacked(self, scale: float = 1.0):
@@ -393,30 +400,35 @@ class Engine:
             return self._pending
         return stack_parts(self._backlog + [self._pending], want=max(1.0, scale))
 
-    def _can_send(self, t: float) -> bool:
+    def _can_send(self, t: float, hurry: bool = False) -> bool:
+        """``hurry``: a pause after an empty answer does not count, one after an error or a reached limit does."""
         gap = max(float(self.settings["min_gap_s"]), SERVICE_GAP_S.get(self.settings["service"], 0.0))
-        return not (self.worker.busy or t - self._last_request < gap or t < self._not_before)
+        paused = t < self._not_before and not (hurry and self._empty_at is not None)
+        return not (self.worker.busy or t - self._last_request < gap or paused)
 
-    def _try_send(self, again: bool = False):
+    def _try_send(self):
         if self._pending is None:
             return
         t = self.clock()
-        if not self._can_send(t):
+        if not self._can_send(t, self._hurry):
             return
         day = self.now().strftime("%Y-%m-%d")
         if self.settings.requests_today(day) + self._open >= int(self.settings["daily_cap"]):
             self.status = "cap"
             self._drop_waiting()
             return
-        scale = text_scale(self._where[1] if self._where else READ_HEIGHT) * (AGAIN_SCALE if again else 1.0)
+        scale = text_scale(self._where[1] if self._where else READ_HEIGHT) * (AGAIN_SCALE if self._second else 1.0)
         picture = enlarge(self._stacked(scale), scale)
         waited = len(self._backlog)
         if self.worker.submit(picture):
             self._open += 1
             self.last_sent = picture
             self._last_request = t
+            again, self._under_way = self._second, self._text
+            if again:
+                self._again = self._text
+                self._hurried = self._hurried or self._hurry
             self._drop_waiting()
-            self._under_way = self._ref
             self.status = "asking"
             self._asked, self._probe, self._probing = self._spot, self._probing, False
             known = self._where and field.places(self.settings["chat_field"], self._where[0])
@@ -450,6 +462,7 @@ class Engine:
         self.error = ""
         if outcome.lines:
             self._empty = 0
+            self._hurried = False
             self._learn()
         else:
             # the service found no message in what was sent: whatever the area shows, asking again at once only
