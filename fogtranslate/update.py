@@ -3,17 +3,20 @@
 * Installed with ``git clone``: ``git fetch`` of ``main`` from GitHub, then a fast-forward only (never with own
   changes, another branch or own commits) and a restart through ``start.bat``, which installs changed packages
   (``deps.py``). FTR-0012: ``check`` names the commit it looked at; ``apply`` looks at everything again and takes that
-  commit or nothing – hours may lie between the two clicks.
+  commit or nothing – hours may lie between the two clicks. An update that breaks off is taken back (.git holds a note
+  until the folder is whole again); where that does not work, it is said and nothing starts from two versions.
 * Installed from a ZIP: reads the version from GitHub (``raw.githubusercontent.com``) and offers the download page.
 Nothing is sent about the user; no account, no token.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 
 from . import __version__
@@ -29,6 +32,17 @@ OLD_OWNER = "sarujansa"                                # the account's name befo
 OLD_ORIGIN = re.compile(r"(?i)^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
                         + OLD_OWNER + r"/fog-translate(?:\.git)?/?$")
 GIT_TIMEOUT_S = 60
+# The merge only writes files that are here already: nothing to wait for but the disk and the virus scanner, and breaking
+# it off halfway is the worst outcome – so far beyond any slow disk; it only ends a git that hangs.
+MERGE_TIMEOUT_S = 600
+GIT_WAIT_S = 10                                        # for a git that outlived its updater to come to its end
+# all in .git: deleting .venv, the usual first aid, does not lose them
+NOTE_FILE = "fogtranslate-update.json"                 # start.bat looks for this name too
+LOCK_FILE = "fogtranslate.lock"                        # one update, repair or pip at a time (deps.py; ZIP: in .venv)
+OWN_INDEX = "fogtranslate-index"                       # the index git's merge works on meanwhile
+RUN_FILE = "fogtranslate-git.run"                      # held open by the git of the merge for as long as it runs
+MARK = b"Fog Translate update\n"                       # what .git/index.lock says meanwhile (git's own never say that)
+ELSEWHERE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE")
 MAX_BYTES = 64 * 1024
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0        # CREATE_NO_WINDOW
@@ -37,7 +51,7 @@ FULL_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 @dataclass
 class Check:
-    state: str              # current | behind | ahead | dirty | branch | newer (ZIP) | error
+    state: str              # current | behind | ahead | dirty | branch | newer (ZIP) | busy | broken | error
     behind: int = 0
     remote_version: str = ""
     detail: str = ""
@@ -46,8 +60,8 @@ class Check:
 
 @dataclass
 class Applied:
-    state: str              # done | kept (the version that was there, whole)
-    reason: str = ""        # kept: branch | dirty | ahead | moved (look again) | error
+    state: str              # done | kept (the version that was there, whole) | broken (nobody knows: start nothing)
+    reason: str = ""        # branch | dirty | ahead | moved (look again) | busy | git (another one works) | running | error
     detail: str = ""
 
 
@@ -70,13 +84,29 @@ def is_git_checkout(root: str = ROOT) -> bool:
     return os.path.isdir(os.path.join(root, ".git")) and shutil.which("git") is not None
 
 
+def _run(root: str, *args: str, timeout: float = GIT_TIMEOUT_S, raw: bool = False, index: str = "", stdin=None):
+    """(exit code, what git said); ``raw``: its output as the bytes it is, for the content of a file; ``index``: the file
+    to work on instead of .git/index (its lock is then beside that one)."""
+    env = {k: v for k, v in os.environ.items() if k.upper() not in ELSEWHERE}
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    if index:
+        env["GIT_INDEX_FILE"] = os.path.abspath(index)
+    text = {} if raw else {"text": True, "encoding": "utf-8", "errors": "replace"}
+    try:
+        out = subprocess.run(["git", "-c", "core.hooksPath=", "-C", root, *args], capture_output=True, stdin=stdin,
+                             timeout=timeout, env=env, creationflags=_NO_WINDOW, **text)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+    if raw:
+        return out.returncode, out.stdout
+    return out.returncode, (out.stdout if out.returncode == 0 else out.stderr or out.stdout).strip()
+
+
 def _git(root: str, *args: str) -> str:
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
-    out = subprocess.run(["git", "-c", "core.hooksPath=", "-C", root, *args], capture_output=True, text=True,
-                         timeout=GIT_TIMEOUT_S, env=env, creationflags=_NO_WINDOW)
-    if out.returncode != 0:
-        raise RuntimeError((out.stderr or out.stdout).strip().splitlines()[-1:] or ["git"])
-    return out.stdout.strip()
+    code, out = _run(root, *args)
+    if code != 0:
+        raise RuntimeError(out.splitlines()[-1:] or ["git"])
+    return out
 
 
 def check(root: str = ROOT, git=None, fetch_version=None) -> Check:
@@ -84,6 +114,9 @@ def check(root: str = ROOT, git=None, fetch_version=None) -> Check:
     if git is None:
         if not is_git_checkout(root):
             return _check_zip(fetch_version)
+        left = repair(root, 2)                          # before "dirty": half an update is not the user's change
+        if left:
+            return Check(left)
         git = lambda *a: _git(root, *a)                 # noqa: E731
     try:
         if git("rev-parse", "--abbrev-ref", "HEAD") != BRANCH:
@@ -133,16 +166,420 @@ def _problem(root: str, commit: str) -> str:
     return ""
 
 
-def apply(root: str, commit: str) -> Applied:
-    """Fast-forward to ``commit``, the one ``check`` found – or nothing is changed."""
+# ------------------------------------------------------------------ FTR-0012: whole, or taken back (as in Fog Scout)
+# git writes the files of the new version one after the other and only then moves HEAD: when it cannot write one (another
+# program has it open) or is ended, the folder holds two versions. So a note says from before the merge until the folder is
+# checked which versions are involved. Taken back is only what the update itself did: a file with exactly the content of
+# the new version, or one that is missing although the folder was clean right before. No "reset --hard", no "clean":
+# whatever else is there may be the user's.
+#
+# git locks its index with .git/index.lock, and an ended git leaves the file behind. Whose it is, neither its age nor its
+# time can say (a "git commit" with its editor open holds it for hours). So the update makes that file itself, with MARK in
+# it, and git's merge works on a copy of the index. A lock with MARK is ours for certain; any other one stays.
+def _in_git(root: str, name: str) -> str:
+    return os.path.join(root, ".git", name)
+
+
+def _lock(root: str, wait: float = 0.0, waiting=None):
+    """The open lock file (closing it, or the end of the process however it comes, gives it back), or None when another
+    one kept it for ``wait`` seconds; ``waiting()`` is called once before the first pause. In .venv for a folder without
+    .git (ZIP: only deps.py needs it there). OSError: there can be no such file."""
+    place = ".git" if os.path.isdir(os.path.join(root, ".git")) else ".venv"
+    fh = open(os.path.join(root, place, LOCK_FILE), "a+b")
+    end = time.monotonic() + wait
+    while True:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fh
+        except OSError:
+            if time.monotonic() >= end:
+                fh.close()
+                return None
+        if waiting:
+            waiting()
+            waiting = None
+        time.sleep(0.2)
+
+
+def pending(root: str = ROOT) -> bool:
+    """An update has begun here and nobody has said yet that the folder is whole."""
+    return os.path.lexists(_in_git(root, NOTE_FILE))
+
+
+def _patiently(act) -> bool:
+    """``act()``, a few times: a virus scanner holds a file just written for a moment."""
+    for pause in (0.1, 0.3, 0.6, 1, 0):
+        try:
+            act()
+            return True
+        except FileNotFoundError:
+            return False
+        except OSError:
+            time.sleep(pause)
+    return False
+
+
+def _write_note(root: str, note: dict) -> bool:
+    path = _in_git(root, NOTE_FILE)
     try:
-        problem = _problem(root, commit)
-        if problem:
-            return Applied("kept", problem)
-        _git(root, "merge", "--ff-only", "--quiet", commit)
-        return Applied("done")
+        with open(path + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(note, fh)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(path + ".tmp", path)
+        return True
+    except OSError:
+        return False
+
+
+def _read_note(root: str):
+    """What the note says; None: there is none; {}: there is one, but it cannot be used."""
+    try:
+        with open(_in_git(root, NOTE_FILE), encoding="utf-8") as fh:
+            note = json.load(fh)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {}
+    good = (isinstance(note, dict)
+            and all(isinstance(note.get(k), str) and FULL_ID.fullmatch(note[k]) for k in ("old", "new"))
+            and all(isinstance(note.get(k), list) and all(isinstance(x, str) for x in note[k]) for k in ("had", "no_dirs")))
+    return note if good else {}
+
+
+def _drop_note(root: str) -> bool:
+    return _patiently(lambda: os.remove(_in_git(root, NOTE_FILE))) or not pending(root)
+
+
+def _clean(root: str) -> bool:
+    """Files and index as in HEAD (files git does not know do not count)."""
+    return all(_run(root, "diff", *args, "--quiet", "HEAD")[0] == 0 for args in ((), ("--cached",)))
+
+
+def _at(root: str, commit: str) -> bool:
+    return (_run(root, "symbolic-ref", "--quiet", "HEAD") == (0, "refs/heads/" + BRANCH)
+            and _run(root, "rev-parse", "HEAD") == (0, commit))
+
+
+def _changed_files(root: str, old: str, new: str):
+    """[(path, its id in old, its id in new)] – "" where the version has no such file; None: git could not say."""
+    code, out = _run(root, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", old, new)
+    if code != 0:
+        return None
+    if not out.startswith(":"):                             # nothing (or only a warning): no file differs
+        return []
+    parts, files = out.split("\0"), []
+    for info, path in zip(parts[::2], parts[1::2]):
+        modes, ids = info.lstrip(":").split()[:2], info.split()[2:4]
+        if len(ids) != 2 or not all(FULL_ID.fullmatch(i) for i in ids) or not path:
+            return None
+        if any(m not in ("000000", "100644", "100755") for m in modes):          # a link, a submodule: not ours to redo
+            ids = ["?", "?"]
+        files.append((path, *("" if not i.strip("0") else i for i in ids)))
+    return files
+
+
+def _new_dirs(files) -> set:
+    """The folders the files only the new version has lie in."""
+    dirs = set()
+    for path, old_id, _new in files:
+        while not old_id and (path := os.path.dirname(path)):
+            dirs.add(path)
+    return dirs
+
+
+def _ours(root: str, path: str) -> bool:
+    """``path`` lies in the program folder as written: not outside, not in .git, not behind a link or junction."""
+    parts = path.split("/")
+    if any(p in ("", ".", "..") or "\\" in p or ":" in p for p in parts) or parts[0].lower() == ".git":
+        return False
+    here = os.path.join(os.path.realpath(root), *parts[:-1])
+    real = os.path.realpath(os.path.join(root, *parts[:-1]))
+    return os.path.normcase(real) == os.path.normcase(here)
+
+
+def _content_id(root: str, path: str) -> str:
+    """The id git would give the file as it is now (line endings turned back as for a commit); "" = no file there,
+    "?" = something else, or it cannot be read, or it is not ours to touch."""
+    full = os.path.join(root, path)
+    if not _ours(root, path):
+        return "?"
+    if not os.path.lexists(full):
+        return ""
+    if os.path.islink(full) or not os.path.isfile(full):
+        return "?"
+    code, out = _run(root, "hash-object", "--path=" + path, full)
+    return out if code == 0 and FULL_ID.fullmatch(out) else "?"
+
+
+def _put_back(root: str, note: dict, path: str, old_id: str, new_id: str):
+    """One file as the old version has it: False = left as it is (not the update's doing), None = it was like that."""
+    now = _content_id(root, path)
+    if now == old_id or (not old_id and path in note["had"]):
+        return None
+    if now not in ("", new_id) or "?" in (now, old_id):
+        return False
+    full = os.path.join(root, path)
+    if not old_id:
+        return _content_id(root, path) == now and _patiently(lambda: os.remove(full))
+    code, data = _run(root, "cat-file", "--filters", "%s:%s" % (note["old"], path), raw=True)   # with this folder's line ends
+    if code != 0:
+        return False
+    new_file = _in_git(root, OWN_INDEX + ".file")
+    try:
+        with open(new_file, "wb") as fh:
+            fh.write(data)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+    except OSError:
+        return False
+    # once more right before: it may have been saved meanwhile. A missing one: rename never replaces a file on Windows
+    done = _content_id(root, path) == now and _patiently(
+        lambda: os.replace(new_file, full) if now else os.rename(new_file, full))
+    if not done:
+        _patiently(lambda: os.remove(new_file))
+    return done
+
+
+def _marked(root: str) -> bool:
+    try:
+        with open(_in_git(root, "index.lock"), "rb") as fh:
+            return fh.read(len(MARK) + 1) == MARK
+    except OSError:
+        return False
+
+
+def other_git(root: str = ROOT) -> bool:
+    """Another git has the index locked (or left its lock behind)."""
+    return os.path.lexists(_in_git(root, "index.lock")) and not _marked(root)
+
+
+def _hold(root: str) -> bool:
+    """git's lock on the index is ours now, or still is (an update that broke off); False: another git has it. Only with
+    ``_lock`` held, so there is no second updater. The file appears whole or not at all, and never over one."""
+    if _marked(root):
+        return True
+    new, lock = _in_git(root, OWN_INDEX + ".mark"), _in_git(root, "index.lock")
+    try:
+        with open(new, "wb") as fh:
+            fh.write(MARK)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if sys.platform == "win32":
+            os.rename(new, lock)                             # never replaces a file there
+        else:
+            os.link(new, lock)
+    except OSError:
+        pass
+    try:
+        os.remove(new)
+    except OSError:
+        pass
+    return _marked(root)
+
+
+def _let_go(root: str) -> None:
+    if _marked(root):
+        _patiently(lambda: os.remove(_in_git(root, "index.lock")))
+
+
+def _run_merge(root: str, new: str):
+    """git's merge on the copy of the index. It gets RUN_FILE as its input, which it never reads: Windows does not let
+    anybody delete a file that is open, so ``_git_ended`` sees whether it – or the git behind cmd\\git.exe, which goes on
+    when only that one is ended – still runs, even when this updater does not any more."""
+    index = _in_git(root, OWN_INDEX)
+    try:
+        shutil.copy2(_in_git(root, "index"), index)          # with its time: git compares files with it
+        with open(_in_git(root, RUN_FILE), "wb") as fh:
+            if sys.platform != "win32":
+                import fcntl
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return _run(root, "merge", "--ff-only", "--quiet", new, timeout=MERGE_TIMEOUT_S, index=index, stdin=fh)
+    except OSError as e:
+        return 1, str(e)
+
+
+def _git_ended(root: str) -> bool:
+    """No git of a merge of ours runs any more. In doubt (the file cannot be deleted) it still does."""
+    path, end = _in_git(root, RUN_FILE), time.monotonic() + GIT_WAIT_S
+    while True:
+        try:
+            if sys.platform != "win32":
+                import fcntl
+                with open(path, "rb") as fh:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.remove(path)
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            if time.monotonic() >= end:
+                return False
+        time.sleep(0.1)
+
+
+def _take_index(root: str) -> bool:
+    """The copy becomes the index (in one step, as git does it)."""
+    return _patiently(lambda: os.replace(_in_git(root, OWN_INDEX), _in_git(root, "index")))
+
+
+def _drop_index(root: str) -> None:
+    """The copy and the lock beside it, which an ended git leaves behind."""
+    for end in ("", ".lock"):
+        _patiently(lambda: os.remove(_in_git(root, OWN_INDEX + end)))
+
+
+def _index(root: str, *args) -> None:
+    """git ``args`` on a copy of the index, which then takes its place: .git/index itself is locked, by us."""
+    _drop_index(root)
+    try:
+        shutil.copy2(_in_git(root, "index"), _in_git(root, OWN_INDEX))
+    except OSError:
+        return
+    if _run(root, *args, index=_in_git(root, OWN_INDEX))[0] == 0 or args[0] == "update-index":   # 1 there: a file differs
+        _take_index(root)
+    _drop_index(root)
+
+
+def _restore(root: str, note: dict) -> bool:
+    """Back to the old version of ``note``, with the index held: is the folder exactly that now?"""
+    old, new = note["old"], note["new"]
+    files = _changed_files(root, old, new) if _at(root, old) else None    # moved on or switched: not for us to turn back
+    if files is None:
+        return False
+    files.sort(key=lambda f: os.path.basename(f[0]) != ".gitattributes")          # it says how the others are written
+    done = [_put_back(root, note, *f) for f in files]
+    for name in sorted(_new_dirs(files) & set(note["no_dirs"]), key=len, reverse=True):
+        if _ours(root, name + "/x"):
+            try:
+                os.rmdir(os.path.join(root, name))          # only an empty one
+            except OSError:
+                pass
+    _index(root, "update-index", "-q", "--refresh")
+    return False not in done and _clean(root) and _at(root, old)
+
+
+def _untouched(root: str, note: dict) -> bool:
+    """The folder is whole at the old version, and no new file came: git's merge had not begun to write."""
+    files = _changed_files(root, note["old"], note["new"]) if _at(root, note["old"]) else None
+    return (files is not None and _clean(root)
+            and not any(os.path.lexists(os.path.join(root, p)) for p, old_id, _new in files
+                        if not old_id and p not in note["had"]))
+
+
+def _finish_earlier(root: str) -> bool:
+    """With ``_lock`` held: an update that never got to its end is taken back, or found to be whole. False = the folder
+    is still not one version for certain."""
+    note = _read_note(root)
+    if note is None:
+        if _marked(root) and _git_ended(root):               # it ended between its last two steps
+            _let_go(root)
+        return True
+    if not _git_ended(root):                                 # nothing is touched under its hands, its lock least of all
+        return False
+    held = _hold(root)
+    try:
+        return _tidy(root, note, held) and _drop_note(root)
+    finally:
+        if held:
+            _let_go(root)
+
+
+def _tidy(root: str, note: dict, held: bool) -> bool:
+    """``_finish_earlier`` with the index held – or not, when another git has it: then only looked at."""
+    code, at = _run(root, "rev-parse", "HEAD")
+    if code != 0 or not FULL_ID.fullmatch(at):
+        return False
+    if not note or at != note["old"]:
+        if note and held and at == note["new"] and _run(root, "diff", "--cached", "--quiet", note["old"])[0] == 0:
+            _index(root, "read-tree", at)                    # ended after the last file, before the index took its place
+            _index(root, "update-index", "-q", "--refresh")
+        return _clean(root)
+    if _restore(root, note) if held else _untouched(root, note):
+        return True
+    # the user works on a branch of their own there
+    return _run(root, "symbolic-ref", "--quiet", "HEAD") != (0, "refs/heads/" + BRANCH) and _clean(root)
+
+
+def repair(root: str = ROOT, wait: float = 0.0, waiting=None) -> str:
+    """Finish what an earlier update left: "" = the folder is whole (or there was nothing), "busy" = another one is at
+    it right now, "broken" = it is not certain to be one version – nothing may start or be installed from it."""
+    if not pending(root) and not _marked(root):
+        return ""
+    try:
+        lock = _lock(root, wait, waiting)
+    except OSError:
+        return "broken" if pending(root) else ""
+    if lock is None:
+        return "busy"
+    with lock:
+        return "" if _finish_earlier(root) else "broken"
+
+
+def _merge(root: str, commit: str) -> Applied:
+    """Fast-forward to ``commit``. What counts is the folder afterwards, not what git says: whole at the new version =
+    done; else back to the old one; else broken."""
+    old = _git(root, "rev-parse", "HEAD")
+    files = _changed_files(root, old, commit)
+    if files is None:
+        return Applied("kept", "error", "diff-tree")
+    note = {"old": old, "new": commit,
+            "had": [p for p, old_id, _new in files if not old_id and os.path.lexists(os.path.join(root, p))],
+            "no_dirs": sorted(d for d in _new_dirs(files) if not os.path.lexists(os.path.join(root, d)))}
+    if not _write_note(root, note):
+        return Applied("kept", "error", NOTE_FILE)
+    if not _hold(root):
+        return Applied("kept" if _drop_note(root) else "broken", "git")
+    try:
+        return _merge_held(root, note)
+    finally:
+        if not os.path.lexists(_in_git(root, RUN_FILE)):     # else its git still runs: the lock stays with it
+            _let_go(root)
+
+
+def _merge_held(root: str, note: dict) -> Applied:
+    new = note["new"]
+    problem = _problem(root, new)                            # nobody changes the index any more: the last look
+    if not problem and not _at(root, note["old"]):
+        problem = "moved"
+    if problem:
+        return Applied("kept" if _drop_note(root) else "broken", problem)
+    _drop_index(root)
+    _code, out = _run_merge(root, new)
+    if not _git_ended(root):
+        return Applied("broken", "running", out)
+    if _run(root, "rev-parse", "HEAD") == (0, new):          # whatever the branch: the index belongs to this commit
+        _take_index(root)
+        if _at(root, new) and _clean(root):
+            return Applied("done" if _drop_note(root) else "broken")
+    _drop_index(root)
+    return Applied("kept" if _restore(root, note) and _drop_note(root) else "broken", "error", out)
+
+
+def apply(root: str, commit: str) -> Applied:
+    """Fast-forward to ``commit``, the one ``check`` found – or the folder stays, or becomes again, what it was."""
+    if not os.path.isdir(os.path.join(root, ".git")):        # a worktree: its index and locks lie elsewhere
+        return Applied("kept", "error", ".git")
+    try:
+        lock = _lock(root, 2)
+        if lock is None:
+            return Applied("kept", "busy")
+        with lock:
+            if not _finish_earlier(root):
+                return Applied("broken")
+            problem = _problem(root, commit)
+            if problem:
+                return Applied("kept", problem)
+            if _at(root, commit):                            # someone else brought it: only the start is missing
+                return Applied("done")
+            return _merge(root, commit)
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as e:
-        return Applied("kept", "error", str(e))
+        return Applied("broken" if pending(root) else "kept", "error", "%s: %s" % (type(e).__name__, e))
 
 
 def _fetch_version_text() -> str:

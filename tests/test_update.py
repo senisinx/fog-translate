@@ -74,14 +74,27 @@ def test_the_check_moves_the_origin_before_it_fetches():
     assert ("remote", "set-url", "origin", update.REPO_URL + ".git") in g.calls
 
 
-def test_applying_is_fast_forward_only(monkeypatch):
+def test_applying_is_fast_forward_only(tmp_path, monkeypatch):
     """FTR-0012: to the commit that was checked, not to whatever origin/main is by now; the only thing that writes."""
     for fail, state in ((None, "done"), ("merge", "kept"), ("status", "kept")):
         g = FakeGit(fail=fail)
-        monkeypatch.setattr(update, "_git", lambda _root, *a, **_kw: g(*a))
-        assert update.apply("x", COMMIT).state == state
-        writes = [c for c in g.calls if c[0] not in ("rev-parse", "status", "merge-base", "rev-list")]
-        assert writes == ([] if fail == "status" else [("merge", "--ff-only", "--quiet", COMMIT)])
+        root = tmp_path / str(fail)
+        (root / ".git").mkdir(parents=True)
+        (root / ".git" / "index").touch()
+        g.answers.update({"symbolic-ref": "refs/heads/main", "diff-tree": ""})
+
+        def run(_root, *a, **_kw):
+            try:
+                out = g(*a)
+            except RuntimeError as e:
+                return 1, str(e)
+            merged = ("merge", "--ff-only", "--quiet", COMMIT) in g.calls and fail != "merge"
+            return 0, (COMMIT if merged else "a" * 40) if a == ("rev-parse", "HEAD") else out
+        monkeypatch.setattr(update, "_run", run)
+        assert update.apply(str(root), COMMIT).state == state
+        reads = ("rev-parse", "status", "merge-base", "rev-list", "symbolic-ref", "diff-tree", "diff", "update-index")
+        assert [c for c in g.calls if c[0] not in reads] == ([] if fail == "status" else
+                                                            [("merge", "--ff-only", "--quiet", COMMIT)])
 
 
 def test_a_zip_install_compares_the_version_on_github(monkeypatch):
