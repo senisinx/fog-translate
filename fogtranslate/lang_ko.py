@@ -208,4 +208,8 @@ T = {
     "This API key may not send requests – check its permissions at the service.": "이 API 키는 요청을 보낼 권한이 없습니다. 서비스 사이트에서 권한을 확인하세요.",
     "The settings could not be read – another program may be using the file. Nothing is saved until Fog Translate is started again.": "설정을 읽을 수 없습니다. 다른 프로그램이 파일을 사용 중일 수 있습니다. Fog Translate를 다시 시작할 때까지 아무것도 저장되지 않습니다.",
     "The update is not the one that was checked any more – please check for updates again.": "확인했던 업데이트가 더 이상 아닙니다 – 업데이트를 다시 확인하세요.",
+    "Update incomplete: the program files are not certain to be of one version. Nothing was changed that did not come from the update.\n\n1. Close programs that have files of the program folder open, then check for updates again.\n2. If this message stays: in the program folder, \"git status\" shows the files; \"git stash -u\" puts all changes aside, your own too (\"git stash pop\" brings them back). Then check for updates again.\n\nUntil then Fog Translate does not start again.": "업데이트가 완료되지 않았습니다: 프로그램 파일이 모두 같은 버전인지 확실하지 않습니다. 업데이트로 인한 것 외에는 아무것도 변경되지 않았습니다.\n\n1. 프로그램 폴더의 파일을 열어 둔 프로그램을 닫은 다음 업데이트를 다시 확인하세요.\n2. 이 메시지가 계속 나타나면: 프로그램 폴더에서 \"git status\"가 해당 파일을 보여 줍니다. \"git stash -u\"는 직접 변경한 내용을 포함해 모든 변경 사항을 따로 보관합니다(\"git stash pop\"으로 되돌릴 수 있음). 그런 다음 업데이트를 다시 확인하세요.\n\n그때까지 Fog Translate는 다시 시작되지 않습니다.",
+    "Another git program is working in the program folder (.git/index.lock). Please end it first, then check for updates again.": "다른 git 프로그램이 프로그램 폴더에서 작업 중입니다(.git/index.lock). 먼저 그 프로그램을 종료한 다음 업데이트를 다시 확인하세요.",
+    "Another Fog Translate is updating this folder right now – please try again in a moment.": "다른 Fog Translate가 지금 이 폴더를 업데이트하고 있습니다 – 잠시 후 다시 시도하세요.",
+    "Update incomplete": "업데이트가 완료되지 않음",
 }

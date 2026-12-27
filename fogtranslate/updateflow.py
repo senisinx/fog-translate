@@ -35,6 +35,7 @@ class UpdateFlow:
         self._agreed = ""            # "ask" (pop-up answered) | "auto": install without another click once downloaded
         self._offer_held = self._offer_told = False
         self._offer_box = None
+        self._broken_box = None      # the message after an update that left two versions
         self._offer_timer = QTimer(self, singleShot=True, interval=WAIT_MS, timeout=self._offer_due)
         self._update_note = ("", 0.0)    # the check's result on the button itself, until then (where the click was)
 
@@ -44,8 +45,19 @@ class UpdateFlow:
         "branch": N_("Cannot update: not on the \"main\" branch."),
         "ahead": N_("Cannot update: the program folder has its own commits."),
         "moved": N_("The update is not the one that was checked any more – please check for updates again."),
+        "busy": N_("Another Fog Translate is updating this folder right now – please try again in a moment."),
+        "git": N_("Another git program is working in the program folder (.git/index.lock). Please end it first, then check "
+                  "for updates again."),
         "error": N_("Update check failed (no connection to GitHub?)."),
     }
+
+    UPDATE_BROKEN = N_(
+        "Update incomplete: the program files are not certain to be of one version. Nothing was changed that did not come "
+        "from the update.\n\n"
+        "1. Close programs that have files of the program folder open, then check for updates again.\n"
+        "2. If this message stays: in the program folder, \"git status\" shows the files; \"git stash -u\" puts all changes "
+        "aside, your own too (\"git stash pop\" brings them back). Then check for updates again.\n\n"
+        "Until then Fog Translate does not start again.")
 
     def _update_button(self):
         """The button says what the next click does."""
@@ -213,7 +225,9 @@ class UpdateFlow:
 
     def _update_checked(self, c):
         self._update = c
-        if c.state == "behind":
+        if c.state == "broken":
+            self._update_is_broken()
+        elif c.state == "behind":
             self._say(tr("Update available (%d changes).") % c.behind)
         elif c.state == "newer":
             self._say(tr("Version %s is available (installed: %s).") % (c.remote_version, __version__))
@@ -304,12 +318,31 @@ class UpdateFlow:
         log.info("Update: Setup gestartet, Programm endet")
         self.quit()
 
+    def _update_is_broken(self):
+        """The folder may hold two versions (update.py could not take it back): no restart, what to do instead. The next
+        click tries again; start.bat starts nothing until then."""
+        from . import update
+        self._say(tr("Update incomplete"), 600)
+        text = tr(self.UPDATE_BROKEN)
+        if update.other_git():
+            text = tr(self.UPDATE_TEXT["git"]) + "\n\n" + text
+        box = self._broken_box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(tr("Update incomplete"))
+        box.setText(text)
+        box.open()
+
     def _update_apply(self):
         from . import update
         if self.running:
             self.toggle()
         found, self._update = self._update, None         # whatever comes of it: the next click looks again
         r = update.apply(update.ROOT, found.commit)
+        if r.state == "broken":
+            self._update_button()
+            self._update_is_broken()
+            log.error("Update: unvollständig, kein Neustart (%s: %s)", r.reason, r.detail)
+            return
         if r.state != "done":
             self._update_button()
             text = self.UPDATE_TEXT.get(r.reason) if r.reason != "error" else None

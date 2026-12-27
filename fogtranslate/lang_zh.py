@@ -208,4 +208,8 @@ T = {
     "This API key may not send requests – check its permissions at the service.": "此 API 密钥无权发送请求，请在服务网站检查其权限。",
     "The settings could not be read – another program may be using the file. Nothing is saved until Fog Translate is started again.": "无法读取设置 – 文件可能正被其他程序使用。重新启动 Fog Translate 之前不会保存任何内容。",
     "The update is not the one that was checked any more – please check for updates again.": "更新已不是之前检查的版本，请重新检查更新。",
+    "Update incomplete: the program files are not certain to be of one version. Nothing was changed that did not come from the update.\n\n1. Close programs that have files of the program folder open, then check for updates again.\n2. If this message stays: in the program folder, \"git status\" shows the files; \"git stash -u\" puts all changes aside, your own too (\"git stash pop\" brings them back). Then check for updates again.\n\nUntil then Fog Translate does not start again.": "更新未完成：无法确定程序文件是否都属于同一版本。除更新本身的文件外，没有更改任何内容。\n\n1. 关闭正在使用程序文件夹中文件的程序，然后重新检查更新。\n2. 如果此消息仍然出现：在程序文件夹中，“git status”会显示相关文件；“git stash -u”会暂存所有更改，包括您自己的更改（“git stash pop”可恢复）。然后重新检查更新。\n\n在此之前，Fog Translate 不会再次启动。",
+    "Another git program is working in the program folder (.git/index.lock). Please end it first, then check for updates again.": "另一个 git 程序正在程序文件夹中运行（.git/index.lock）。请先结束它，然后重新检查更新。",
+    "Another Fog Translate is updating this folder right now – please try again in a moment.": "另一个 Fog Translate 正在更新此文件夹，请稍后再试。",
+    "Update incomplete": "更新未完成",
 }

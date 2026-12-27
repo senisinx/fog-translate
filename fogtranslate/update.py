@@ -180,7 +180,7 @@ def _in_git(root: str, name: str) -> str:
     return os.path.join(root, ".git", name)
 
 
-def _lock(root: str, wait: float = 0.0, waiting=None):
+def one_at_a_time(root: str, wait: float = 0.0, waiting=None):
     """The open lock file (closing it, or the end of the process however it comes, gives it back), or None when another
     one kept it for ``wait`` seconds; ``waiting()`` is called once before the first pause. In .venv for a folder without
     .git (ZIP: only deps.py needs it there). OSError: there can be no such file."""
@@ -361,7 +361,7 @@ def other_git(root: str = ROOT) -> bool:
 
 def _hold(root: str) -> bool:
     """git's lock on the index is ours now, or still is (an update that broke off); False: another git has it. Only with
-    ``_lock`` held, so there is no second updater. The file appears whole or not at all, and never over one."""
+    ``one_at_a_time`` held, so there is no second updater. The file appears whole or not at all, and never over one."""
     if _marked(root):
         return True
     new, lock = _in_git(root, OWN_INDEX + ".mark"), _in_git(root, "index.lock")
@@ -473,8 +473,8 @@ def _untouched(root: str, note: dict) -> bool:
 
 
 def _finish_earlier(root: str) -> bool:
-    """With ``_lock`` held: an update that never got to its end is taken back, or found to be whole. False = the folder
-    is still not one version for certain."""
+    """With ``one_at_a_time`` held: an update that never got to its end is taken back, or found to be whole. False = the
+    folder is still not one version for certain."""
     note = _read_note(root)
     if note is None:
         if _marked(root) and _git_ended(root):               # it ended between its last two steps
@@ -512,7 +512,7 @@ def repair(root: str = ROOT, wait: float = 0.0, waiting=None) -> str:
     if not pending(root) and not _marked(root):
         return ""
     try:
-        lock = _lock(root, wait, waiting)
+        lock = one_at_a_time(root, wait, waiting)
     except OSError:
         return "broken" if pending(root) else ""
     if lock is None:
@@ -566,7 +566,7 @@ def apply(root: str, commit: str) -> Applied:
     if not os.path.isdir(os.path.join(root, ".git")):        # a worktree: its index and locks lie elsewhere
         return Applied("kept", "error", ".git")
     try:
-        lock = _lock(root, 2)
+        lock = one_at_a_time(root, 2)
         if lock is None:
             return Applied("kept", "busy")
         with lock:
@@ -609,3 +609,18 @@ def restart(root: str = ROOT) -> bool:
         return False
     os.startfile(bat)                                    # noqa: S606 – our own start.bat, absolute path
     return True
+
+
+def main(argv) -> int:
+    """``--repair``: called by start.bat when an update broke off (NOTE_FILE is there), before anything else starts."""
+    if argv != ["--repair"]:
+        print("usage: python -m fogtranslate.update --repair")
+        return 2
+    left = repair(ROOT, 60, lambda: print("Another Fog Translate is updating this folder - waiting ...", flush=True))
+    if left and other_git(ROOT):
+        print("Another git program is working in this folder (.git\\index.lock). Please end it first.")
+    return 1 if left else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

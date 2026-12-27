@@ -208,4 +208,8 @@ T = {
     "This API key may not send requests – check its permissions at the service.": "この API キーにはリクエストを送る権限がありません。サービスのサイトで権限を確認してください。",
     "The settings could not be read – another program may be using the file. Nothing is saved until Fog Translate is started again.": "設定を読み込めませんでした。別のプログラムがファイルを使用している可能性があります。Fog Translate を再起動するまで何も保存されません。",
     "The update is not the one that was checked any more – please check for updates again.": "確認した更新ではなくなりました。もう一度更新を確認してください。",
+    "Update incomplete: the program files are not certain to be of one version. Nothing was changed that did not come from the update.\n\n1. Close programs that have files of the program folder open, then check for updates again.\n2. If this message stays: in the program folder, \"git status\" shows the files; \"git stash -u\" puts all changes aside, your own too (\"git stash pop\" brings them back). Then check for updates again.\n\nUntil then Fog Translate does not start again.": "更新が完了していません: プログラムのファイルがすべて同じバージョンかどうか確認できません。更新によるもの以外は何も変更していません。\n\n1. プログラムフォルダー内のファイルを開いているプログラムを閉じてから、もう一度更新を確認してください。\n2. このメッセージが消えない場合: プログラムフォルダーで「git status」を実行するとファイルが表示されます。「git stash -u」は自分の変更も含めてすべての変更を退避します(「git stash pop」で元に戻せます)。その後、もう一度更新を確認してください。\n\nそれまで Fog Translate は再び起動しません。",
+    "Another git program is working in the program folder (.git/index.lock). Please end it first, then check for updates again.": "別の git プログラムがプログラムフォルダーで動作しています (.git/index.lock)。先にそれを終了してから、もう一度更新を確認してください。",
+    "Another Fog Translate is updating this folder right now – please try again in a moment.": "別の Fog Translate が現在このフォルダーを更新しています。しばらくしてからもう一度お試しください。",
+    "Update incomplete": "更新が完了していません",
 }
