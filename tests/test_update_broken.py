@@ -8,12 +8,13 @@ import signal
 import subprocess
 import sys
 import time
+import tracemalloc
 
 import pytest
 
 import test_update_git
 from fogtranslate import update as up
-from test_update_git import NEW, git, head, release, state, write
+from test_update_git import NEW, OLD, git, head, release, state, write
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
 folder, _own_git_world = test_update_git.folder, test_update_git.own_git_world      # its fixtures here too
@@ -68,6 +69,16 @@ def breaks(monkeypatch, act, ends=None):
     return lambda: monkeypatch.setattr(up, "_run", real)
 
 
+def just_before(monkeypatch, act):
+    """``act()`` right before the real git begins: after the updater's own last look at the folder."""
+    real = up._run_merge
+
+    def late(*args):
+        act()
+        return real(*args)
+    monkeypatch.setattr(up, "_run_merge", late)
+
+
 def cut_off(folder, monkeypatch, act):
     """The computer went off in the middle of git's merge: nothing of the updater runs any more, not its last words."""
     with monkeypatch.context() as m:
@@ -92,6 +103,19 @@ def index_too(user):
     put_new(user, *NEW, "start.bat")
     (user / "gone.py").unlink()
     as_the_merge(user, "add", "-A")
+
+
+def put(user, name, content):
+    (user / name).parent.mkdir(exist_ok=True)
+    (user / name).write_bytes(content)
+
+
+def git_ended_in(user, name, begun):
+    """What git leaves when it is ended while it writes ``name``: it deletes first, then writes one file after the other in
+    the order of their names – those before are there, of this one only ``begun``, the others are as they were."""
+    (user / "gone.py").unlink()
+    put_new(user, *(n for n in sorted([*NEW, "start.bat"]) if n < name))
+    put(user, name, begun)
 
 
 HALFWAY = {
@@ -138,17 +162,18 @@ OWN = {
 
 @pytest.mark.parametrize("what", OWN)
 def test_an_own_change_meanwhile_is_kept_and_said(folder, monkeypatch, what):
+    """In a file of the old version: perhaps two versions. A file only the new one has: the old one is whole beside it."""
     name, text = OWN[what]
+    want = ("kept", "in the way") if name == "new/deep.py" else ("broken", "error")
 
     def act():
         put_new(folder, "zzz.py", "start.bat")
-        (folder / name).parent.mkdir(exist_ok=True)
-        (folder / name).write_bytes(text)
+        put(folder, name, text)
     works = breaks(monkeypatch, act)
-    assert update(folder)[0] == "broken"
+    assert update(folder) == want
     assert (folder / name).read_bytes() == text and (folder / "zzz.py").read_text() == "z = 1\n"
     works()
-    assert update(folder)[0] == "broken" and (folder / name).read_bytes() == text       # not told as „files were changed“
+    assert update(folder)[0] == want[0] and (folder / name).read_bytes() == text        # not told as „files were changed“
     git(folder, "stash", "-u")                                         # as the instructions say
     assert update(folder)[0] == "done" and not left(folder)
 
@@ -158,29 +183,177 @@ def test_an_own_change_meanwhile_is_kept_and_said(folder, monkeypatch, what):
 def test_a_file_git_had_only_begun_to_write_is_taken_back(folder, monkeypatch, name, begun):
     """git ended in the middle of it: nothing, or the first bytes of what it would have written."""
     before = state(folder)
-
-    def act():
-        put_new(folder, "requirements.txt")
-        (folder / name).parent.mkdir(exist_ok=True)
-        (folder / name).write_bytes(begun if name == "aaa.py" else begun.replace(b"a", b"n"))
-    cut_off(folder, monkeypatch, act)
+    cut_off(folder, monkeypatch,
+            lambda: git_ended_in(folder, name, begun if name == "aaa.py" else begun.replace(b"a", b"n")))
     assert up.check(str(folder)).state == "behind"
     assert state(folder) == before and not (folder / "new").exists() and not left(folder)
     assert update(folder)[0] == "done"
 
 
-@pytest.mark.parametrize("why", ["it was there before", "a note of no use"])
-def test_what_looks_only_begun_is_left_where_it_may_be_the_users(folder, monkeypatch, why):
+@pytest.mark.parametrize("name", ["aaa.py", "new/deep.py"])
+def test_a_file_only_begun_that_is_held_open_is_taken_back_the_next_time(folder, monkeypatch, name):
+    """The finished files are what says that git began it: they stay as long as it does."""
+    before = state(folder)
+    cut_off(folder, monkeypatch, lambda: git_ended_in(folder, name, b""))
+    half = state(folder)[-1]
+    with monkeypatch.context() as m:
+        for how in ("replace", "remove"):
+            def held(*args, real=getattr(os, how)):
+                if os.path.normcase(str(args[-1])) == os.path.normcase(str(folder / name)):
+                    raise PermissionError(13, "open elsewhere")
+                return real(*args)
+            m.setattr(os, how, held)
+        assert up.repair(str(folder)) == "broken" and state(folder)[-1] == half
+    assert up.repair(str(folder)) == "" and state(folder) == before and not left(folder)
+
+
+def test_with_a_note_of_no_use_nothing_that_looks_begun_is_touched(folder):
     write(folder / "new" / "deep.py", "n")
-    if why == "it was there before":
-        before = state(folder)
-        cut_off(folder, monkeypatch, lambda: put_new(folder, "aaa.py"))
-        assert up.check(str(folder)).state == "behind" and state(folder) == before
-    else:
-        write(folder / ".git" / NOTE, "{")
-        write(folder / "aaa.py", "a =")
-        assert up.check(str(folder)).state == "broken" and (folder / "aaa.py").read_text() == "a ="
+    write(folder / ".git" / NOTE, "{")
+    write(folder / "aaa.py", "a =")
+    assert up.check(str(folder)).state == "broken" and (folder / "aaa.py").read_text() == "a ="
     assert (folder / "new" / "deep.py").read_text() == "n"
+
+
+# ------------------------------------------------------------------ begun by git, or an own file that only looks like it
+LOOKS_BEGUN = {"empty": b"", "one letter": b"n", "nearly whole": b"n = 2\r"}
+
+
+@pytest.mark.parametrize("what", LOOKS_BEGUN)
+def test_a_new_file_somebody_makes_right_before_git_begins_is_left(folder, monkeypatch, what):
+    text, mine = LOOKS_BEGUN[what], folder / "new" / "deep.py"
+    with monkeypatch.context() as m:
+        just_before(m, lambda: put(folder, "new/deep.py", text))
+        got = update(folder)
+    assert mine.read_bytes() == text and got == ("kept", "in the way")
+    assert (folder / "aaa.py").read_text() == "a = 1\n" and not left(folder)
+    assert update(folder) == ("kept", "in the way") and mine.read_bytes() == text
+    mine.unlink()
+    assert update(folder)[0] == "done"
+
+
+@pytest.mark.parametrize("what", LOOKS_BEGUN)
+def test_a_file_of_the_program_somebody_shortens_right_before_git_begins_is_left(folder, monkeypatch, what):
+    text = LOOKS_BEGUN[what].replace(b"n", b"a")
+    just_before(monkeypatch, lambda: put(folder, "aaa.py", text))
+    got = update(folder)[0]
+    assert (folder / "aaa.py").read_bytes() == text and got == "broken"
+
+
+def test_a_file_made_long_after_an_update_that_never_wrote_anything_is_left(folder, monkeypatch):
+    cut_off(folder, monkeypatch, lambda: None)
+    put(folder, "new/deep.py", b"")
+    assert up.repair(str(folder)) == "" and (folder / "new" / "deep.py").exists() and not left(folder)
+    assert update(folder) == ("kept", "in the way")
+
+
+@pytest.mark.parametrize("name, says", [("aaa.py", "broken"), ("new/deep.py", "")])
+@pytest.mark.parametrize("why", ["nothing before it is through", "a later one is through", "a later one is gone"])
+def test_what_looks_begun_is_left_where_it_does_not_fit_the_order_git_works_in(folder, monkeypatch, name, says, why):
+    """Each time only one of the two conditions is not met."""
+    def act():
+        if why == "nothing before it is through":
+            put(folder, name, b"")
+            return
+        git_ended_in(folder, name, b"")                                # the deletion is through, in any case
+        if why == "a later one is through":
+            put_new(folder, "zzz.py")
+        else:
+            (folder / "zzz.py").unlink()
+    cut_off(folder, monkeypatch, act)
+    got = up.repair(str(folder))
+    assert (folder / name).exists() and (folder / name).read_bytes() == b"" and got == says
+    assert (folder / "zzz.py").read_text() == "z = 1\n" and (folder / "gone.py").exists()      # the others are put back
+
+
+def test_a_file_the_update_deletes_is_never_one_it_had_begun_to_write(folder, monkeypatch):
+    dev = folder.parent / "dev"
+    assert update(folder)[0] == "done"
+    (dev / "aaa.py").unlink()
+    (dev / "zzz.py").unlink()
+    release(dev, {}, "3")
+    cut_off(folder, monkeypatch, lambda: ((folder / "aaa.py").unlink(), put(folder, "zzz.py", b"")))
+    assert up.repair(str(folder)) == "broken" and (folder / "zzz.py").read_bytes() == b""
+
+
+@pytest.mark.parametrize("name, says", [("aaa.py", ("broken", "error")), ("new/deep.py", ("kept", "in the way"))])
+def test_a_huge_file_is_not_read_to_say_that_it_is_not_the_updates(folder, monkeypatch, name, says):
+    huge = folder / name
+
+    def act():
+        put(folder, name, b"")
+        os.truncate(huge, 3 << 30)                                     # its length only: nothing is written
+    just_before(monkeypatch, act)
+    tracemalloc.start()
+    try:
+        got = update(folder)
+        assert tracemalloc.get_traced_memory()[1] < 50 << 20 and _size(huge) == 3 << 30 and got == says
+    finally:
+        tracemalloc.stop()
+        huge.unlink()
+
+
+def test_what_git_says_about_a_file_is_about_the_bytes_that_were_read(folder, monkeypatch):
+    """Own content; while git reckons somebody writes the new one, and then the own one again."""
+    git(folder, "fetch", "origin")
+    mine, new, real = folder / "aaa.py", new_bytes(folder, "aaa.py"), up._run
+
+    def run(root, *args, **kw):
+        if args[0] != "hash-object" or "--path=aaa.py" not in args:
+            return real(root, *args, **kw)
+        mine.write_bytes(new)
+        try:
+            return real(root, *args, **kw)
+        finally:
+            mine.write_bytes(b"MINE")
+    monkeypatch.setattr(up, "_run", run)
+    just_before(monkeypatch, lambda: put(folder, "aaa.py", b"MINE"))
+    got = update(folder)[0]
+    assert mine.read_bytes() == b"MINE" and got == "broken"
+
+
+@pytest.mark.parametrize("f", [b"line\r\nmore\r\n", b"line\r\nmo"])
+def test_an_update_that_changes_the_line_ends_is_taken_back_with_the_rules_of_each_version(folder, monkeypatch, f):
+    """Whole or half: what git wrote by the new .gitattributes is known by those, also once the old ones are back."""
+    dev = folder.parent / "dev"
+    release(dev, {".gitattributes": "*.txt -text\n", "e.txt": "old\n"}, "3")
+    assert update(folder)[0] == "done"
+    release(dev, {".gitattributes": "*.txt text eol=crlf\n", "e.txt": "new\n", "f.txt": "line\nmore\n"}, "4")
+    before = state(folder)
+
+    def act():
+        put_new(folder, ".gitattributes")
+        put(folder, "e.txt", b"new\r\n")
+        put(folder, "f.txt", f)
+    cut_off(folder, monkeypatch, act)
+    assert [up.repair(str(folder)), up.repair(str(folder))] == ["", ""] and state(folder) == before and not left(folder)
+    assert update(folder)[0] == "done" and (folder / "f.txt").read_bytes() == b"line\r\nmore\r\n"
+
+
+@pytest.mark.parametrize("wrote", ["nothing", "aaa.py"])
+def test_a_repair_fetches_nothing(folder, monkeypatch, wrote):
+    """start.bat calls it without a click. A clone without the contents (``--filter``) would get them from GitHub as soon as
+    git is asked for one – here from a folder."""
+    origin, part = folder.parent / "origin.git", folder.parent / "part"
+    for key in ("allowFilter", "allowAnySHA1InWant"):
+        git(origin, "config", "uploadpack." + key, "true")
+    git(folder.parent, "clone", "-c", "core.autocrlf=true", "--filter=blob:none", origin.as_uri(), str(part))
+    release(folder.parent / "dev", {"aaa.py": "a = 3\n", "more.py": "m = 3\n", "own.py": "o = 3\n"}, "3")
+    before = state(part)
+
+    def missing():
+        said = git(part, "rev-list", "--objects", "--all", "--missing=print").stdout.splitlines()
+        return sum(line.startswith("?") for line in said)
+    cut_off(part, monkeypatch, lambda: wrote == "nothing" or put(part, wrote, b"a = 3\r\n"))
+    lacks = missing()
+    assert lacks >= 3                                                  # version 3, and what only version 1 had
+    got = up.repair(str(part))
+    assert missing() == lacks and got == ("" if wrote == "nothing" else "broken")
+    if got:                                                            # without its content nobody can say whose it is
+        assert (part / wrote).read_bytes() == b"a = 3\r\n"
+        git(part, "checkout", "--", wrote)
+    assert up.repair(str(part)) == "" and state(part) == before
+    assert update(part)[0] == "done" and (part / "more.py").read_text() == "m = 3\n"            # on a click it does
 
 
 def _begin_together(cwd, *args):
@@ -315,7 +488,8 @@ def test_nothing_is_touched_through_a_folder_that_leads_elsewhere(folder, tmp_pa
     breaks(monkeypatch, act)
     git(folder, "fetch", "origin")
     want = new_bytes(folder, name)
-    assert update(folder)[0] == "broken" and (other / os.path.basename(name)).read_bytes() == want
+    assert update(folder)[0] == ("broken" if name in OLD else "kept")
+    assert (other / os.path.basename(name)).read_bytes() == want
 
 
 @pytest.mark.parametrize("age", [-86400, 0, 86400])                   # the clock says nothing about it
@@ -354,14 +528,19 @@ def test_after_an_update_was_taken_back_git_knows_its_files_again(folder, monkey
 
 
 def test_the_way_out_in_the_message_works(folder, monkeypatch):
-    """The lock of the update itself is still there, too: „git stash“ alone fails then."""
+    """The lock of the update itself is still there, too: „git stash“ alone fails then. Own files are copied first and come
+    back one by one: the stash holds the half update as well."""
     cut_off(folder, monkeypatch, lambda: (put_new(folder, "aaa.py"), write(folder / "own.py", "mine = 3\n")))
     assert (folder / ".git" / LOCK).exists()
     said = git(folder, "stash", "-u", check=False)
     assert said.returncode != 0 and "index.lock" in said.stderr
     (folder / ".git" / LOCK).unlink()
+    own = (folder / "own.py").read_bytes()
     git(folder, "stash", "-u")
     assert update(folder)[0] == "done" and not left(folder)
+    assert {"aaa.py", "own.py"} <= set(git(folder, "stash", "show", "--name-only").stdout.split())
+    (folder / "own.py").write_bytes(own)
+    assert git(folder, "status", "--porcelain").stdout == " M own.py\n" and (folder / "aaa.py").read_text() == "a = 2\n"
 
 
 def test_a_lock_of_ours_without_a_note_goes_the_next_time(folder):

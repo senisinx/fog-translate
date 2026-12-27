@@ -225,6 +225,34 @@ def test_an_ignored_file_in_the_way_is_kept_and_said(folder, what):
     assert apply(folder, looked(folder)).state == "done"
 
 
+@pytest.mark.parametrize("ignored", [True, False])
+@pytest.mark.parametrize("text", [b"", b"n", b"n = 2\r\n", b"MINE"])
+def test_with_a_file_in_the_way_the_update_is_not_begun_at_all(folder, monkeypatch, text, ignored):
+    """git is not left to find out, and nobody reads the file: it may be of any size."""
+    if ignored:
+        write(folder / ".git" / "info" / "exclude", "new/\n")
+    (folder / "new").mkdir()
+    (folder / "new" / "deep.py").write_bytes(text)
+    before, asked, real = state(folder), [], up._run
+    monkeypatch.setattr(up, "_run", lambda root, *a, **kw: asked.append(a[0]) or real(root, *a, **kw))
+    r = apply(folder, looked(folder))
+    assert (r.state, r.reason, r.detail) == ("kept", "in the way", "new/deep.py") and state(folder) == before
+    assert not {"merge", "cat-file", "hash-object"} & set(asked) and not (folder / ".git" / up.NOTE_FILE).exists()
+
+
+@pytest.mark.parametrize("old, new", [("thing/a.py", "thing"), ("thing", "thing/a.py")])
+def test_a_folder_of_the_program_that_becomes_a_file_is_not_in_the_way(folder, old, new):
+    dev = folder.parent / "dev"
+    release(dev, {old: "old\n"}, "3")
+    assert apply(folder, looked(folder)).state == "done"
+    (dev / old).unlink()
+    if old != "thing":
+        (dev / "thing").rmdir()
+    release(dev, {new: "new\n"}, "4")
+    assert apply(folder, looked(folder)).state == "done" and (folder / new).read_text() == "new\n"
+    assert git(folder, "status", "--porcelain").stdout == ""
+
+
 # ------------------------------------------------------------------ what could not be taken back is not begun
 def arrive(dev, name: bytes, mode="100644"):
     """A commit on main with ``name`` – any bytes, any kind of entry: made without a folder, no Windows could write it."""
@@ -264,6 +292,65 @@ def test_an_update_with_a_file_that_cannot_be_here_is_not_begun(folder, what):
                          timeout=60)
     assert out.stdout.strip() == "kept", out.stdout + out.stderr
     assert state(folder) == before and not (folder / ".git" / up.NOTE_FILE).exists()
+
+
+def lists(dev, files):
+    """A commit on main with just these files more than HEAD of ``dev`` – names Windows takes for one stay two."""
+    env = {"GIT_INDEX_FILE": str(dev / ".git" / "other-index")}
+    git(dev, "read-tree", "HEAD", **env)
+    for name, text in files.items():
+        write(dev.parent / "content", text)
+        made = git(dev, "hash-object", "-w", str(dev.parent / "content")).stdout.strip()
+        git(dev, "-c", "core.ignorecase=false", "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (made, name), **env)
+    tree = git(dev, "write-tree", **env).stdout.strip()
+    commit = git(dev, "commit-tree", tree, "-p", "origin/main", "-m", "names").stdout.strip()
+    git(dev, "push", "origin", commit + ":refs/heads/main")
+    git(dev, "fetch", "origin")
+
+
+SAME = {"two new files": {"Aa.txt": "1\n", "aa.txt": "2\n"}, "two new folders": {"dir/A.py": "1\n", "Dir/a.py": "2\n"},
+        "one beside a file that stays": {"AAA.py": "1\n"}, "a file and a folder": {"qq": "1\n", "QQ/x": "2\n"}}
+
+
+@pytest.mark.parametrize("what", SAME)
+def test_an_update_with_names_that_are_one_here_is_not_begun(folder, what):
+    """Of two such files only one can be in the folder: it would never be whole again. The next version may do without."""
+    git(folder, "config", "core.ignorecase", "true")                   # as git sets it itself on Windows
+    dev = folder.parent / "dev"
+    lists(dev, SAME[what])
+    before = state(folder)
+    for _ in range(2):
+        r = apply(folder, looked(folder))
+        assert (r.state, r.reason) == ("kept", "error") and state(folder) == before
+        assert any(name in r.detail for path in SAME[what] for name in (path, path.split("/")[0])), r.detail
+        assert not (folder / ".git" / up.NOTE_FILE).exists()
+    lists(dev, {})
+    assert apply(folder, looked(folder)).state == "done" and git(folder, "status", "--porcelain").stdout == ""
+
+
+def test_where_upper_and_lower_case_count_such_names_are_two(folder):
+    git(folder, "config", "core.ignorecase", "false")
+    lists(folder.parent / "dev", SAME["two new files"])
+    assert not up._same_names(str(folder), looked(folder).commit)
+
+
+def test_a_file_that_only_changes_to_upper_case_is_installed(folder):
+    dev = folder.parent / "dev"
+    git(dev, "mv", "own.py", "Own.py")
+    release(dev, {}, "3")
+    assert apply(folder, looked(folder)).state == "done" and git(folder, "status", "--porcelain").stdout == ""
+    assert up.check(str(folder)).state == "current" and (folder / "Own.py").read_text() == "o = 1\n"
+
+
+@pytest.mark.parametrize("name", [".git.example", "config/.git.example", "git~1.txt", ".gitignore", "a/.github/x"])
+def test_a_name_that_only_begins_like_gits_folder_is_a_name(tmp_path, name):
+    assert up._ours(str(tmp_path), name)
+
+
+@pytest.mark.parametrize("name", [".git", ".GIT", ".git ", ".git.", "git~1", "GIT~1", "a/.git/x", ".git/config", "con",
+                                  "con.txt", "CON .txt", "nul", "aux.tar.gz", "CONIN$", "com1.py"])
+def test_gits_folder_and_a_device_are_no_names(tmp_path, name):
+    assert not up._ours(str(tmp_path), name)
 
 
 # ------------------------------------------------------------------ a look changes nothing, not even git's index

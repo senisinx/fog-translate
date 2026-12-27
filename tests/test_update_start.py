@@ -95,6 +95,37 @@ def test_the_message_says_how_to_get_rid_of_a_lock_that_was_left_behind(code):
     assert ("restart the PC" in text) == (code == "en")
 
 
+RESTART_PC = {"en": "restart the PC", "it": "riavvia il PC", "ru": "перезагрузите компьютер", "zh": "重新启动电脑",
+              "ja": "PC を再起動", "ko": "PC를 다시 시작"}
+
+
+@pytest.mark.parametrize("code", i18n.LANGS)
+def test_the_lock_of_another_git_is_not_a_dead_end(win, monkeypatch, code):
+    """It may have been left behind long ago: then there is no program to close (review 2: 15)."""
+    i18n.set_language(code)
+    _answer(monkeypatch, "kept", "git")
+    win.update_clicked()
+    text = win.status.text()
+    assert text.index(RESTART_PC[code]) < text.index(".git\\index.lock")
+    left = win._test_until - time.time()
+    assert 50 < left <= 60                                                  # so long to read
+
+
+COPY = {"en": "copy your own files", "it": "copia i tuoi file", "ru": "скопируйте свои файлы", "zh": "复制自己的文件",
+        "ja": "自分のファイルを別の場所にコピー", "ko": "자신의 파일을 다른 곳에 복사"}
+DO_NOT = {"en": "Do not use", "it": "Non usare", "ru": "Не используйте", "zh": "不要使用", "ja": "使わないでください",
+          "ko": "사용하지 마세요"}
+
+
+@pytest.mark.parametrize("code", i18n.LANGS)
+def test_the_message_has_own_files_copied_before_they_are_put_aside(code):
+    """„git stash pop“ brings half-written files of the update back too (review 2: 16)."""
+    i18n.set_language(code)
+    second = i18n.tr(MainWindow.UPDATE_BROKEN).split("\n2. ")[1].split("\n3. ")[0]
+    assert second.index("git status") < second.index(COPY[code]) < second.index("git stash -u") < second.index("git stash pop")
+    assert DO_NOT[code] in second[second.index("git stash -u"):] and second.count("git stash pop") == 1
+
+
 CAREFUL = {"en": "as far as possible", "it": "per quanto possibile", "ru": "насколько это возможно", "zh": "尽可能",
            "ja": "できる限り", "ko": "가능한 한"}
 
@@ -113,9 +144,33 @@ def test_a_restart_windows_refuses_is_said_and_this_copy_stays_the_running_one(w
     monkeypatch.setattr(up, "restart", RESTART)
     monkeypatch.setattr(up, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(up.os, "startfile", refused, raising=False)
-    monkeypatch.setattr(updateflow.single, "claim", lambda: win.done.append("claim"))
+    monkeypatch.setattr(updateflow.single, "claim", lambda: win.done.append("claim") or True)
     win.update_clicked()
     assert win.done == ["release", "claim"] and "please restart" in win.status.text()
+
+
+def test_a_restart_windows_refuses_ends_this_copy_when_another_one_is_there_by_now(win, monkeypatch):
+    """Else there are two windows (review 2: 14); ``claim`` has asked the other one to show its own."""
+    _answer(monkeypatch, "done")
+    monkeypatch.setattr(up, "restart", lambda *a: win.done.append("restart") and False)
+    monkeypatch.setattr(updateflow.single, "claim", lambda: win.done.append("claim") and False)
+    win.update_clicked()
+    assert win.done == ["release", "restart", "claim", "close", "quit"]
+
+
+def test_the_repair_says_where_the_way_out_of_a_lock_left_behind_is(monkeypatch, capsys):
+    """start.bat prints it below (review 2: 15)."""
+    monkeypatch.setattr(up, "repair", lambda *a: "broken")
+    monkeypatch.setattr(up, "other_git", lambda *a: True)
+    assert up.main(["--repair"]) == 1 and "If none is running, see below." in capsys.readouterr().out
+
+
+def test_the_privacy_page_does_not_say_to_delete_the_files_of_the_update_one_by_one():
+    """Without the note start.bat would start a folder of two versions (review 2: 18)."""
+    german, english = test_update_git.read("PRIVACY.md").split("\n## Löschen\n")[1].split("\n## ", 1)
+    english = english.split("## Deleting\n")[1]
+    assert "Lösche sie nicht einzeln" in german and "Von Hand löschst du sie" not in german
+    assert "Do not delete them one by one" in english and "Delete them by hand only" not in english
 
 
 def test_the_look_says_when_another_copy_is_updating(win):
@@ -259,6 +314,8 @@ def test_start_bat_starts_nothing_from_two_versions(place, monkeypatch, what):
     code, started, out = _start(place)
     assert (code, started) == (4, "") and not (place / "pip.txt").exists(), out
     assert "git stash" in out and "startet nicht" in out and "does not start" in out
+    assert out.index("Vorher eigene Dateien anderswohin kopieren") < out.index("git stash -u")
+    assert out.index("First copy your own files somewhere else") < out.rindex("git stash -u")
     assert "den PC neu starten, dann .git\\index.lock" in out and "restart the PC, then delete .git\\index.lock" in out
     assert (place / ".git" / NOTE).exists()
     bat = test_update_git.read("start.bat")
