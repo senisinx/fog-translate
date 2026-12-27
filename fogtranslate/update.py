@@ -47,6 +47,9 @@ ELSEWHERE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GI
 MAX_BYTES = 64 * 1024
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0        # CREATE_NO_WINDOW
+# no name for a file on Windows (a drive, a stream, a device, …), or git's own folder
+NO_NAME = re.compile(r'''(?ix) ^$ | [\x00-\x1f\\:*?"<>|] | [.\ ]$
+    | ^(?: \.git | git~1 | con | prn | aux | nul | conin\$ | conout\$ | (?:com|lpt)[0-9¹²³] )(?:\ *\..*)?$''')
 FULL_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
@@ -273,13 +276,17 @@ def _at(root: str, commit: str) -> bool:
 
 
 def _changed_files(root: str, old: str, new: str):
-    """[(path, its id in old, its id in new)] – "" where the version has no such file; None: git could not say."""
-    code, out = _run(root, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", old, new)
+    """[(path, its id in old, its id in new)] – "" where the version has no such file, "?" for a link or submodule; None:
+    git could not say, or a name is no UTF-8 (as bytes: nothing in a name is taken for a line end or replaced)."""
+    code, out = _run(root, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", old, new, raw=True)
     if code != 0:
         return None
-    if not out.startswith(":"):                             # nothing (or only a warning): no file differs
+    if not out:
         return []
-    parts, files = out.split("\0"), []
+    try:
+        parts, files = out.decode("utf-8").split("\0"), []
+    except UnicodeDecodeError:
+        return None
     for info, path in zip(parts[::2], parts[1::2]):
         modes, ids = info.lstrip(":").split()[:2], info.split()[2:4]
         if len(ids) != 2 or not all(FULL_ID.fullmatch(i) for i in ids) or not path:
@@ -292,11 +299,7 @@ def _changed_files(root: str, old: str, new: str):
 
 def _new_dirs(files) -> set:
     """The folders the files only the new version has lie in."""
-    dirs = set()
-    for path, old_id, _new in files:
-        while not old_id and (path := os.path.dirname(path)):
-            dirs.add(path)
-    return dirs
+    return {path[:at] for path, old_id, _new in files if not old_id for at, char in enumerate(path) if char == "/"}
 
 
 def _in_the_way(root: str, files) -> list:
@@ -311,7 +314,7 @@ def _in_the_way(root: str, files) -> list:
 def _ours(root: str, path: str) -> bool:
     """``path`` lies in the program folder as written: not outside, not in .git, not behind a link or junction."""
     parts = path.split("/")
-    if any(p in ("", ".", "..") or "\\" in p or ":" in p for p in parts) or parts[0].lower() == ".git":
+    if any(NO_NAME.search(p) for p in parts):
         return False
     here = os.path.join(os.path.realpath(root), *parts[:-1])
     real = os.path.realpath(os.path.join(root, *parts[:-1]))
@@ -362,9 +365,13 @@ def _put_back(root: str, note: dict, path: str, old_id: str, new_id: str, begun=
     except OSError:                                          # ``still`` finds others
         seen = "?"
     now = _content_id(root, path)
-    if now == old_id or (not old_id and path in note["had"]):
+    if not old_id and path in note["had"]:
         return None
-    if "?" in (now, old_id) or now not in ("", new_id) and (begun is None or seen != begun):
+    if "?" in (now, old_id, new_id):
+        return False
+    if now == old_id:
+        return None
+    if now not in ("", new_id) and (begun is None or seen != begun):
         return False
     full = os.path.join(root, path)
 
@@ -574,6 +581,9 @@ def _merge(root: str, commit: str) -> Applied:
     files = _changed_files(root, old, commit)
     if files is None:
         return Applied("kept", "error", "diff-tree")
+    odd = [path for path, *ids in files if "?" in ids or not _ours(root, path)]
+    if odd:                                              # could not be written, or not be taken back: not begun either
+        return Applied("kept", "error", "%r" % odd[0])
     note = {"old": old, "new": commit,
             "had": [p for p, old_id, _new in files if not old_id and os.path.lexists(os.path.join(root, p))],
             "no_dirs": sorted(d for d in _new_dirs(files) if not os.path.lexists(os.path.join(root, d)))}
