@@ -605,7 +605,7 @@ def test_the_engine_sends_the_crop_of_new_lines():
     for frame in (old, old):
         eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     assert eng.worker.sent[-1].shape[0] == 260           # first time: everything
-    eng.worker.busy = False
+    eng.answer(Result([READ], 0.0))                        # one request at a time: the next waits for this
     for frame in (new, new):
         eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     assert len(eng.worker.sent) == 2 and eng.worker.sent[-1].shape[0] < 80
@@ -629,7 +629,7 @@ def test_a_line_that_could_not_be_sent_yet_is_not_lost_when_the_next_one_comes()
     for frame in (base, base):
         eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     assert len(eng.worker.sent) == 1                       # whole chat sent, gap starts
-    eng.worker.busy = False
+    eng.answer(Result([READ], 0.0))                        # one request at a time: the next waits for this
     for frame in (one, one, two, two):                     # both arrive inside the gap
         eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     assert len(eng.worker.sent) == 1
@@ -667,7 +667,7 @@ def test_marking_the_area_again_while_pictures_wait_does_not_stop_the_translatio
     one = base[1:] + ["Nea: kto kempit na hukah"]
     for frame in (base, base):
         eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
-    eng.worker.busy = False
+    eng.answer(Result([READ], 0.0))                        # one request at a time: the next waits for this
     for frame in (one, one):                               # waits for the gap
         eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
     assert eng._pending is not None
@@ -683,8 +683,12 @@ def test_a_resized_window_drops_the_waiting_pictures_of_the_old_size():
     eng, t = _engine(min_gap_s=5.0)
     base = list(CHAT)
     one = base[1:] + ["Nea: kto kempit na hukah"]
-    for frame in (base, base, one, one):
+    for frame in (base, base):
         eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
+    eng.answer(Result([READ], 0.0))                        # one request at a time: the next waits for this
+    for frame in (one, one):
+        eng.look(GAME, True, lambda box, f=frame: _chat_lines(f), FREE)
+    assert eng._pending is not None
     t[0] = 6.0
     for _ in range(3):                                     # no new_area(): only the size changed
         eng.look(GAME, True, lambda box: _chat_lines(one, size=(300, 260)), FREE)
@@ -696,6 +700,7 @@ def test_the_daily_cap_counts_the_request_still_under_way():
     eng.look(GAME, True, lambda box: _chat(1), FREE)
     eng.look(GAME, True, lambda box: _chat(1), FREE)
     assert len(eng.worker.sent) == 1                       # answered, but not yet counted by the window
+    eng.starting(eng.worker)                               # started anew: does not wait for that answer
     t[0] = 10.0
     for seed in (2, 2, 2):
         eng.look(GAME, True, lambda box, s=seed: _chat(s), FREE)
@@ -727,7 +732,7 @@ def test_requests_to_this_pc_never_use_a_proxy(monkeypatch):
 
 def test_too_many_windows_above_dbd_count_as_covered(monkeypatch):
     from fogtranslate import window
-    fake = SimpleNamespace(GetWindow=lambda h, rel: h + 1, IsWindowVisible=lambda h: 0)
+    fake = SimpleNamespace(GetWindow=lambda h, rel: h + 1, IsWindowVisible=lambda h: 0, GetWindowRect=lambda h, r: 1)
     monkeypatch.setattr(window, "IS_WIN", True)
     monkeypatch.setattr(window, "user32", fake, raising=False)
     monkeypatch.setattr(window, "still_there", lambda game: True)
@@ -932,6 +937,7 @@ def test_http_returns_errors_caps_answers_and_refuses_redirects(monkeypatch):
         assert status == 429 and data["error"]["message"] == "slow down" and headers["retry-after"] == "3"
     finally:
         server.shutdown()
+        server.server_close()
     monkeypatch.setattr(fhttp, "MAX_BYTES", 100)
     server, url = _serve(answer(200, b'{"x": "' + b"a" * 200 + b'"}'))
     try:
@@ -939,12 +945,14 @@ def test_http_returns_errors_caps_answers_and_refuses_redirects(monkeypatch):
             fhttp.request("POST", url, body={}, timeout=5)
     finally:
         server.shutdown()
+        server.server_close()
     server, url = _serve(answer(302, b"", [("Location", "http://127.0.0.1:9/elsewhere")]))
     try:
         status, data = fhttp.request("POST", url, body={}, timeout=5)
         assert status == 302 and data == {}                    # not followed: a redirect could carry the key
     finally:
         server.shutdown()
+        server.server_close()
     with pytest.raises(fhttp.NetError):
         fhttp.request("POST", "http://127.0.0.1:9/nothing", body={}, timeout=2)   # nobody listens
 

@@ -927,9 +927,8 @@ class MainWindow(UpdateFlow, QWidget):
         self.picker = None
         asked, self._start_after_pick = self._start_after_pick, False
         if rel is not None:
-            self.settings["region"] = list(rel)
+            self.engine.new_area(rel)
             self.settings.save()
-            self.engine.new_area()            # also drops waiting pictures of the old size
             if asked and not self.running:
                 self.toggle()                 # Start was what the user clicked
             else:
@@ -939,8 +938,8 @@ class MainWindow(UpdateFlow, QWidget):
     # ---------------------------------------------------------------- loop
     def _start_looper(self):
         """(Re)start the look thread; it builds the translator itself, so the window never waits."""
-        self._stop_looper()
-        self.engine.starting(NoWorker())
+        self._stop_looper()                      # first: a look thread still starting may set its worker until it is stopped
+        self.engine.starting(NoWorker())         # … and this takes back what it set before
         settings = self.settings
         game = window.find_game()
         log.info("Start: service %s, scale %.2f, game window %s, chat area %s", settings["service"], qtgeom.ratio(),
@@ -1019,8 +1018,9 @@ class MainWindow(UpdateFlow, QWidget):
             elif kind == "tick":
                 self.game = value
             elif kind == "started":
-                self.engine.started()
-            elif kind == "start_failed":
+                if value is self.looper:
+                    self.engine.started()
+            elif kind == "start_failed" and value.looper is self.looper:
                 self.running = False
                 self._stop_looper()
                 self.engine.failed(value)
@@ -1035,7 +1035,7 @@ class MainWindow(UpdateFlow, QWidget):
                 elif hasattr(value, "kind"):
                     # the detail is an HTTP status or the name of an error – never text of the chat or the key
                     log.info("Answer: error %s (%s)", value.kind, value.detail or "-")
-                    if value.kind in ("dearer", "store") and self.running:
+                    if value.kind in ("dearer", "store") and self.running and self.engine.current(value):
                         self._stop_and_warn(value.kind)
                 self.settings.save()
         if self._update_note[0] and self._update_note[1] <= time.monotonic():

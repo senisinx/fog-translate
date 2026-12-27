@@ -31,11 +31,12 @@ def to_relative(box, view) -> tuple[float, float, float, float] | None:
 
 
 def from_relative(rel, view) -> tuple[int, int, int, int]:
-    """A relative region → (x, y, w, h) in window coordinates."""
+    """A relative region → (x, y, w, h) in window coordinates, never past the window's edge: both edges are rounded, the
+    size follows from them."""
     vx, vy, vw, vh = view
-    x = vx + round(rel[0] * vw)
-    y = vy + round(rel[1] * vh)
-    return x, y, max(1, round(rel[2] * vw)), max(1, round(rel[3] * vh))
+    x0, y0 = min(round(rel[0] * vw), max(0, vw - 1)), min(round(rel[1] * vh), max(0, vh - 1))
+    x1, y1 = min(round((rel[0] + rel[2]) * vw), vw), min(round((rel[1] + rel[3]) * vh), vh)
+    return vx + x0, vy + y0, max(1, x1 - x0), max(1, y1 - y0)
 
 
 def valid_region(rel) -> bool:

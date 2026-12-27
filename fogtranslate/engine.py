@@ -81,6 +81,9 @@ class Engine:
         self._unread = None          # text the last answer found no message in: goes out once more
         self._again = None           # the text that had this second look last
         self._ref = None             # text of the newest picture that is kept or sent
+        self._waits = False          # the answer of the last request to this worker is not handled yet
+        self._stale = False          # … and that request was about the area marked before
+        self._size = None            # shape of the last picture of the area
         self._open = 0               # requests sent, answer not yet counted (counted in the window's thread)
         self.last_counts = {}       # numbers of the last answer, for the log (never text)
         self.last_seconds = 0.0     # how long the last answer took
@@ -141,8 +144,9 @@ class Engine:
             return
         if img is None:
             return
-        if self._pending is not None and self._pending.shape[1:] != img.shape[1:]:
+        if self._size not in (None, img.shape):
             self._forget()                   # the area changed size (marked again, window resized)
+        self._size = img.shape
         if self.status in ("idle", "no_game", "background", "covered", "no_region"):
             self.status = "watching"
         fired, line = self._read(img, box, game)
@@ -348,10 +352,13 @@ class Engine:
         self._second = self._large = self._hurry = False
 
     @_locked
-    def new_area(self):
+    def new_area(self, region=None):
         """The chat area was marked again: start over with it. A pause after empty answers was for what the old one showed
         (FTR-0018: up to 30 s nothing was read after marking); the one after an error or a reached limit stays."""
+        if region is not None:
+            self.settings["region"] = list(region)       # only here, under the lock: no look sees the new area with the old state
         self._forget()
+        self._stale = self._waits            # what is asked right now was about the area before
         if self._empty_at is not None:
             self._not_before = min(self._not_before, self.clock())
         self._empty, self._empty_at = 0, None
@@ -366,8 +373,25 @@ class Engine:
             self.gate.reset()
 
     @_locked
-    def starting(self, worker):
+    def install(self, worker, stopped) -> bool:
+        """The look thread's worker is ready. False when that thread was stopped meanwhile: another start is under way."""
+        if stopped.is_set():
+            return False
         self.worker = worker
+        return True
+
+    def current(self, outcome) -> bool:
+        """Whether this answer comes from the worker in use (``Worker`` puts itself on it)."""
+        return getattr(outcome, "worker", self.worker) is self.worker
+
+    @_locked
+    def starting(self, worker):
+        """Started anew (another service, other settings). What waits or is still being asked is read again by the new
+        worker; with nothing open the text counts as read, so a change of settings costs no request."""
+        self.worker = worker
+        if self._waits or self._pending is not None:
+            self._forget()
+        self._waits = self._stale = False
         self.status, self.error = "starting", ""
 
     @_locked
@@ -407,7 +431,7 @@ class Engine:
         """``hurry``: a pause after an empty answer does not count, one after an error or a reached limit does."""
         gap = max(float(self.settings["min_gap_s"]), SERVICE_GAP_S.get(self.settings["service"], 0.0))
         paused = t < self._not_before and not (hurry and self._empty_at is not None)
-        return not (self.worker.busy or t - self._last_request < gap or paused)
+        return not (self._waits or self.worker.busy or t - self._last_request < gap or paused)
 
     def _try_send(self):
         if self._pending is None:
@@ -425,6 +449,7 @@ class Engine:
         waited = len(self._backlog)
         if self.worker.submit(picture):
             self._open += 1
+            self._waits = True
             self.last_sent = picture
             self._last_request = t
             again, large, self._under_way = self._second, self._large, self._text
@@ -442,17 +467,27 @@ class Engine:
 
     @_locked
     def answer(self, outcome) -> bool:
-        """A finished request (in the Qt thread). True when the transcript changed."""
+        """A finished request (in the Qt thread). True when the transcript changed. Every answer is counted; one from the
+        worker before does nothing else, and one about the area before only makes the program wait after an error."""
         n = self.now()
         self._open = max(0, self._open - 1)
+        current, stale = self.current(outcome), self._stale
+        if current:                          # before anything that may fail: the next request waits for this
+            self._waits = self._stale = False
+        failed = isinstance(outcome, TranslateError)
+        if not failed or outcome.kind in BILLED_ERRORS:
+            self.settings.count_request(n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), 0.0 if failed else outcome.cost_usd)
+        self.last_counts = {}
+        if not current:
+            return False
+        if stale and not failed:
+            self.status, self.error = "watching", ""
+            return False
         self._empty_at = None
         asked, self._under_way, self._unread = self._under_way, None, None
         if isinstance(outcome, TranslateError):
-            if outcome.kind in BILLED_ERRORS:
-                self.settings.count_request(n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), 0.0)
             self.status = "error"
             self.error = outcome.kind
-            self.last_counts = {}
             # the picture of that request never arrived: forget what counts as sent, so the whole chat goes out
             # again – after a pause, so a lasting error (no key, no network) is not hammered every 2 s
             self._forget()
@@ -460,7 +495,6 @@ class Engine:
             self._not_before = self.clock() + wait
             return False
         assert isinstance(outcome, Result)
-        self.settings.count_request(n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), outcome.cost_usd)
         self.status = "watching"
         self.error = ""
         if outcome.lines:
