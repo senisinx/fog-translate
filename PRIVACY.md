@@ -26,7 +26,7 @@ Jeder dieser Dienste sieht dabei, wie bei jeder Internetverbindung, deine IP-Adr
 
 ## Was auf deinem PC gespeichert wird
 
-Alles liegt in `%LOCALAPPDATA%\FogTranslate`:
+Einstellungen, Keys und Logs liegen in `%LOCALAPPDATA%\FogTranslate`:
 
 - **`settings.json`**: deine Einstellungen, der markierte Bereich und die gelernte Stelle der Chat-Eingabezeile (nur Zahlen), deine Bestätigungen, die Zahl der Anfragen je Tag (laufender Monat) und die geschätzten Kosten je Monat (höchstens zwölf Monate).
 - **API-Keys** stehen in dieser Datei nur verschlüsselt mit der Windows-Datenschutz-API (DPAPI, an dein Windows-Konto gebunden). Ist sie nicht verfügbar, gilt der Key nur bis zum Beenden und wird nicht gespeichert. Einen Key aus `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` oder `OPENAI_API_KEY` liest das Programm nur, es speichert ihn nicht.
@@ -34,6 +34,12 @@ Alles liegt in `%LOCALAPPDATA%\FogTranslate`:
 - **`crash.txt`**: nur nach einem Absturz gefüllt, mit den Stellen im Programmcode.
 - **`settings.json.broken`**: eine Kopie, falls die Einstellungen einmal nicht lesbar waren.
 - **`update\`**: das geladene Setup, bis es beim nächsten Start gelöscht wird.
+
+Nur bei einer Installation mit `git clone` oder als ZIP (Start über `start.bat`) liegen dazu im Programmordner, ohne dass etwas davon gesendet wird:
+
+- **`.git\fogtranslate-update.json`** (Merker): nur während eines Updates und nach einem abgebrochenen, bis der Ordner wieder ganz ist. Darin stehen die alte und die neue Version (Commit-IDs) und die Namen von Dateien und Ordnern, die das Update neu bringt: welche davon schon da waren und welche Ordner noch fehlten. Keine Inhalte.
+- **`.git\fogtranslate.lock`** (als ZIP: `.venv\fogtranslate.lock`): eine leere Datei, damit nur ein Update oder eine Paket-Installation zugleich läuft. Sie bleibt liegen.
+- **Zwischendateien des Updates**: `.git\index.lock` (die Sperre von git, mit dem Text „Fog Translate update“), `.git\fogtranslate-git.run` (leer), `.git\fogtranslate-index` mit den Endungen `.lock`, `.mark` und `.file` (eine Kopie der Dateiliste von git und kurz eine einzelne Programmdatei) und `.git\fogtranslate-update.json.tmp`. Sie verschwinden mit dem Ende des Updates, nach einem Abbruch meist beim nächsten Start oder Update.
 
 **Nie gespeichert** werden Bilder des Chats, Nachrichten, Namen und Übersetzungen. Sie sind nur im Arbeitsspeicher und mit dem Beenden weg.
 
@@ -43,6 +49,7 @@ Alles liegt in `%LOCALAPPDATA%\FogTranslate`:
 - Nur einen API-Key löschst du im Reiter „Service“ mit „Delete“, je Dienst. Eine laufende Übersetzung hält dabei an, und das Programm schickt keine weitere Anfrage mit diesem Key.
 - Gibt es die Datei `settings.json.broken`, können darin noch ältere Keys stehen, ebenfalls verschlüsselt. Lösche sie von Hand.
 - Das Deinstallieren entfernt das Programm, lässt diesen Ordner aber stehen.
+- Die Dateien des Updates gehen mit dem Programmordner. Lösche sie nicht einzeln: Ohne den Merker startet das Programm auch mit gemischten Dateien. Bleibt etwas liegen, hilft „Check for updates“ oder die Anleitung in der Meldung.
 - Beim Anbieter bleibt ein gelöschter Key gültig, bis du ihn dort sperrst. Was schon dort ist, löschst du über dein Konto beim Anbieter.
 
 ## Andere Spieler, Streams und Aufnahmen
@@ -81,7 +88,7 @@ As with every internet connection, each of these services sees your IP address. 
 
 ## What is stored on your PC
 
-Everything is in `%LOCALAPPDATA%\FogTranslate`:
+Settings, keys and logs are in `%LOCALAPPDATA%\FogTranslate`:
 
 - **`settings.json`**: your settings, the marked area and the learnt place of the chat's entry line (numbers only), your confirmations, the number of requests per day (current month) and the estimated cost per month (twelve months at most).
 - **API keys** are in this file only encrypted with the Windows Data Protection API (DPAPI, bound to your Windows account). When it is not available, a key only lasts until you quit and is not stored. A key from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY` is only read, never stored.
@@ -89,6 +96,12 @@ Everything is in `%LOCALAPPDATA%\FogTranslate`:
 - **`crash.txt`**: filled only after a crash, with the places in the program code.
 - **`settings.json.broken`**: a copy, if the settings could not be read once.
 - **`update\`**: the downloaded setup, until it is deleted at the next start.
+
+Only with an installation by `git clone` or from the ZIP (started with `start.bat`) there are also these in the program folder; nothing of them is sent:
+
+- **`.git\fogtranslate-update.json`** (note): only during an update and after one that broke off, until the folder is whole again. It holds the old and the new version (commit ids) and the names of files and folders the update brings: which of them were there already and which folders were missing. No contents.
+- **`.git\fogtranslate.lock`** (ZIP: `.venv\fogtranslate.lock`): an empty file, so that only one update or installation of packages runs at a time. It stays.
+- **Files in between of the update**: `.git\index.lock` (git's lock, with the text "Fog Translate update"), `.git\fogtranslate-git.run` (empty), `.git\fogtranslate-index` with the endings `.lock`, `.mark` and `.file` (a copy of git's list of files and, for a moment, a single program file) and `.git\fogtranslate-update.json.tmp`. They go when the update ends, after one that broke off mostly at the next start or update.
 
 **Never stored** are pictures of the chat, messages, names and translations. They are in memory only and gone when you quit.
 
@@ -98,6 +111,7 @@ Everything is in `%LOCALAPPDATA%\FogTranslate`:
 - To delete only an API key, use "Delete" on the "Service" tab, for each service. A running translation stops, and the program sends no further request with that key.
 - If there is a file `settings.json.broken`, older keys may still be in it, encrypted as well. Delete it by hand.
 - Uninstalling removes the program but keeps this folder.
+- The files of the update go with the program folder. Do not delete them one by one: without the note the program starts from mixed files too. If something stays, "Check for updates" or the instructions in the message help.
 - At the provider a deleted key stays valid until you revoke it there. What is already there you delete through your account at the provider.
 
 ## Other players, streams and recordings

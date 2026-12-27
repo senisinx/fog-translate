@@ -35,6 +35,7 @@ class UpdateFlow:
         self._agreed = ""            # "ask" (pop-up answered) | "auto": install without another click once downloaded
         self._offer_held = self._offer_told = False
         self._offer_box = None
+        self._broken_box = None      # the message after an update that left two versions
         self._offer_timer = QTimer(self, singleShot=True, interval=WAIT_MS, timeout=self._offer_due)
         self._update_note = ("", 0.0)    # the check's result on the button itself, until then (where the click was)
 
@@ -43,8 +44,26 @@ class UpdateFlow:
         "dirty": N_("Cannot update: files in the program folder were changed."),
         "branch": N_("Cannot update: not on the \"main\" branch."),
         "ahead": N_("Cannot update: the program folder has its own commits."),
+        "moved": N_("The update is not the one that was checked any more – please check for updates again."),
+        "busy": N_("Another Fog Translate is updating this folder right now – please try again in a moment."),
+        "git": N_("Another git program is working in the program folder. Close it, then check for updates again. If none is "
+                  "running: restart the PC, then delete the file .git\\%s."),
+        "in the way": N_("Cannot update: the update brings \"%s\", and something of that name is in the program folder already. "
+                         "Please move it away or rename it, then check for updates again."),
         "error": N_("Update check failed (no connection to GitHub?)."),
     }
+
+    UPDATE_BROKEN = N_(
+        "Update incomplete: the program files are not certain to be of one version. Only files that look like the "
+        "update are taken back, each one looked at again right before; your own changes are left alone as far as "
+        "possible.\n\n"
+        "1. Close programs that have files of the program folder open, then check for updates again.\n"
+        "2. If this message stays: \"git status\" in the program folder shows the files. First copy your own files somewhere "
+        "else. Then \"git stash -u\" puts all changes aside. Check for updates again, and copy your own files back one by "
+        "one. Do not use \"git stash pop\": it brings back half-written files of the update too.\n"
+        "3. If git reports \"index.lock\": first close other git programs or restart the PC, then delete the file "
+        ".git\\index.lock and go on with step 2.\n\n"
+        "Until then Fog Translate does not start again.")
 
     def _update_button(self):
         """The button says what the next click does."""
@@ -212,12 +231,17 @@ class UpdateFlow:
 
     def _update_checked(self, c):
         self._update = c
-        if c.state == "behind":
+        if c.state == "broken":
+            self._update_is_broken()
+        elif c.state == "behind":
             self._say(tr("Update available (%d changes).") % c.behind)
         elif c.state == "newer":
             self._say(tr("Version %s is available (installed: %s).") % (c.remote_version, __version__))
         else:
-            self._say(tr(self.UPDATE_TEXT.get(c.state, c.state)))
+            if c.state == "git":
+                self._say(self._git_text(c.detail), 60)
+            else:
+                self._say(tr(self.UPDATE_TEXT.get(c.state, c.state)))
             self._note_update(c.state)
         self._update_button()
         log.info("Update-Prüfung: %s", c.state)
@@ -303,21 +327,50 @@ class UpdateFlow:
         log.info("Update: Setup gestartet, Programm endet")
         self.quit()
 
+    def _git_text(self, lock: str) -> str:
+        """``lock``: the file in .git, as update.py names it."""
+        return tr(self.UPDATE_TEXT["git"]) % lock.replace("/", "\\")
+
+    def _update_is_broken(self):
+        """The folder may hold two versions (update.py could not take it back): no restart, what to do instead. The next
+        click tries again; start.bat starts nothing until then."""
+        from . import update
+        self._say(tr("Update incomplete"), 600)
+        text = tr(self.UPDATE_BROKEN)
+        lock = update.other_git()
+        if lock:
+            text = self._git_text(lock) + "\n\n" + text
+        box = self._broken_box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(tr("Update incomplete"))
+        box.setText(text)
+        box.open()
+
     def _update_apply(self):
         from . import update
         if self.running:
             self.toggle()
-        if not update.apply():
-            self._update = None
+        found, self._update = self._update, None         # whatever comes of it: the next click looks again
+        r = update.apply(update.ROOT, found.commit)
+        if r.state == "broken":
             self._update_button()
-            self._say(tr("Update failed (see log)."))
-            log.warning("Update: Fast-Forward nicht möglich")
+            self._update_is_broken()
+            log.error("Update: unvollständig, kein Neustart (%s: %s)", r.reason, r.detail)
+            return
+        if r.state != "done":
+            self._update_button()
+            text = self.UPDATE_TEXT.get(r.reason) if r.reason != "error" else None
+            text = tr(text) if text else tr("Update failed (see log).")
+            if r.reason == "git":
+                self._say(self._git_text(r.detail), 60)
+            else:
+                self._say(text % r.detail if r.reason == "in the way" else text, 15)
+            log.warning("Update: nicht installiert (%s: %s)", r.reason, r.detail)
             return
         log.info("Update installiert, Neustart")
         single.release()                                 # the new copy must not take this one for a running one
-        if update.restart():
+        if update.restart() or not single.claim():       # not started, but another copy is there by now: it shows itself
             self.close()
             QApplication.quit()
         else:
-            single.claim()
             self._say(tr("Update installed – please restart Fog Translate."))

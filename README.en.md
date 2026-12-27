@@ -117,6 +117,12 @@ the chosen language (translations for convenience; the English text in `LICENSE`
 Test without the game: `.venv\Scripts\python -m fogtranslate --test chat.png [--service gemini]` translates one
 picture once. Keys can also come from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY`.
 
+**Which state you get:** a **release** is a finished version with setup and checksum – the right one for almost
+everybody. It is only made by hand, from `main`, and only when the tests of exactly that state have passed. The branch
+**`main`** is the approved state the releases come from; `git clone` and the ZIP give you that one, and it may be a little
+ahead of the latest release. **`develop`** is reviewed work that is not approved yet; it reaches `main` with the next
+release. An urgent repair may go there directly. Only a folder on `main` is updated.
+
 ## Using it
 
 - **Window** (new in 0.13): the sidebar has the three pages **Translations** (the translated messages with language
@@ -153,6 +159,16 @@ line at the top; when there is nothing new, the button itself says "Up to date" 
 - Installed with `git clone`: shows whether there is something new; **Update and restart** fetches it (only if
   nothing in the folder was changed) and restarts. `start.bat` installs changed packages automatically. A clone
   under the old GitHub account name is switched to `github.com/senisinx/fog-translate` on the way.
+  What gets installed is exactly the state the check found; if the folder has changed since, everything stays as it is and
+  the program says why – also when a file of your own is where the update brings a new one. If an update breaks off halfway
+  (a file is open just then, the program is ended), the program brings the old state back as far as possible – mostly at
+  once, or at the next start through `start.bat`. After a power cut that only works with what Windows had written to the
+  disk by then. Where it is not certain that all files belong to one version, `start.bat` does not start the program, and
+  the message says what to do (`git status`, `git stash -u`, a `.git\index.lock` that was left behind). What is yours is left
+  alone as far as possible: taken back is what equals the update or, by the order of the files, can only come from it. In
+  doubt a file stays, and the program says so, at the next update at the latest. Every file is looked at once more right
+  before it is taken back. If you save a program file at that very moment, that change can still be lost. The lock of
+  another git program is left alone.
 - Installed from a ZIP: shows the new version number and opens the download page.
 - Installed with the setup (.exe), since 0.15 as in Fog Scout: shortly after the start the program asks GitHub once for
   the latest release (without an answer up to three times more, after 1, 5 and 15 minutes). "Options" → **When there is an update** sets what happens then: **Show a pop-up** (default:

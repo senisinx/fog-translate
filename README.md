@@ -129,6 +129,13 @@ Sprache (Übersetzungen zur Orientierung; maßgeblich ist der englische Text in 
 Test ohne Spiel: `.venv\Scripts\python -m fogtranslate --test chat.png [--service gemini]` übersetzt einen
 Bildausschnitt einmal. Keys gehen auch über `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` bzw. `OPENAI_API_KEY`.
 
+**Welchen Stand du bekommst:** Ein **Release** ist eine fertige Version mit Setup und Prüfsumme – das Richtige für
+fast alle. Es entsteht nur von Hand, aus `main`, und erst wenn die Tests für genau diesen Stand grün sind. Der Zweig
+**`main`** ist der freigegebene Stand, aus dem die Releases kommen; `git clone` und das ZIP liefern ihn, er kann dem
+letzten Release kurz voraus sein. **`develop`** ist die geprüfte, aber noch nicht freigegebene Arbeit und kommt mit dem
+nächsten Release nach `main`; eine dringende Reparatur kann auch direkt dorthin gehen. Aktualisiert wird nur ein
+Ordner auf `main`.
+
 ## Bedienung
 
 - **Fenster** (seit 0.13 neu): Links die Seitenleiste mit den drei Seiten **Translations** (die übersetzten
@@ -166,6 +173,17 @@ oben in der Statuszeile; gibt es nichts Neues, zeigt auch der Knopf kurz „Up t
 - Mit `git clone` installiert: zeigt, ob es Neues gibt; **Update and restart** holt es (nur wenn im
   Ordner nichts geändert wurde) und startet neu. `start.bat` installiert geänderte Pakete dabei automatisch. Ein Klon
   unter dem alten GitHub-Kontonamen wird dabei auf `github.com/senisinx/fog-translate` umgestellt.
+  Installiert wird genau der Stand, den die Suche gefunden hat; hat sich der Ordner seither geändert, bleibt alles, wie
+  es ist, und das Programm sagt, warum – auch wenn dort, wo das Update eine neue Datei bringt, schon eine eigene liegt.
+  Bricht ein Update mittendrin ab (eine Datei ist gerade offen, das Programm wird beendet), holt das Programm den alten
+  Stand soweit möglich zurück – meist sofort oder beim nächsten Start über `start.bat`. Nach einem Stromausfall geht das
+  nur mit dem, was Windows noch auf die Platte geschrieben hat. Ist nicht sicher, dass alle Dateien zu einer Version
+  gehören, startet `start.bat` das Programm nicht, und die Meldung nennt den Weg (`git status`, `git stash -u`, ein
+  liegen gebliebenes `.git\index.lock`). Eigenes bleibt dabei soweit möglich unberührt: Zurückgeholt wird, was dem Update
+  gleicht oder nach der Reihenfolge der Dateien nur von ihm stammen kann. Im Zweifel bleibt eine Datei liegen, und das
+  Programm sagt es, spätestens beim nächsten Update. Jede Datei wird unmittelbar vor dem Zurückholen noch einmal
+  angesehen. Wer genau in diesem Augenblick in einer Programmdatei speichert, kann diese Änderung trotzdem
+  verlieren. Die Sperre eines anderen git-Programms bleibt liegen.
 - Als ZIP installiert: zeigt die neue Versionsnummer und öffnet die Download-Seite.
 - Mit dem Setup installiert (.exe), seit 0.15 wie bei Fog Scout: Kurz nach dem Start fragt das Programm einmal GitHub
   nach dem neuesten Release (ohne Antwort bis zu dreimal erneut, nach 1, 5 und 15 Minuten). Unter „Options“ → **When there is an update** legst du fest, was dann geschieht: **Show a

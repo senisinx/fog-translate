@@ -234,6 +234,38 @@ def test_only_the_release_job_may_write_and_attest():
     assert release.index("attest-build-provenance") < release.index("gh release create")
 
 
+def _rights(text: str) -> list:
+    """[(indent, right), …]: every line below every ``permissions:`` of a workflow, however it is written – quoted, after an
+    empty line or a comment; what stands behind the word itself counts too („permissions: write-all“)."""
+    found, inside = [], None
+    for line in text.splitlines():
+        words = line.split(" #")[0].strip()
+        if not words or words.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if inside is not None and indent > inside:
+            found.append((inside, re.sub("[\"' ]", "", words)))
+            continue
+        inside = None
+        if re.match("[\"']?permissions[\"']? *:", words):
+            inside, rest = indent, words.split(":", 1)[1].strip()
+            if rest:
+                found.append((indent, rest))
+    return found
+
+
+RELEASE_RIGHTS = ["actions:read", "attestations:write", "contents:write", "id-token:write"]
+
+
+def test_the_look_at_the_rights_sees_the_whole_block():
+    wf = _workflow("build.yml")
+    last = re.search(r"^      attestations: write.*\n", wf, re.M).group(0)
+    for more in ('      "issues": write\n', "\n      packages: write\n", "  # a word\n      packages: write\n", "      'pages' : write\n",
+                 "        packages: write\n"):
+        assert len(_rights(wf.replace(last, last + more))) == len(_rights(wf)) + 1, more
+    assert (4, "write-all") in _rights(wf.replace("    steps:\n", "    permissions: write-all\n    steps:\n", 1))
+
+
 def test_a_release_is_only_made_when_the_workflow_is_started_by_hand():
     """As in Fog Scout (wish of the user, 26.12.2026): a merge builds and checks, it never publishes. Before 0.16's
     successor every push to main with a new version number was a release at once."""
@@ -247,10 +279,23 @@ def test_a_release_is_only_made_when_the_workflow_is_started_by_hand():
     assert re.search(r"^  group: .*github\.event_name", head, re.M)
     # nothing is published before the version and the tests of this commit were checked
     before = release[:release.index("attest-build-provenance")]
-    assert "check-runs" in before and "sort -V" in before
+    assert before.index("python3 tools/release_checks.py") < before.index("sort -V") < before.index('echo "publish=yes"')
+    with open(os.path.join(os.path.dirname(ROOT), "tools", "release_checks.py"), encoding="utf-8") as fh:
+        jobs = re.search(r"^JOBS = \((.+?)\)  ", fh.read(), re.M).group(1)
     for name in re.findall(r"os: \[(.+)\]", _workflow("tests.yml"))[0].split(", "):
-        assert '"test (%s)"' % name in before, name
-    assert len(re.findall(r"^ +checks: read\b", wf, re.M)) == 1 and "checks: read" in release
+        assert '"test (%s)"' % name in jobs, name
+    # FTR-0012: exactly these rights, and the word of the look is what the steps after it run with (test_release_step.py)
+    assert sorted(_rights(release)) == [(4, right) for right in RELEASE_RIGHTS]
+    assert _rights(wf[:wf.index("\n  release:")]) == [(0, "contents:read")]                # and no other job has any of its own
+    assert release.count("if: steps.look.outputs.publish == 'yes'") == 2
+
+
+def test_the_files_of_the_updater_are_in_the_privacy_text():
+    from fogtranslate import update as up
+    with open(os.path.join(os.path.dirname(ROOT), "PRIVACY.md"), encoding="utf-8") as fh:
+        german, english = fh.read().split("\n# Privacy Policy", 1)
+    for name in (up.NOTE_FILE, up.LOCK_FILE, up.OWN_INDEX, up.RUN_FILE, "index.lock"):
+        assert name in german and name in english, name
 
 
 def test_the_updater_reaches_only_this_repository_on_github():
