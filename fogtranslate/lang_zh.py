@@ -207,4 +207,5 @@ T = {
     "No API credit at the service – add credit there (a ChatGPT or Claude subscription is separate).": "该服务的 API 余额不足，请在服务网站充值（ChatGPT 或 Claude 订阅是单独的）。",
     "This API key may not send requests – check its permissions at the service.": "此 API 密钥无权发送请求，请在服务网站检查其权限。",
     "The settings could not be read – another program may be using the file. Nothing is saved until Fog Translate is started again.": "无法读取设置 – 文件可能正被其他程序使用。重新启动 Fog Translate 之前不会保存任何内容。",
+    "The update is not the one that was checked any more – please check for updates again.": "更新已不是之前检查的版本，请重新检查更新。",
 }

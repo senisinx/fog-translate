@@ -3,7 +3,6 @@ the program itself. ``check`` says which commit it looked at; ``apply`` takes ex
 import os
 import shutil
 import subprocess
-import sys
 
 import pytest
 
@@ -99,10 +98,6 @@ def looked(folder):
 
 
 def apply(folder, c):
-    if not hasattr(c, "commit"):                             # before FTR-0012: whatever origin/main is by now, True/False
-        from types import SimpleNamespace
-        done = up.apply(str(folder))
-        return SimpleNamespace(state="done" if done else "kept", reason="")
     return up.apply(str(folder), c.commit)
 
 

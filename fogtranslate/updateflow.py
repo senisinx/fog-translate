@@ -43,6 +43,7 @@ class UpdateFlow:
         "dirty": N_("Cannot update: files in the program folder were changed."),
         "branch": N_("Cannot update: not on the \"main\" branch."),
         "ahead": N_("Cannot update: the program folder has its own commits."),
+        "moved": N_("The update is not the one that was checked any more – please check for updates again."),
         "error": N_("Update check failed (no connection to GitHub?)."),
     }
 
@@ -307,11 +308,13 @@ class UpdateFlow:
         from . import update
         if self.running:
             self.toggle()
-        if not update.apply():
-            self._update = None
+        found, self._update = self._update, None         # whatever comes of it: the next click looks again
+        r = update.apply(update.ROOT, found.commit)
+        if r.state != "done":
             self._update_button()
-            self._say(tr("Update failed (see log)."))
-            log.warning("Update: Fast-Forward nicht möglich")
+            text = self.UPDATE_TEXT.get(r.reason) if r.reason != "error" else None
+            self._say(tr(text) if text else tr("Update failed (see log)."))
+            log.warning("Update: nicht installiert (%s: %s)", r.reason, r.detail)
             return
         log.info("Update installiert, Neustart")
         single.release()                                 # the new copy must not take this one for a running one

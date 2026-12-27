@@ -2,7 +2,8 @@
 
 * Installed with ``git clone``: ``git fetch`` of ``main`` from GitHub, then a fast-forward only (never with own
   changes, another branch or own commits) and a restart through ``start.bat``, which installs changed packages
-  (``deps.py``).
+  (``deps.py``). FTR-0012: ``check`` names the commit it looked at; ``apply`` looks at everything again and takes that
+  commit or nothing – hours may lie between the two clicks.
 * Installed from a ZIP: reads the version from GitHub (``raw.githubusercontent.com``) and offers the download page.
 Nothing is sent about the user; no account, no token.
 """
@@ -31,6 +32,7 @@ GIT_TIMEOUT_S = 60
 MAX_BYTES = 64 * 1024
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0        # CREATE_NO_WINDOW
+FULL_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
 @dataclass
@@ -38,6 +40,14 @@ class Check:
     state: str              # current | behind | ahead | dirty | branch | newer (ZIP) | error
     behind: int = 0
     remote_version: str = ""
+    detail: str = ""
+    commit: str = ""        # behind: the commit of main an update would bring – for ``apply``
+
+
+@dataclass
+class Applied:
+    state: str              # done | kept (the version that was there, whole)
+    reason: str = ""        # kept: branch | dirty | ahead | moved (look again) | error
     detail: str = ""
 
 
@@ -82,13 +92,16 @@ def check(root: str = ROOT, git=None, fetch_version=None) -> Check:
             return Check("dirty")
         move_origin(git)
         git("fetch", "--quiet", "origin", BRANCH)
-        ahead = int(git("rev-list", "--count", "origin/%s..HEAD" % BRANCH) or 0)
-        behind = int(git("rev-list", "--count", "HEAD..origin/%s" % BRANCH) or 0)
+        commit = git("rev-parse", "--verify", "--quiet", "origin/%s^{commit}" % BRANCH)
+        if not FULL_ID.fullmatch(commit):
+            return Check("error", detail="commit")
+        ahead = int(git("rev-list", "--count", commit + "..HEAD") or 0)
+        behind = int(git("rev-list", "--count", "HEAD.." + commit) or 0)
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as e:
         return Check("error", detail=type(e).__name__)
     if ahead:
         return Check("ahead")
-    return Check("behind", behind) if behind else Check("current")
+    return Check("behind", behind, commit=commit) if behind else Check("current")
 
 
 def move_origin(git) -> bool:
@@ -103,14 +116,33 @@ def move_origin(git) -> bool:
         return False
 
 
-def apply(root: str = ROOT, git=None) -> bool:
-    """Fast-forward to origin/main; False when that is not possible (nothing is changed then)."""
-    git = git or (lambda *a: _git(root, *a))
+def _problem(root: str, commit: str) -> str:
+    """Why ``commit`` cannot be installed here now ("" = it can): what ``check`` looked at, once more."""
+    if not FULL_ID.fullmatch(commit or ""):
+        return "moved"
+    if _git(root, "rev-parse", "--abbrev-ref", "HEAD") != BRANCH:
+        return "branch"
+    if _git(root, "status", "--porcelain", "--untracked-files=no"):
+        return "dirty"
+    try:                                                 # still what main on GitHub was at the last fetch, or before it
+        _git(root, "merge-base", "--is-ancestor", commit, "origin/" + BRANCH)
+    except RuntimeError:
+        return "moved"
+    if int(_git(root, "rev-list", "--count", commit + "..HEAD") or 0):
+        return "ahead"
+    return ""
+
+
+def apply(root: str, commit: str) -> Applied:
+    """Fast-forward to ``commit``, the one ``check`` found – or nothing is changed."""
     try:
-        git("merge", "--ff-only", "--quiet", "origin/" + BRANCH)
-        return True
-    except (OSError, RuntimeError, subprocess.SubprocessError):
-        return False
+        problem = _problem(root, commit)
+        if problem:
+            return Applied("kept", problem)
+        _git(root, "merge", "--ff-only", "--quiet", commit)
+        return Applied("done")
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as e:
+        return Applied("kept", "error", str(e))
 
 
 def _fetch_version_text() -> str:

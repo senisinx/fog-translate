@@ -6,10 +6,13 @@ import pytest
 from fogtranslate import deps, update
 
 
+COMMIT = "c" * 40                          # what origin/main is after the fetch
+
+
 class FakeGit:
     def __init__(self, branch="main", dirty="", ahead="0", behind="0", fail=None):
         self.answers = {"rev-parse": branch, "status": dirty, "fetch": ""}
-        self.counts = {"origin/main..HEAD": ahead, "HEAD..origin/main": behind}
+        self.counts = {COMMIT + "..HEAD": ahead, "HEAD.." + COMMIT: behind}
         self.fail = fail
         self.calls = []
 
@@ -17,6 +20,8 @@ class FakeGit:
         self.calls.append(args)
         if self.fail and args[0] == self.fail:
             raise RuntimeError("no network")
+        if args == ("rev-parse", "--verify", "--quiet", "origin/main^{commit}"):
+            return COMMIT
         if args[0] == "rev-list":
             return self.counts[args[-1]]
         return self.answers.get(args[0], "")
@@ -24,7 +29,7 @@ class FakeGit:
 
 def test_an_update_is_offered_only_on_a_clean_main():
     assert update.check(git=FakeGit(behind="3")).state == "behind"
-    assert update.check(git=FakeGit(behind="3")).behind == 3
+    assert update.check(git=FakeGit(behind="3")).behind == 3 and update.check(git=FakeGit(behind="3")).commit == COMMIT
     assert update.check(git=FakeGit()).state == "current"
     assert update.check(git=FakeGit(branch="dev")).state == "branch"
     assert update.check(git=FakeGit(dirty=" M fogtranslate/app.py")).state == "dirty"
@@ -69,11 +74,14 @@ def test_the_check_moves_the_origin_before_it_fetches():
     assert ("remote", "set-url", "origin", update.REPO_URL + ".git") in g.calls
 
 
-def test_applying_is_fast_forward_only():
-    g = FakeGit()
-    assert update.apply(git=g) is True
-    assert g.calls == [("merge", "--ff-only", "--quiet", "origin/main")]
-    assert update.apply(git=FakeGit(fail="merge")) is False
+def test_applying_is_fast_forward_only(monkeypatch):
+    """FTR-0012: to the commit that was checked, not to whatever origin/main is by now; the only thing that writes."""
+    for fail, state in ((None, "done"), ("merge", "kept"), ("status", "kept")):
+        g = FakeGit(fail=fail)
+        monkeypatch.setattr(update, "_git", lambda _root, *a, **_kw: g(*a))
+        assert update.apply("x", COMMIT).state == state
+        writes = [c for c in g.calls if c[0] not in ("rev-parse", "status", "merge-base", "rev-list")]
+        assert writes == ([] if fail == "status" else [("merge", "--ff-only", "--quiet", COMMIT)])
 
 
 def test_a_zip_install_compares_the_version_on_github(monkeypatch):

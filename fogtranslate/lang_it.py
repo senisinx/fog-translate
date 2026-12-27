@@ -207,4 +207,5 @@ T = {
     "No API credit at the service – add credit there (a ChatGPT or Claude subscription is separate).": "Nessun credito API presso il servizio – aggiungilo lì (un abbonamento a ChatGPT o Claude è separato).",
     "This API key may not send requests – check its permissions at the service.": "Questa chiave API non può inviare richieste – controlla i suoi permessi presso il servizio.",
     "The settings could not be read – another program may be using the file. Nothing is saved until Fog Translate is started again.": "Impossibile leggere le impostazioni – forse un altro programma sta usando il file. Non viene salvato nulla finché Fog Translate non viene riavviato.",
+    "The update is not the one that was checked any more – please check for updates again.": "L'aggiornamento non è più quello controllato – cerca di nuovo gli aggiornamenti.",
 }

@@ -207,4 +207,5 @@ T = {
     "No API credit at the service – add credit there (a ChatGPT or Claude subscription is separate).": "サービスの API 残高がありません。サービスのサイトで追加してください(ChatGPT や Claude のサブスクリプションとは別です)。",
     "This API key may not send requests – check its permissions at the service.": "この API キーにはリクエストを送る権限がありません。サービスのサイトで権限を確認してください。",
     "The settings could not be read – another program may be using the file. Nothing is saved until Fog Translate is started again.": "設定を読み込めませんでした。別のプログラムがファイルを使用している可能性があります。Fog Translate を再起動するまで何も保存されません。",
+    "The update is not the one that was checked any more – please check for updates again.": "確認した更新ではなくなりました。もう一度更新を確認してください。",
 }
