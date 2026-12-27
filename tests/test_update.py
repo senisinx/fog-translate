@@ -20,7 +20,7 @@ class FakeGit:
         self.calls.append(args)
         if self.fail and args[0] == self.fail:
             raise RuntimeError("no network")
-        if args == ("rev-parse", "--verify", "--quiet", "origin/main^{commit}"):
+        if args == ("rev-parse", "--verify", "--quiet", "refs/remotes/origin/main^{commit}"):
             return COMMIT
         if args[0] == "rev-list":
             return self.counts[args[-1]]
@@ -40,7 +40,9 @@ def test_an_update_is_offered_only_on_a_clean_main():
 def test_nothing_is_fetched_before_branch_and_changes_are_checked():
     g = FakeGit(dirty=" M x")
     update.check(git=g)
-    assert ("fetch", "--quiet", "origin", "main") not in g.calls
+    assert "fetch" not in [c[0] for c in g.calls]
+    update.check(git=(g := FakeGit()))
+    assert ("fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main") in g.calls
 
 
 def test_a_clone_from_the_old_account_is_moved_to_the_new_address(tmp_path):
@@ -88,13 +90,13 @@ def test_applying_is_fast_forward_only(tmp_path, monkeypatch):
                 out = g(*a)
             except RuntimeError as e:
                 return 1, str(e)
-            merged = ("merge", "--ff-only", "--quiet", COMMIT) in g.calls and fail != "merge"
+            merged = ("merge", "--ff-only", "--quiet", "--no-overwrite-ignore", COMMIT) in g.calls and fail != "merge"
             return 0, (COMMIT if merged else "a" * 40) if a == ("rev-parse", "HEAD") else out
         monkeypatch.setattr(update, "_run", run)
         assert update.apply(str(root), COMMIT).state == state
         reads = ("rev-parse", "status", "merge-base", "rev-list", "symbolic-ref", "diff-tree", "diff", "update-index")
         assert [c for c in g.calls if c[0] not in reads] == ([] if fail == "status" else
-                                                            [("merge", "--ff-only", "--quiet", COMMIT)])
+                                                            [("merge", "--ff-only", "--quiet", "--no-overwrite-ignore", COMMIT)])
 
 
 def test_a_zip_install_compares_the_version_on_github(monkeypatch):

@@ -259,6 +259,14 @@ def test_a_release_is_only_made_when_the_workflow_is_started_by_hand():
     assert release.count("if: steps.look.outputs.publish == 'yes'") == 2
 
 
+def test_the_files_of_the_updater_are_in_the_privacy_text():
+    from fogtranslate import update as up
+    with open(os.path.join(os.path.dirname(ROOT), "PRIVACY.md"), encoding="utf-8") as fh:
+        german, english = fh.read().split("\n# Privacy Policy", 1)
+    for name in (up.NOTE_FILE, up.LOCK_FILE, up.OWN_INDEX, up.RUN_FILE, "index.lock"):
+        assert name in german and name in english, name
+
+
 def test_the_updater_reaches_only_this_repository_on_github():
     import fogtranslate.relupdate as r
     assert r.API == "https://api.github.com/repos/senisinx/fog-translate/releases/latest"

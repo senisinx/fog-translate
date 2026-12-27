@@ -298,6 +298,7 @@ def test_a_release_that_is_not_whole_is_no_release_that_is_there(look, what):
     code, said, out, calls = look(releases=("v1.1", _release("v1.2", **HALF[what])), refs=[("v1.2", "commit", SHA)])
     assert code == 1 and said == [] and "::error::" in out and "von Hand" in out and "v1.2" in out, out
     assert ASKED not in calls and not [c for c in calls if "delete" in c.lower()]
+    assert "zuerst" in out and "nur ein Entwurf ohne Downloads" in out and "löschen" not in out       # the counts go with it
 
 
 def test_two_releases_of_one_tag_are_nothing_to_go_on_with(look):

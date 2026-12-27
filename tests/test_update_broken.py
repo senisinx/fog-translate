@@ -4,6 +4,7 @@ git repositories in a temp folder; never GitHub, never the program."""
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -12,7 +13,7 @@ import pytest
 
 import test_update_git
 from fogtranslate import update as up
-from test_update_git import NEW, git, head, state, write
+from test_update_git import NEW, git, head, release, state, write
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
 folder, _own_git_world = test_update_git.folder, test_update_git.own_git_world      # its fixtures here too
@@ -128,7 +129,10 @@ def test_a_file_windows_holds_open_does_not_leave_two_versions(folder):
 OWN = {
     "in a file of the update": ("aaa.py", b"mine = 3\n"),
     "in another file": ("own.py", b"mine = 3\n"),
-    "a file only the new version has": ("new/deep.py", b"n ="),       # also: git ended while it wrote it
+    "a file only the new version has": ("new/deep.py", b"mine"),
+    "as long as the new one": ("aaa.py", b"a = 3\r\n"),
+    "longer than the new one": ("aaa.py", b"a = 2\r\n# mine\r\n"),
+    "nearly the beginning of the new one": ("aaa.py", b"a = 3"),
 }
 
 
@@ -147,6 +151,149 @@ def test_an_own_change_meanwhile_is_kept_and_said(folder, monkeypatch, what):
     assert update(folder)[0] == "broken" and (folder / name).read_bytes() == text       # not told as „files were changed“
     git(folder, "stash", "-u")                                         # as the instructions say
     assert update(folder)[0] == "done" and not left(folder)
+
+
+@pytest.mark.parametrize("begun", [b"", b"a", b"a = 2\r"])
+@pytest.mark.parametrize("name", ["aaa.py", "new/deep.py"])
+def test_a_file_git_had_only_begun_to_write_is_taken_back(folder, monkeypatch, name, begun):
+    """git ended in the middle of it: nothing, or the first bytes of what it would have written."""
+    before = state(folder)
+
+    def act():
+        put_new(folder, "requirements.txt")
+        (folder / name).parent.mkdir(exist_ok=True)
+        (folder / name).write_bytes(begun if name == "aaa.py" else begun.replace(b"a", b"n"))
+    cut_off(folder, monkeypatch, act)
+    assert up.check(str(folder)).state == "behind"
+    assert state(folder) == before and not (folder / "new").exists() and not left(folder)
+    assert update(folder)[0] == "done"
+
+
+@pytest.mark.parametrize("why", ["it was there before", "a note of no use"])
+def test_what_looks_only_begun_is_left_where_it_may_be_the_users(folder, monkeypatch, why):
+    write(folder / "new" / "deep.py", "n")
+    if why == "it was there before":
+        before = state(folder)
+        cut_off(folder, monkeypatch, lambda: put_new(folder, "aaa.py"))
+        assert up.check(str(folder)).state == "behind" and state(folder) == before
+    else:
+        write(folder / ".git" / NOTE, "{")
+        write(folder / "aaa.py", "a =")
+        assert up.check(str(folder)).state == "broken" and (folder / "aaa.py").read_text() == "a ="
+    assert (folder / "new" / "deep.py").read_text() == "n"
+
+
+def _begin_together(cwd, *args):
+    """Python (without the launcher of a .venv) that waits for a line, and what ends it with all it started, at once."""
+    p = subprocess.Popen([getattr(sys, "_base_executable", None) or sys.executable, *args], cwd=cwd, stdin=subprocess.PIPE,
+                         stdout=subprocess.DEVNULL, start_new_session=True)
+    if sys.platform != "win32":
+        return p, lambda: os.killpg(p.pid, signal.SIGKILL)
+    import ctypes
+    k32 = ctypes.WinDLL("kernel32")
+    k32.CreateJobObjectW.restype = ctypes.c_void_p
+    job = ctypes.c_void_p(k32.CreateJobObjectW(None, None))
+    assert k32.AssignProcessToJobObject(job, ctypes.c_void_p(int(p._handle)))
+    return p, lambda: k32.TerminateJobObject(job, 1)
+
+
+def _size(path) -> int:
+    try:
+        return os.stat(path).st_size
+    except OSError:
+        return 0
+
+
+@pytest.mark.parametrize("kind", ["new", "changed"])
+def test_the_real_git_ended_while_it_writes_a_file(folder, kind):
+    """The updater and its git end at the moment the file has its first bytes. It is 32 MB, git writes it in pieces; a try
+    in which git was through before the end reached it says nothing and is made again."""
+    dev, big = folder.parent / "dev", folder / "big.txt"
+    if kind == "changed":
+        release(dev, {"big.txt": "small\n"}, "3")
+        assert update(folder)[0] == "done"
+    release(dev, {"big.txt": "0123456789 abcdefghijklmnopqrstuvwxyz\n" * 900_000}, "4")
+    before, commit = state(folder), up.check(str(folder)).commit
+    old, was = head(folder), _size(big)
+    script = "import sys; from fogtranslate import update as up; sys.stdin.readline(); up.apply(*sys.argv[1:])"
+    for _ in range(5):
+        p, end_all = _begin_together(test_update_git.ROOT, "-c", script, str(folder), commit)
+        try:
+            p.stdin.write(b"go\n")
+            p.stdin.close()
+            until = time.monotonic() + 60
+            while _size(big) in (0, was) and p.poll() is None and time.monotonic() < until:
+                pass                                               # no pause: it is a matter of milliseconds
+        finally:
+            end_all()
+            p.wait(30)
+        assert up._git_ended(str(folder))
+        half = 0 < _size(big) < 900_000 * 39 and head(folder) == old
+        if half:
+            assert (folder / ".git" / NOTE).exists() and new_bytes(folder, "big.txt").startswith(big.read_bytes())
+        assert up.check(str(folder)).state == ("behind" if head(folder) == old else "current")
+        if half:
+            break
+        git(folder, "reset", "--hard", old)
+    else:
+        pytest.fail("git was never ended in the middle of the file")
+    assert state(folder) == before and not left(folder)
+    assert update(folder)[0] == "done" and git(folder, "status", "--porcelain").stdout == ""
+    for repo in (dev, folder):
+        (repo / "big.txt").unlink()                                # pytest keeps the folders of the last runs
+
+
+# ------------------------------------------------------------------ looked at again before every try
+def once(monkeypatch, name, path, act):
+    """The first ``os.<name>`` of ``path`` (its last argument) fails, as while another program has it open – and in the
+    pause before the next one ``act()`` happens."""
+    real, tries = getattr(os, name), []
+
+    def call(*args):
+        if os.path.normcase(str(args[-1])) == os.path.normcase(str(path)):
+            tries.append(1)
+            if len(tries) == 1:
+                act()
+                raise PermissionError(13, "open elsewhere")
+        return real(*args)
+    monkeypatch.setattr(os, name, call)
+    return tries
+
+
+@pytest.mark.parametrize("how, name", [("replace", "aaa.py"), ("remove", "new/deep.py"), ("rename", "gone.py")])
+def test_a_file_saved_between_two_tries_is_not_overwritten(folder, monkeypatch, how, name):
+    works = breaks(monkeypatch, lambda: put_new(folder, name) if name in NEW else (folder / name).unlink())
+    with monkeypatch.context() as m:
+        tries = once(m, how, folder / name, lambda: (folder / name).write_bytes(b"MINE"))
+        assert update(folder)[0] == "broken" and tries
+    assert (folder / name).read_bytes() == b"MINE" and (folder / ".git" / NOTE).exists()
+    works()
+
+
+@pytest.mark.parametrize("how, name", [("replace", "aaa.py"), ("remove", "new/deep.py"), ("rename", "gone.py")])
+def test_a_file_only_held_open_for_a_moment_is_taken_back_all_the_same(folder, monkeypatch, how, name):
+    before = state(folder)
+    breaks(monkeypatch, lambda: put_new(folder, name) if name in NEW else (folder / name).unlink())
+    tries = once(monkeypatch, how, folder / name, lambda: None)
+    assert update(folder)[0] == "kept" and len(tries) == 2 and state(folder) == before
+
+
+def test_a_lock_that_became_another_gits_between_two_tries_stays(folder, monkeypatch):
+    lock = folder / ".git" / LOCK
+    tries = once(monkeypatch, "remove", lock, lambda: lock.write_bytes(b""))
+    assert update(folder)[0] == "done" and tries
+    assert lock.read_bytes() == b"" and up.other_git(str(folder))
+
+
+def test_the_index_is_not_replaced_once_another_git_has_it(folder, monkeypatch):
+    lock, index = folder / ".git" / LOCK, folder / ".git" / "index"
+    before = index.read_bytes()
+    with monkeypatch.context() as m:
+        tries = once(m, "replace", index, lambda: lock.write_bytes(b""))
+        assert update(folder)[0] == "broken" and tries
+    assert index.read_bytes() == before and lock.read_bytes() == b""
+    lock.unlink()
+    assert update(folder)[0] == "current" and git(folder, "status", "--porcelain").stdout == "" and not left(folder)
 
 
 def test_a_file_that_was_there_before_the_update_is_never_deleted(folder, monkeypatch):
@@ -197,6 +344,24 @@ def test_cut_off_before_the_index_took_its_place_the_update_is_whole_the_next_ti
     assert up.check(str(folder)).state == ("current" if branch == "main" else "branch")
     assert git(folder, "status", "--porcelain").stdout == "" and head(folder) == head(folder.parent / "dev")
     assert not left(folder)
+
+
+def test_after_an_update_was_taken_back_git_knows_its_files_again(folder, monkeypatch):
+    """``update-index --refresh`` still writes what it found: without it every file put back looks changed to git."""
+    cut_off(folder, monkeypatch, lambda: put_new(folder, "aaa.py", "zzz.py", "start.bat"))
+    assert up.check(str(folder)).state == "behind"
+    assert git(folder, "diff-files", "--quiet", check=False).returncode == 0       # says „changed“ for an old time alone
+
+
+def test_the_way_out_in_the_message_works(folder, monkeypatch):
+    """The lock of the update itself is still there, too: „git stash“ alone fails then."""
+    cut_off(folder, monkeypatch, lambda: (put_new(folder, "aaa.py"), write(folder / "own.py", "mine = 3\n")))
+    assert (folder / ".git" / LOCK).exists()
+    said = git(folder, "stash", "-u", check=False)
+    assert said.returncode != 0 and "index.lock" in said.stderr
+    (folder / ".git" / LOCK).unlink()
+    git(folder, "stash", "-u")
+    assert update(folder)[0] == "done" and not left(folder)
 
 
 def test_a_lock_of_ours_without_a_note_goes_the_next_time(folder):

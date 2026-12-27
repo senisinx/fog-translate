@@ -3,6 +3,7 @@ the program itself. ``check`` says which commit it looked at; ``apply`` takes ex
 import os
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -168,3 +169,91 @@ def test_the_program_began_before_someone_else_updated_the_folder(folder):
     c = looked(folder)
     git(folder, "merge", "--ff-only", "origin/main")
     assert apply(folder, c).state == "done" and head(folder) == c.commit
+
+
+@pytest.mark.parametrize("kind", ["tag", "branch"])
+def test_a_tag_or_branch_with_the_name_of_the_remote_branch_does_not_stand_in_for_it(folder, kind):
+    git(folder, kind, "origin/main", "HEAD")
+    c = looked(folder)
+    assert c.commit == head(folder.parent / "dev")
+    assert apply(folder, c).state == "done" and head(folder) == c.commit
+
+
+def test_the_fetch_says_itself_where_the_branch_goes(folder):
+    """Not left to remote.origin.fetch: the update would look at an old main for ever."""
+    git(folder, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/elsewhere/main")
+    assert looked(folder).commit == head(folder.parent / "dev")
+
+
+# ------------------------------------------------------------------ a file of the user where the update brings one
+IN_THE_WAY = {"a file": ("notes.log", "notes.log"), "a folder": ("notes.log", "notes.log/mine.txt"),
+              "a file where a folder comes": ("notes.log/deep.py", "notes.log")}
+
+
+@pytest.mark.parametrize("what", IN_THE_WAY)
+def test_an_ignored_file_in_the_way_is_kept_and_said(folder, what):
+    """git's merge writes over ignored files unless it is told not to."""
+    comes, mine = IN_THE_WAY[what]
+    release(folder.parent / "dev", {comes: "of the program\n"}, "3")
+    write(folder / ".git" / "info" / "exclude", "*.log\n")
+    write(folder / mine, "MINE\n")
+    before = state(folder)
+    r = apply(folder, looked(folder))
+    assert (folder / mine).read_text() == "MINE\n" and state(folder) == before
+    assert (r.state, r.reason, r.detail) == ("kept", "in the way", "notes.log")
+    assert not (folder / ".git" / up.NOTE_FILE).exists() and not (folder / ".git" / "index.lock").exists()
+    (folder / "notes.log").rename(folder.parent / "away")
+    assert apply(folder, looked(folder)).state == "done"
+
+
+# ------------------------------------------------------------------ what could not be taken back is not begun
+def arrive(dev, name: bytes, mode="100644"):
+    """A commit on main with ``name`` – any bytes, any kind of entry: made without a folder, no Windows could write it."""
+    def ask(*args, data=b""):
+        return subprocess.run(["git", *args], cwd=dev, input=data, check=True, capture_output=True,
+                              env=dict(_alone(os.environ), GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                                       GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")).stdout
+
+    def tree(entries, kind, of, at):
+        return ask("mktree", "-z", "--missing", data=entries + b"%s %s %s\t%s\0" % (kind, of, at.strip(), last.pop()))
+    last = name.split(b"/")
+    commit = mode == "160000"
+    made = head(dev).encode() if commit else ask("hash-object", "-w", "--stdin", data=b"aaa.py")
+    kind, of = mode.encode(), b"commit" if commit else b"blob"
+    while len(last) > 1:
+        made, kind, of = tree(b"", kind, of, made), b"040000", b"tree"
+    made = tree(ask("ls-tree", "-z", "HEAD"), kind, of, made)
+    ask("push", "origin", ask("commit-tree", made.decode().strip(), "-p", "HEAD", "-m", "odd").decode().strip()
+        + ":refs/heads/main")
+
+
+ODD = {"a drive": b"x:foo.py", "a stream": b"odd/a:b.py", "a backslash": b"odd\\b.py", "a device": b"odd/aux.py",
+       "a device alone": b"COM1", "a dot at the end": b"odd./b.py", "a space at the end": b"odd ", "a question mark": b"a?.py",
+       "a line end": b"a\rb.py", "no UTF-8": b"odd/\xff.py"}
+APART = ("import sys; from fogtranslate import update as up; real = up._write_note\n"
+         "up._write_note = lambda *a: print('began', end=' ') or real(*a)\n"
+         "print(up.apply(sys.argv[1], sys.argv[2]).state)\n")
+
+
+@pytest.mark.parametrize("what", [*ODD, "a link", "a submodule"])
+def test_an_update_with_a_file_that_cannot_be_here_is_not_begun(folder, what):
+    """In a process of its own: the look at the folders of „x:foo.py“ never came to its end."""
+    mode = {"a link": "120000", "a submodule": "160000"}.get(what, "100644")
+    arrive(folder.parent / "dev", ODD.get(what, b"odd/entry"), mode)
+    c, before = looked(folder), state(folder)
+    out = subprocess.run([sys.executable, "-c", APART, str(folder), c.commit], cwd=ROOT, capture_output=True, text=True,
+                         timeout=60)
+    assert out.stdout.strip() == "kept", out.stdout + out.stderr
+    assert state(folder) == before and not (folder / ".git" / up.NOTE_FILE).exists()
+
+
+# ------------------------------------------------------------------ a look changes nothing, not even git's index
+def test_looking_never_writes_the_index(folder):
+    """A git that is ended while it does leaves an index.lock that nobody can tell from another program's."""
+    index = folder / ".git" / "index"
+    os.utime(folder / "own.py", (1_600_000_000,) * 2)          # saved again as it was: „git status“ would note the time
+    before = index.read_bytes()
+    c = looked(folder)
+    assert up._clean(str(folder)) and index.read_bytes() == before
+    assert up._problem(str(folder), c.commit) == "" and index.read_bytes() == before
+    assert apply(folder, c).state == "done"

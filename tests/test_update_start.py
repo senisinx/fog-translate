@@ -5,12 +5,13 @@ import shutil
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
 import test_update_git
+from fogtranslate import i18n, updateflow
 from fogtranslate import update as up
-from fogtranslate import updateflow
 from fogtranslate.app import MainWindow
 from fogtranslate.config import Settings
 from test_update_broken import cut_off, put_new
@@ -20,6 +21,7 @@ folder, _own_git_world = test_update_git.folder, test_update_git.own_git_world
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
 windows = pytest.mark.skipif(sys.platform != "win32", reason="start.bat")
 NOTE = "fogtranslate-update.json"
+RESTART = up.restart                                  # the real one: the window of these tests only notes it
 
 
 # ------------------------------------------------------------------ the window
@@ -49,7 +51,7 @@ def win(app, monkeypatch):
 
 def _answer(monkeypatch, state, reason=""):
     asked = []
-    monkeypatch.setattr(up, "apply", lambda root, commit: asked.append((root, commit)) or up.Applied(state, reason))
+    monkeypatch.setattr(up, "apply", lambda root, commit: asked.append((root, commit)) or up.Applied(state, reason, "a%sb"))
     return asked
 
 
@@ -65,7 +67,7 @@ def test_a_broken_update_starts_nothing_and_says_what_to_do(win, monkeypatch, re
     monkeypatch.setattr(up, "other_git", lambda *a: reason == "git", raising=False)
     win.update_clicked()
     assert win.done == [] and "git stash" in win._broken_box.text()
-    assert ("index.lock" in win._broken_box.text()) == (reason == "git")
+    assert ("Another git program" in win._broken_box.text()) == (reason == "git")
     assert win.update_btn.text() == "Check for updates"                       # the next click looks again
 
 
@@ -76,12 +78,33 @@ def test_half_an_update_is_not_told_as_changed_files(win):
 
 @pytest.mark.parametrize("reason, says", [("branch", "main"), ("dirty", "were changed"), ("ahead", "own commits"),
                                           ("moved", "check for updates again"), ("busy", "right now"),
-                                          ("git", "index.lock"), ("error", "Update failed")])
+                                          ("git", "index.lock"), ("in the way", "a%sb"), ("error", "Update failed")])
 def test_an_update_that_was_not_installed_says_why(win, monkeypatch, reason, says):
     _answer(monkeypatch, "kept", reason)
     win.update_clicked()
     assert win.done == [] and says in win.status.text() and getattr(win, "_broken_box", None) is None
     assert win.update_btn.text() == "Check for updates"
+
+
+@pytest.mark.parametrize("code", i18n.LANGS)
+def test_the_message_says_how_to_get_rid_of_a_lock_that_was_left_behind(code):
+    """„git stash“ does not work before: first no git runs any more, only then the file may go."""
+    i18n.set_language(code)
+    text = i18n.tr(MainWindow.UPDATE_BROKEN)
+    assert "git stash -u" in text and text.index("index.lock") < text.index(".git\\index.lock")
+    assert ("restart the PC" in text) == (code == "en")
+
+
+def test_a_restart_windows_refuses_is_said_and_this_copy_stays_the_running_one(win, monkeypatch):
+    def refused(path):
+        raise OSError(1155, "no program for it")
+    _answer(monkeypatch, "done")
+    monkeypatch.setattr(up, "restart", RESTART)
+    monkeypatch.setattr(up, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(up.os, "startfile", refused, raising=False)
+    monkeypatch.setattr(updateflow.single, "claim", lambda: win.done.append("claim"))
+    win.update_clicked()
+    assert win.done == ["release", "claim"] and "please restart" in win.status.text()
 
 
 def test_the_look_says_when_another_copy_is_updating(win):
@@ -170,8 +193,8 @@ def test_without_a_place_for_the_lock_the_packages_are_installed_as_before(place
 
 
 # ------------------------------------------------------------------ start.bat
-def _start(place):
-    p = subprocess.run(["cmd", "/d", "/c", ".\\start.bat"], cwd=place, stdin=subprocess.DEVNULL, capture_output=True,
+def _start(place, *args):
+    p = subprocess.run(["cmd", "/d", "/c", ".\\start.bat", *args], cwd=place, stdin=subprocess.DEVNULL, capture_output=True,
                        timeout=100)
     out = p.stdout.decode("cp850", "replace") + p.stderr.decode("cp850", "replace")
     if p.returncode == 0:                                                              # „start“ does not wait
@@ -185,17 +208,19 @@ def _start(place):
 
 @windows
 @needs_git
-def test_start_bat_starts_as_before(place):
-    assert _start(place)[:2] == (0, "1.0 ") and (place / "pip.txt").read_text() == "+-"
+@pytest.mark.parametrize("args", [(), ("Folder (1)",), ("a & b",)])
+def test_start_bat_starts_as_before(place, args):
+    assert _start(place, *args)[:2] == (0, "1.0 ") and (place / "pip.txt").read_text() == "+-"
     assert not (place / ".git" / NOTE).exists()
 
 
 @windows
 @needs_git
-def test_start_bat_takes_a_broken_off_update_back_and_starts_the_old_version_once(place, monkeypatch):
+@pytest.mark.parametrize("args", [(), ("Folder (1)",)])
+def test_start_bat_takes_a_broken_off_update_back_and_starts_the_old_version_once(place, monkeypatch, args):
     """start.bat itself is one of the files that go back: it must not be read on in, at the old place."""
     cut_off(place, monkeypatch, lambda: put_new(place, "aaa.py", "start.bat", "requirements.txt", "fogtranslate/__init__.py"))
-    code, started, out = _start(place)
+    code, started, out = _start(place, *args)
     assert (code, started) == (0, "1.0 "), out
     assert git(place, "status", "--porcelain").stdout == "" and not (place / ".git" / NOTE).exists()
 
@@ -222,6 +247,7 @@ def test_start_bat_starts_nothing_from_two_versions(place, monkeypatch, what):
     code, started, out = _start(place)
     assert (code, started) == (4, "") and not (place / "pip.txt").exists(), out
     assert "git stash" in out and "startet nicht" in out and "does not start" in out
+    assert "den PC neu starten, dann .git\\index.lock" in out and "restart the PC, then delete .git\\index.lock" in out
     assert (place / ".git" / NOTE).exists()
     bat = test_update_git.read("start.bat")
     assert bat.index("& pause & exit /b 4") < bat.index("fogtranslate.deps ||")        # the window waits for a key
