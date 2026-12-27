@@ -160,10 +160,14 @@ line at the top; when there is nothing new, the button itself says "Up to date" 
   nothing in the folder was changed) and restarts. `start.bat` installs changed packages automatically. A clone
   under the old GitHub account name is switched to `github.com/senisinx/fog-translate` on the way.
   What gets installed is exactly the state the check found; if the folder has changed since, everything stays as it is and
-  the program says why. If an update breaks off halfway (a file is open just then, the PC goes off), the program brings the
-  old state back – at once, or at the next start through `start.bat`. Where that is not certain, nothing starts from two
-  half versions: the message says what to do (`git status`, `git stash -u`). Your own changes are never overwritten, and
-  the lock of another git program is left alone.
+  the program says why – also when a file of your own is where the update brings a new one. If an update breaks off halfway
+  (a file is open just then, the program is ended), the program brings the old state back as far as possible – at once, or
+  at the next start through `start.bat`. After a power cut that only works with what Windows had written to the disk by
+  then. Where it is not certain that all files belong to one version, `start.bat` does not start the program, and the
+  message says what to do (`git status`, `git stash -u`, a `.git\index.lock` that was left behind). What is yours is left
+  alone as far as possible: only what looks like the update is taken back, and every file is looked at once more right
+  before. If you save a program file at that very moment, that change can still be lost. The lock of another git program
+  is left alone.
 - Installed from a ZIP: shows the new version number and opens the download page.
 - Installed with the setup (.exe), since 0.15 as in Fog Scout: shortly after the start the program asks GitHub once for
   the latest release (without an answer up to three times more, after 1, 5 and 15 minutes). "Options" → **When there is an update** sets what happens then: **Show a pop-up** (default:

@@ -225,7 +225,7 @@ jobs:
                 | if any($files[]; . == $setup) and any($files[]; . == ($setup + ".sha256"))
                     and any($files[]; . == "downloads.json") then "whole" else "half" end end' <<< "$releases")
           if [ "$there" = half ]; then
-            echo "::error::$tag gibt es schon, aber nicht als fertiges Release (Entwurf, Vorabversion, doppelt oder ohne Setup, Prüfsumme und downloads.json) – nichts veröffentlicht, nichts gelöscht; von Hand: auf der Release-Seite ansehen, das halbe Release samt Tag $tag löschen und diesen Lauf neu starten."
+            echo "::error::$tag gibt es schon, aber nicht als fertiges Release (Entwurf, Vorabversion, doppelt oder ohne Setup, Prüfsumme und downloads.json) – nichts veröffentlicht, nichts gelöscht; von Hand: zuerst auf der Release-Seite ansehen. Entfernt werden darf nur ein Entwurf ohne Downloads, danach diesen Lauf neu starten; alles andere bleibt stehen (seine Downloadzahlen gingen sonst verloren), dann die Version erhöhen."
             exit 1
           fi
           if [ "$there" = whole ]; then
