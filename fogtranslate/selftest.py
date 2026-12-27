@@ -1,5 +1,6 @@
 """``FogTranslate.exe --selftest RESULT.json``: checks the packaged program in CI (and on request) – every module
-imports, the libraries load, the window builds offscreen, the logo draws, the version history is there. Writes the result as JSON; exit 0 = ok.
+imports, the libraries load, the window builds offscreen, the logo draws, the version history is there.
+Writes the result as JSON; exit 0 = ok.
 Sends nothing anywhere; uses a temporary settings folder."""
 from __future__ import annotations
 
