@@ -843,3 +843,29 @@ def test_a_request_under_way_sends_no_picture_once_another_service_is_chosen(mon
     with pytest.raises(TranslateError) as e:
         built.request(np.zeros((40, 80, 3), np.uint8))
     assert len(posts) == (0 if while_ == "the list of models" else 1) and e.value.kind in ("net", "server")
+
+
+@pytest.mark.parametrize("to", ["claude", "openai"])                    # confirmed, not confirmed
+@pytest.mark.parametrize("built_again", [True, False], ids=["another language", "same language"])
+def test_the_service_of_the_assistant_starts_once_also_when_the_window_was_built_again(looking, monkeypatch, to, built_again):
+    win, starts, real = looking.win, [], looking.win._start_looper
+    monkeypatch.setattr(win, "_start_looper", lambda: (starts.append(1), real()))
+    win.settings["service"] = to
+    if built_again:
+        win.rebuild()                                # the assistant does this when the language changes
+        assert win.service.currentData() == to and starts == []
+    win._setup_done()
+    if to == "openai":
+        assert starts == [] and not win.running and win.engine.status == "unconfirmed"
+        return
+    assert starts == [1] and win.running and win.engine.worker is not looking.old
+    new = win.engine.worker = Noted()
+    assert looking.due() == 1 and len(new.sent) == 1
+
+
+def test_the_assistant_starts_nothing_anew_when_the_service_stayed(looking, monkeypatch):
+    win = looking.win
+    monkeypatch.setattr(win, "_start_looper", lambda: pytest.fail("started again"))
+    win.rebuild()
+    win._setup_done()
+    assert win.running and win.engine.worker is looking.old and looking.due() == 2

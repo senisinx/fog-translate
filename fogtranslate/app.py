@@ -620,6 +620,8 @@ class MainWindow(UpdateFlow, QWidget):
         self.target.setCurrentIndex(self.target.findData(s["target"]))
         self._filling = False
         self._service_ui()
+        if self.running and self.engine.asks_another_service():
+            self._start_worker()              # built again meanwhile (another language), so choosing it above changed nothing
         self.tabs.setCurrentIndex(0)
         self._refresh()
         self.show_window()

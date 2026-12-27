@@ -436,9 +436,13 @@ class Engine:
             return self._pending
         return stack_parts(self._backlog + [self._pending], want=max(1.0, scale))
 
+    def asks_another_service(self) -> bool:
+        """The worker is one of another service than the one chosen now: nothing is sent until the next start."""
+        return self.settings["service"] != self._service
+
     def _can_send(self, t: float, hurry: bool = False) -> bool:
         """``hurry``: a pause after an empty answer does not count, one after an error or a reached limit does."""
-        if self.settings["service"] != self._service:
+        if self.asks_another_service():
             return False                     # the user has just chosen another one: nothing more to the one before
         gap = max(float(self.settings["min_gap_s"]), SERVICE_GAP_S.get(self._service, 0.0))
         paused = t < self._not_before and not (hurry and self._empty_at is not None)
