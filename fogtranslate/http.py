@@ -37,6 +37,10 @@ class Unread(NetError):
     """Status 200 came, the rest could not be read: a list is not there, but a translation was made and charged."""
 
 
+class NotSent(Exception):
+    """The request could not even be built (a sign in a header that has no place there): nothing went out."""
+
+
 def request(method: str, url: str, headers: dict | None = None, body=None, timeout: float = 60.0,
             opener=None) -> tuple[int, dict]:
     """(status, parsed JSON or {}) – HTTP errors are returned, not raised; no connection raises NetError."""
@@ -47,11 +51,11 @@ def request(method: str, url: str, headers: dict | None = None, body=None, timeo
 def exchange(method: str, url: str, headers: dict | None = None, body=None, timeout: float = 60.0,
              opener=None) -> tuple[int, dict, dict]:
     """Like ``request``, plus the answer's headers (lower-case names) – Claude reads ``retry-after`` from them."""
-    data = None if body is None else json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(url, data=data, method=method,
-                                 headers={"Content-Type": "application/json", **(headers or {})})
     status = 0
     try:
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(url, data=data, method=method,
+                                     headers={"Content-Type": "application/json", **(headers or {})})
         with (opener or _opener(url)).open(req, timeout=timeout) as r:
             status, got = r.status, r.headers
             raw = r.read(MAX_BYTES + 1)
@@ -61,6 +65,8 @@ def exchange(method: str, url: str, headers: dict | None = None, body=None, time
         reason = getattr(e, "reason", None)          # what urllib wrapped: TimeoutError, gaierror, …
         kind = Unread if status == 200 else NetError
         raise kind(type(reason if isinstance(reason, BaseException) else e).__name__) from None
+    except ValueError as e:                          # also UnicodeError
+        raise (Unread if status == 200 else NotSent)(type(e).__name__) from None
     if len(raw) > MAX_BYTES:
         raise (Unread if status == 200 else NetError)("too large")
     try:

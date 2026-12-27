@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import time
+import unicodedata
 
 from . import geometry, i18n, models, services, theme, translate
 
@@ -15,6 +16,15 @@ log = logging.getLogger(__name__)
 APP_DIR = "FogTranslate"
 ENV = "FOGTRANSLATE_DATA_DIR"            # tests
 LOCK_WAITS = (0.25, 0.5, 0.75, 1.0, 1.0)     # settings.json held by another program: 3.5 s at most, only then
+
+# signs that show nothing but count as letters, marks or symbols
+BLANKS = "\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0" + "".join(map(chr, range(0xFE00, 0xFE10)))
+
+
+def clean_key(text: str) -> str:
+    """An API key as it is meant: no spaces, line breaks or invisible signs, wherever a copied one has them."""
+    return "".join(c for c in text if unicodedata.category(c)[0] not in "CZ" and c not in BLANKS)
+
 
 DEFAULTS = {
     "region": None,                  # [x, y, w, h] relative to the whole game window (client area)
@@ -207,8 +217,8 @@ class Settings:
         setting = services.KEY_SETTING.get(service)
         if setting is None:
             return ""
-        return (self.session_keys.get(service) or secret.unprotect(self.values[setting])
-                or os.environ.get(self.ENV_KEYS[service], ""))
+        return (self.session_keys.get(service) or clean_key(secret.unprotect(self.values[setting]))
+                or clean_key(os.environ.get(self.ENV_KEYS[service], "")))
 
     def has_key(self, service: str) -> bool:
         """Whether ``api_key(service)`` would give a key – without decrypting it each time (0.12: the window asked
@@ -220,11 +230,11 @@ class Settings:
             return False
         if self.session_keys.get(service):
             return True
-        stored, env = self.values[setting], bool(os.environ.get(self.ENV_KEYS[service]))
+        stored, env = self.values[setting], bool(clean_key(os.environ.get(self.ENV_KEYS[service], "")))
         hit = self._key_there.get(service)
         if hit is not None and hit[:2] == (stored, env):
             return hit[2]
-        yes = env or bool(secret.unprotect(stored))
+        yes = env or bool(clean_key(secret.unprotect(stored)))
         self._key_there[service] = (stored, env, yes)
         return yes
 
@@ -236,7 +246,7 @@ class Settings:
         """True = stored encrypted; False = kept for this session only."""
         from . import secret
         setting = services.KEY_SETTING[service]
-        key = key.strip()
+        key = clean_key(key)
         try:
             self._key_there.pop(service, None)
             self.values[setting] = secret.protect(key)

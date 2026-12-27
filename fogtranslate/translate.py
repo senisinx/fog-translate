@@ -13,6 +13,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+from .errlog import where
 from .i18n import N_
 from .lines import ChatLine
 
@@ -197,7 +198,7 @@ class Worker:
             except TranslateError as e:
                 outcome = e
             except Exception as e:                   # never let the thread die silently
-                log.exception("Übersetzung fehlgeschlagen")
+                log.error("Übersetzung fehlgeschlagen: %s", where(e))
                 outcome = TranslateError("other", type(e).__name__)
             finally:                                 # exactly one answer per request, whatever happened
                 try:

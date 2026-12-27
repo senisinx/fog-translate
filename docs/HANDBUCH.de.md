@@ -56,6 +56,7 @@ nebeneinander.
   Laufens (sonst stoppt das Programm). Antworten, die der Dienst berechnet, aber nicht lesbar sind, zählen
   zum Tageslimit.
 - API-Keys werden mit Windows-DPAPI verschlüsselt gespeichert, nie im Klartext und nie im Log.
+  Leerzeichen und Umbrüche in einem eingefügten Key stören nicht. Bei einem Fehler nennt das Log nur Art und Stelle.
   „Löschen“ im Reiter „Dienst“ löscht den Key des gewählten Dienstes wieder (seit 1.0).
 
 ## Dienste

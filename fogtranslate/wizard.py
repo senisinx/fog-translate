@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPu
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from . import i18n, models, ollama, services, theme, translate
+from .config import clean_key
 from .i18n import N_, tr
 from .theme import px
 from .widgets import Check, ChoiceRow, Combo, box as surface, margins, rule
@@ -273,7 +274,7 @@ class SetupWizard(QWidget):
         s["target"] = self.target.currentData()
         if services.is_cloud(service):
             s.set_accepted(service, self.accept.isChecked())
-            text = self.key.text().strip()
+            text = clean_key(self.key.text())
             if text:
                 self._kept[service] = s.set_api_key(service, text)
                 self.key.clear()

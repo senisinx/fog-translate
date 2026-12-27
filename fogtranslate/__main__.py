@@ -17,6 +17,7 @@ def _log_setup():
     import threading
     from . import __version__
     from .config import data_dir
+    from .errlog import where
     folder = data_dir()
     os.makedirs(folder, exist_ok=True)
     logging.basicConfig(filename=os.path.join(folder, "fogtranslate.log"), level=logging.INFO, encoding="utf-8",
@@ -25,7 +26,7 @@ def _log_setup():
     log.info("Fog Translate %s, Python %s", __version__, sys.version.split()[0])
 
     def on_error(kind, value, tb):
-        log.error("Unerwarteter Fehler", exc_info=(kind, value, tb))
+        log.error("Unerwarteter Fehler: %s", kind.__name__ if value is None else where(value))
 
     sys.excepthook = on_error
     threading.excepthook = lambda a: on_error(a.exc_type, a.exc_value, a.exc_traceback)
