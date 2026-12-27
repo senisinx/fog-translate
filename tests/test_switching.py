@@ -726,3 +726,120 @@ def test_a_strip_with_only_the_new_lines_is_no_change_of_size():
     p.t += 200
     see(p, scene().astype(np.uint8), 1)
     assert len(p.worker.sent) == 2
+
+
+# ------------------------------------------------------------- another service, chosen while the look thread runs
+class Noted(Idle):
+    """A worker that takes every picture."""
+
+    def __init__(self):
+        self.sent = []
+
+    def submit(self, img):
+        self.sent.append(img)
+        return True
+
+
+@pytest.fixture
+def looking(win, monkeypatch):
+    """The window with a look thread's worker of Gemini; ``due()`` is one look with a picture that is due."""
+    from fogtranslate import app
+    p, old = Play(), Noted()
+    for key in ("region", "daily_cap"):
+        win.settings.values[key] = p.s[key]
+    win.settings.values["service"] = "gemini"
+    for service in ("gemini", "claude"):
+        win.settings.set_accepted(service, True)
+    win._setup_done()
+    e, t = win.engine, [1000.0]
+    monkeypatch.setattr(e, "clock", lambda: t[0])
+    e.starting(old)
+    e.status = "watching"
+    win.running, win.looper = True, SimpleNamespace(stop=lambda: None, join=lambda t: None)
+    monkeypatch.setattr(app, "Looper", lambda *a, **k: SimpleNamespace(start=lambda: None, stop=lambda: None, join=lambda t: None))
+    n = [0]
+
+    def due(after=100.0):
+        n[0] += 1
+        for _ in range(3):
+            e.look(GAME, True, lambda box: chat(1 + n[0] % 6, seed=n[0]), FREE)
+            t[0] += after / 3
+        return len(old.sent)
+    assert due() == 1
+    e.answer(message())
+    return SimpleNamespace(win=win, e=e, old=old, due=due)
+
+
+@pytest.mark.parametrize("to", ["claude", "openai", "ollama"])          # confirmed, not confirmed, on this PC
+def test_nothing_goes_to_the_service_before_once_another_is_chosen(looking, monkeypatch, to):
+    """The look thread gets its turn at every step of the change."""
+    win, looks = looking.win, []
+    for name in ("_service_ui", "_confirmed_now", "_start_worker", "_stop_looper"):
+        def step(*a, _real=getattr(win, name), **k):
+            looks.append(looking.due())
+            return _real(*a, **k)
+        monkeypatch.setattr(win, name, step)
+    save = win.settings.save
+    monkeypatch.setattr(win.settings, "save", lambda: (looks.append(looking.due()), save())[1])
+    win.service.setCurrentIndex(win.service.findData(to))
+    looks.append(looking.due())
+    assert win.settings["service"] == to and len(looks) >= 5 and set(looks) == {1}
+
+
+def test_the_gap_is_the_one_of_the_service_that_is_asked(looking):
+    win, e = looking.win, looking.e
+    assert looking.due(after=0.3) == 2               # Gemini was just asked
+    e.answer(message())
+    win.settings["service"] = "ollama"               # … as the window writes it, before anything else
+    assert looking.due(after=3.0) == 2               # 3 s are enough for Ollama, not for Gemini
+    win.settings["service"] = "gemini"
+    assert looking.due(after=0.3) == 2 and looking.due(after=9.0) == 3
+
+
+def test_a_service_chosen_in_the_assistant_is_the_one_that_is_asked(looking):
+    win = looking.win
+    win.settings["service"] = "claude"               # the assistant is open, the window was started beside it
+    assert looking.due() == 1
+    win._setup_done()
+    new = Noted()
+    assert win.running and win.engine.worker is not looking.old
+    win.engine.worker = new
+    assert looking.due() == 1 and len(new.sent) == 1
+    win.settings["service"] = "openai"               # not confirmed
+    win._setup_done()
+    assert not win.running and win.engine.status == "unconfirmed"
+
+
+@pytest.mark.parametrize("service", ["claude", "gemini", "openai", "ollama"])
+@pytest.mark.parametrize("while_", ["the list of models", "the first try"])
+def test_a_request_under_way_sends_no_picture_once_another_service_is_chosen(monkeypatch, service, while_):
+    from fogtranslate import http, ollama, services
+    from fogtranslate.config import Settings
+    s, posts = Settings(), []
+    s["service"] = service
+    s.set_accepted(service, True)
+    if service != "ollama":
+        s.set_api_key(service, "made-up")
+    module = services.MODULES[service]
+
+    def leave():
+        s["service"] = "claude" if service != "claude" else "gemini"
+
+    def models(*a, **k):
+        if while_ == "the list of models":
+            leave()
+        if service == "ollama":
+            return [{"id": ollama.SUGGESTED[0], "label": ""}]
+        raise TranslateError("net")               # the known names are used then
+
+    def post(*a, **k):
+        posts.append(a)
+        leave()
+        raise http.NetError("TimeoutError")            # Gemini: another model would step in
+    monkeypatch.setattr(module, "available", models)
+    monkeypatch.setattr(*((module.http, "request") if service == "ollama" else (module, "POST")), post)
+    monkeypatch.setattr("time.sleep", lambda t: None)
+    built = services.make(s)
+    with pytest.raises(TranslateError) as e:
+        built.request(np.zeros((40, 80, 3), np.uint8))
+    assert len(posts) == (0 if while_ == "the list of models" else 1) and e.value.kind in ("net", "server")

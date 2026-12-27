@@ -242,3 +242,73 @@ def test_claude_needs_no_sdk():
         assert "import anthropic" not in fh.read()
     with open(os.path.join(root, "requirements.txt"), encoding="utf-8") as fh:
         assert "anthropic==" not in fh.read()
+
+
+# ------------------------------------------------------------- answered, but not in the expected form
+def _parts(*parts):
+    return {"candidates": [{"content": {"parts": list(parts)}}]}
+
+
+ODD = {
+    "gemini": [_parts({"text": None}), _parts({"text": 5}), {"candidates": {"a": 1}}, {"candidates": "x"},
+               {"candidates": [{"content": "x"}]}, {"candidates": [{"content": {"parts": 5}}]},
+               {"promptFeedback": ["x"]}, {}, {"candidates": [None]}],
+    "claude": [{"content": [{"type": "text", "text": None}]}, {"content": "x"}, {"content": [{"type": "text", "text": 5}]}, {},
+               {"content": [{"type": "text", "text": "{\"lines\": []}"}], "usage": {"input_tokens": "x"}}],
+    "openai": [{"output": [{"type": "message", "content": 5}]}, {"output": "x"}, {},
+               {"output": [{"type": "message", "content": [{"type": "output_text", "text": None}]}]},
+               {"output": [{"type": "message", "content": [{"type": "output_text", "text": "{\"lines\": []}"}]}],
+                "usage": {"input_tokens": "x"}}],
+    "ollama": [{"message": "x"}, {"message": ["x"]}, {"message": {"content": None}}, {"message": {"content": 5}}, {}],
+}
+
+
+def _translator(service, post):
+    module = services.MODULES[service]
+    if service == "ollama":
+        return module.Translator(post=post)
+    return module.Translator("made-up", post=post, sleep=lambda s: None)
+
+
+@pytest.mark.parametrize("service,data", [(s, d) for s, all_ in ODD.items() for d in all_])
+def test_an_answer_in_an_unexpected_form_counts_as_an_answer(service, data):
+    answer = (200, data, {}) if service == "claude" else (200, data)
+    with pytest.raises(TranslateError) as e:
+        _translator(service, lambda *a: answer).request(_img())
+    assert e.value.kind == "answer"
+
+
+@pytest.mark.parametrize("service,kind", [("claude", "net"), ("gemini", "net"), ("openai", "net"), ("ollama", "server")])
+def test_no_answer_is_never_taken_for_one(service, kind):
+    from fogtranslate.engine import BILLED_ERRORS
+
+    def post(*a):
+        raise http.NetError("TimeoutError")
+    with pytest.raises(TranslateError) as e:
+        _translator(service, post).request(_img())
+    assert e.value.kind == kind and kind not in BILLED_ERRORS
+
+
+def test_odd_answers_reach_the_daily_limit():
+    """Through the real worker and the engine: each one is counted, and at the limit it ends."""
+    import threading
+    from test_field import Play, chat
+    from fogtranslate.translate import Worker
+    p, sent = Play(), []
+    p.s.values["daily_cap"] = 3
+    translator = _translator("gemini", lambda *a: sent.append(1) or (200, _parts({"text": None})))
+    for k in range(6):
+        got = []
+        done = threading.Event()
+        p.e.starting(Worker(translator, lambda outcome: (got.append(outcome), done.set())))
+        p.e._not_before = p.t
+        before = len(sent)
+        for _ in range(4):
+            p.e.look(p.game, True, lambda box: chat(1 + k, seed=k), lambda *a: True)
+            p.t += 10
+            if p.e._waits:
+                assert done.wait(10)
+                p.e.answer(got[0])
+                break
+        assert len(sent) - before <= 1
+    assert len(sent) == 3 and p.s.requests_today("2026-12-26") == 3 and p.e.status == "cap"

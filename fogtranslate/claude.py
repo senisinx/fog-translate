@@ -14,7 +14,8 @@ import time
 
 from . import http
 from .i18n import N_
-from .translate import MAX_TOKENS_DEFAULT, SCHEMA, SYSTEM, Result, TranslateError, answer_lines, instruction, png_bytes
+from .translate import (MAX_TOKENS_DEFAULT, SCHEMA, SYSTEM, Result, TranslateError, answer_lines, answered, instruction,
+                        png_bytes)
 
 NAME = "claude"
 HOST = "https://api.anthropic.com"
@@ -163,13 +164,14 @@ class Translator:
             break
         if status != 200:
             raise _error(status, data)
-        if data.get("stop_reason") == "refusal":
-            raise TranslateError("refused")
-        if data.get("stop_reason") == "schema_enforcement_failed":     # the 5.6 models say so themselves
-            raise TranslateError("answer", "schema")
-        content = data.get("content") if isinstance(data.get("content"), list) else []
-        text = next((b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"), "")
-        return Result(answer_lines(text if isinstance(text, str) else ""), cost_usd(self.model, data.get("usage")))
+        with answered():
+            if data.get("stop_reason") == "refusal":
+                raise TranslateError("refused")
+            if data.get("stop_reason") == "schema_enforcement_failed":     # the 5.6 models say so themselves
+                raise TranslateError("answer", "schema")
+            content = data.get("content") if isinstance(data.get("content"), list) else []
+            text = next((b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"), "")
+            return Result(answer_lines(text if isinstance(text, str) else ""), cost_usd(self.model, data.get("usage")))
 
 
 def _should_retry(status: int, headers: dict) -> bool:

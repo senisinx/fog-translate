@@ -8,7 +8,7 @@ from __future__ import annotations
 import base64
 
 from . import http
-from .translate import SCHEMA, SYSTEM, Result, TranslateError, answer_lines, instruction, png_bytes
+from .translate import SCHEMA, SYSTEM, Result, TranslateError, answer_lines, answered, instruction, png_bytes
 
 NAME = "ollama"
 HOST = "127.0.0.1"
@@ -108,5 +108,6 @@ class Translator:
             raise TranslateError("model", self.model)
         if status != 200:
             raise TranslateError("other", str(status))
-        text = (data.get("message") or {}).get("content", "")
-        return Result(answer_lines(text), 0.0)
+        with answered():
+            text = (data.get("message") or {}).get("content", "")
+            return Result(answer_lines(text), 0.0)

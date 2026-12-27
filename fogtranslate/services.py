@@ -89,6 +89,16 @@ def _only_while_kept(settings, service: str, send):
     return call
 
 
+def _only_while_chosen(settings, service: str, send):
+    """``send`` until the user chooses another service: finding the model or a second try can take seconds, and the
+    picture must not go to the one before then."""
+    def call(*args, **kwargs):
+        if settings["service"] != service:
+            raise TranslateError("net", "service changed")       # never sent, so never counted
+        return send(*args, **kwargs)
+    return call
+
+
 def model_choices(service: str) -> list[tuple[str, str]]:
     """(id, label) always offered in the model list; the window adds what ``list_models`` finds."""
     rest = [(m, m) for m in ollama.SUGGESTED] if service == "ollama" else list(MODULES[service].CHOICES.items())
@@ -128,10 +138,12 @@ def make(settings):
     module = MODULES[service]
     if service == "ollama":
         port = int(settings["ollama_port"])
-        return models.Chooser(model, lambda m: ollama.Translator(m, target, port), lambda: ollama.available(port),
+        post = _only_while_chosen(settings, service, ollama.http.request)
+        return models.Chooser(model, lambda m: ollama.Translator(m, target, port, post), lambda: ollama.available(port),
                               ollama.rank, ollama.offline, ollama.STAND_IN)
     _confirmed(settings, service)
     get, post = (_only_while_kept(settings, service, send) for send in (module.GET, module.POST))    # before the key is read
+    post = _only_while_chosen(settings, service, post)
     key = settings.api_key(service)
     if not key:
         raise TranslateError("key")
