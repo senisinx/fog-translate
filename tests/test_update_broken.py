@@ -286,6 +286,22 @@ def test_a_file_nobody_can_read_right_now_is_not_whole_either(folder, monkeypatc
     assert up.repair(str(folder)) == "" and state(folder) == before and not left(folder)
 
 
+@pytest.mark.parametrize("fails", ["cat-file", "hash-object"])
+def test_a_file_git_says_nothing_about_is_not_whole_either(folder, monkeypatch, fails):
+    """git hangs or has not the content: what is the update's must not be taken for an own content then."""
+    git(folder, "update-index", FLAGS[0], "aaa.py")
+    before, real = state(folder), up._run
+    text = b"a = 2\r\n" if fails == "cat-file" else b"a = 2\n"      # the other line ends: only its id tells
+    cut_off(folder, monkeypatch, lambda: ((folder / "gone.py").unlink(), put(folder, "aaa.py", text)))
+
+    def silent(root, *args, **kw):
+        return (1, b"") if args[0] == fails and args[-1].endswith("aaa.py") else real(root, *args, **kw)
+    with monkeypatch.context() as m:
+        m.setattr(up, "_run", silent)
+        assert up.repair(str(folder)) == "broken" and (folder / "aaa.py").read_bytes() == text
+    assert up.repair(str(folder)) == "" and state(folder) == before and not left(folder)
+
+
 @pytest.mark.parametrize("flag", FLAGS)
 @pytest.mark.parametrize("what", ["new", "begun", "gone"])
 def test_nor_is_it_while_another_git_has_the_index(folder, monkeypatch, flag, what):
