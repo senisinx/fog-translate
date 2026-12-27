@@ -97,7 +97,7 @@ def test_the_message_says_how_to_get_rid_of_a_lock_that_was_left_behind(code):
     assert ("restart the PC" in text) == (code == "en")
 
 
-RESTART_PC = {"en": "restart the PC", "it": "riavvia il PC", "ru": "перезагрузите компьютер", "zh": "重新启动电脑",
+RESTART_PC = {"en": "restart the PC", "de": "Starte den PC neu", "it": "riavvia il PC", "ru": "перезагрузите компьютер", "zh": "重新启动电脑",
               "ja": "PC を再起動", "ko": "PC를 다시 시작"}
 
 
@@ -119,9 +119,9 @@ def test_the_lock_of_another_git_is_not_a_dead_end(win, monkeypatch, code, click
     assert 50 < left <= 60                                                  # so long to read
 
 
-COPY = {"en": "copy your own files", "it": "copia i tuoi file", "ru": "скопируйте свои файлы", "zh": "复制自己的文件",
+COPY = {"en": "copy your own files", "de": "Kopiere zuerst deine eigenen Dateien", "it": "copia i tuoi file", "ru": "скопируйте свои файлы", "zh": "复制自己的文件",
         "ja": "自分のファイルを別の場所にコピー", "ko": "자신의 파일을 다른 곳에 복사"}
-DO_NOT = {"en": "Do not use", "it": "Non usare", "ru": "Не используйте", "zh": "不要使用", "ja": "使わないでください",
+DO_NOT = {"en": "Do not use", "de": "Benutze nicht", "it": "Non usare", "ru": "Не используйте", "zh": "不要使用", "ja": "使わないでください",
           "ko": "사용하지 마세요"}
 
 
@@ -134,7 +134,7 @@ def test_the_message_has_own_files_copied_before_they_are_put_aside(code):
     assert DO_NOT[code] in second[second.index("git stash -u"):] and second.count("git stash pop") == 1
 
 
-CAREFUL = {"en": "as far as possible", "it": "per quanto possibile", "ru": "насколько это возможно", "zh": "尽可能",
+CAREFUL = {"en": "as far as possible", "de": "soweit möglich", "it": "per quanto possibile", "ru": "насколько это возможно", "zh": "尽可能",
            "ja": "できる限り", "ko": "가능한 한"}
 
 

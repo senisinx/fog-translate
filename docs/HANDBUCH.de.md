@@ -14,13 +14,13 @@ nebeneinander.
 
 ## So funktioniert es
 
-1. **Mark chat area** macht ein Standbild des DBD-Fensters; du ziehst einen Rahmen um den Chat und klickst **Save**.
+1. **Chat-Bereich markieren** macht ein Standbild des DBD-Fensters; du ziehst einen Rahmen um den Chat und klickst **Speichern**.
    Der Bereich wird relativ zum Spielfenster gespeichert und passt auch bei anderer Fenstergröße.
 2. Nach **Start** schaut das Programm zweimal pro Sekunde auf diesen Bereich (nur Bildschirmpixel). Ist der Bereich
    markiert und der Dienst eingerichtet, startet es beim Öffnen von selbst („Start automatically …“, abschaltbar).
 3. Verglichen wird nur die **Schrift** im Bereich (helle, scharfe Striche auf dem dunklen Chat-Feld) – die bewegte
    Lobby dahinter zählt nicht. Hat sich die Schrift geändert, geht das Bild des Bereichs an den gewählten Dienst –
-   höchstens alle 2 s (Gemini: 6,5 s), höchstens 300-mal am Tag (einstellbar: „Daily limit“). Geschickt wird nur der
+   höchstens alle 2 s (Gemini: 6,5 s), höchstens 300-mal am Tag (einstellbar: „Tageslimit“). Geschickt wird nur der
    Streifen mit den neuen Zeilen – das Programm erkennt, wie weit der Chat gescrollt ist. Zeigt der Bereich keine
    Chat-Zeilen (Chat zu, dahinter das Spielbild), wird nichts geschickt; liest der Dienst in einem Bild gar keine
    Nachricht, wartet das Programm vor der nächsten Anfrage (15 s, dann jeweils doppelt so lang, höchstens 5 min).
@@ -40,28 +40,28 @@ nebeneinander.
 - **Keine Eingaben ans Spiel**, kein Zugriff auf den Spielprozess, keine Spieldateien. Es schreibt nichts in den
   Chat.
 - Das Übersetzungsfenster ist in Screenshots und Aufnahmen sichtbar; wer das nicht will, setzt das Häkchen
-  „Hide the translation in screenshots and recordings“. Das Programm liest seine eigene Übersetzung nie mit.
-- Die Oberfläche gibt es auf Englisch, Italienisch, Russisch, Chinesisch (vereinfacht), Japanisch und Koreanisch
-  („Language“, Standard: wie Windows, sonst Englisch) und in Hell oder Dunkel („Appearance“).
+  „Übersetzung in Screenshots und Aufnahmen ausblenden“. Das Programm liest seine eigene Übersetzung nie mit.
+- Die Oberfläche gibt es auf Deutsch, Englisch, Italienisch, Russisch, Chinesisch (vereinfacht), Japanisch und Koreanisch
+  („Sprache“, Standard: wie Windows, sonst Englisch) und in Hell oder Dunkel („Aussehen“).
 - **Internet:** nur zum gewählten Dienst (siehe unten). Gesendet wird das Bild des markierten Bereichs – **es kann
   Spielernamen und Nachrichten anderer Spieler zeigen** – und die Zielsprache. Nur wenn sich dort etwas geändert
-  hat, höchstens alle 2 s (Gemini: 6,5 s), höchstens 300 Anfragen am Tag (einstellbar im Fenster: „Daily limit“, 10–5000; danach Pause bis Mitternacht).
+  hat, höchstens alle 2 s (Gemini: 6,5 s), höchstens 300 Anfragen am Tag (einstellbar im Fenster: „Tageslimit“, 10–5000; danach Pause bis Mitternacht).
   Findet der Dienst keine Nachricht, macht das Programm eine Pause: höchstens 30 s, und erst wenn heute schon ein
   Viertel des Tageslimits so verbraucht ist, bis zu 5 Minuten (geht der Chat neu auf, wieder höchstens 30 s; seit 1.0 endet die Pause, sobald das Chatfeld erscheint).
 - Ein Cloud-Dienst sendet erst, wenn sein Hinweis bestätigt ist – auch beim Wechsel des Dienstes während des
   Laufens (sonst stoppt das Programm). Antworten, die der Dienst berechnet, aber nicht lesbar sind, zählen
   zum Tageslimit.
 - API-Keys werden mit Windows-DPAPI verschlüsselt gespeichert, nie im Klartext und nie im Log.
-  „Delete“ im Reiter „Service“ löscht den Key des gewählten Dienstes wieder (seit 1.0).
+  „Löschen“ im Reiter „Dienst“ löscht den Key des gewählten Dienstes wieder (seit 1.0).
 
 ## Dienste
 
-**Modell: „Automatic“ (Standard, seit 0.14).** Das Programm fragt den gewählten Dienst, welche Modelle es gerade gibt,
+**Modell: „Automatisch“ (Standard, seit 0.14).** Das Programm fragt den gewählten Dienst, welche Modelle es gerade gibt,
 und nimmt das passende: bei Claude das neueste Haiku, bei Gemini das neueste Flash, bei ChatGPT das neueste
 GPT Luna, bei Ollama ein installiertes Bildmodell.
 Gibt es ein Modell nicht mehr – auch ein selbst gewähltes –, nimmt es von selbst das nächste ähnliche und
-sagt, welches. „Load models“ zeigt alle Modelle, die der Dienst anbietet. Für die Liste wird kein Bild gesendet.
-Ist ein Modell überlastet oder antwortet es nicht (seit 0.15.1), springt bei „Automatic“ für zehn Minuten ein anderes
+sagt, welches. „Modelle laden“ zeigt alle Modelle, die der Dienst anbietet. Für die Liste wird kein Bild gesendet.
+Ist ein Modell überlastet oder antwortet es nicht (seit 0.15.1), springt bei „Automatisch“ für zehn Minuten ein anderes
 ein – nie ein teureres. Gibt es bei Claude, Gemini oder ChatGPT kein gleich günstiges Modell mehr, hält das Programm an
 und warnt (seit 1.0), statt ein teureres zu nehmen; dann wählst du selbst. ChatGPT braucht API-Guthaben, das vom ChatGPT-Abo getrennt ist.
 
@@ -86,32 +86,32 @@ Schriften am zuverlässigsten, braucht aber länger.
 | **Ollama** (lokal) | [Ollama](https://ollama.com) + Bildmodell, z. B. `ollama pull qwen2.5vl:7b` (≈ 6 GB, Grafikkarte ≥ 8 GB) oder `gemma3:4b` | gratis | bleiben auf dem PC |
 
 Bei Ollama spricht das Programm nur mit `127.0.0.1` (Port einstellbar, Standard 11434), auch an einem
-eingestellten Proxy vorbei – das Bild verlässt den PC nicht. „Load models“
+eingestellten Proxy vorbei – das Bild verlässt den PC nicht. „Modelle laden“
 füllt die Liste mit den installierten Modellen; Cloud-Modelle von Ollama werden dabei ausgelassen.
 
 Seit 0.12 spricht das Programm Claude direkt an (ohne das Anthropic-SDK): 16 Pakete weniger, schnellerer Start.
 Schreiben alle gleichzeitig, gehen mehrere Chat-Bilder in einer Anfrage in Spalten nebeneinander statt in einer
-langen Reihe – so bleibt die Schrift lesbar groß. „Test service“ zählt auch im Assistenten als Anfrage.
+langen Reihe – so bleibt die Schrift lesbar groß. „Dienst testen“ zählt auch im Assistenten als Anfrage.
 
 Seit 0.16 (aus Fog Scout übernommen): Ein zweiter Start – etwa ein Klick auf die Verknüpfung, während das Programm im
 Infobereich läuft – zeigt das vorhandene Fenster, statt ein zweites Programm zu öffnen. Ist `settings.json` gerade
 von einem anderen Programm gesperrt, wird sie nicht mehr mit Standardwerten überschrieben; eine beschädigte bleibt
-als `settings.json.broken` erhalten. In schmalen Fenstern lassen sich „Service“ und „Options“ seitlich scrollen.
+als `settings.json.broken` erhalten. In schmalen Fenstern lassen sich „Dienst“ und „Optionen“ seitlich scrollen.
 
 Seit 1.0 sendet das Programm nur noch, wenn der Chat wirklich offen ist. Vorher hielt es in der Runde oft Perk-Symbole
 für Schrift, verbrauchte damit Anfragen und machte danach Pause, gerade wenn der Chat aufging. Jetzt erkennt es die
 Eingabezeile des Chats und auf Monitoren breiter als 16:9 auch den schwarzen Rand neben dem Bild der Runde. Wo die
 Zeile liegt, lernt es beim ersten gelesenen Chat; bis dahin arbeitet es wie zuvor, nur mit schwarzem Rand sendet es
 nichts. Der Rahmen sollte deshalb die Zeile „Enter text…“ mit einschließen. Gespeichert werden nur vier Zahlen je Ort,
-nie ein Bild. Nach „Mark chat area“ oder bei anderer Fenstergröße lernt es neu.
+nie ein Bild. Nach „Chat-Bereich markieren“ oder bei anderer Fenstergröße lernt es neu.
 
 ## Installieren
 
 **Einfach:** Unter [Releases](https://github.com/senisinx/fog-translate/releases/latest) die Datei
 `FogTranslate-Setup-<Version>.exe` laden und starten – keine Admin-Rechte, kein Python nötig. Das Setup ist nicht
 signiert: Windows SmartScreen fragt beim ersten Start (Weitere Informationen → Trotzdem ausführen). Updates:
-**Check for updates** zeigt eine neue Version, **Download update** lädt das Setup und prüft seine SHA-256,
-**Install and restart** installiert es und startet neu – Einstellungen und Keys bleiben. Das Setup selbst gibt es
+**Nach Updates suchen** zeigt eine neue Version, **Update herunterladen** lädt das Setup und prüft seine SHA-256,
+**Installieren und neu starten** installiert es und startet neu – Einstellungen und Keys bleiben. Das Setup selbst gibt es
 auch auf Italienisch, Russisch, Chinesisch, Japanisch und Koreanisch – samt Nutzungsbedingungen in der gewählten
 Sprache (Übersetzungen zur Orientierung; maßgeblich ist der englische Text in `LICENSE`).
 
@@ -121,10 +121,10 @@ Sprache (Übersetzungen zur Orientierung; maßgeblich ist der englische Text in 
 2. `start.bat` doppelklicken (beim ersten Mal werden die Pakete installiert, alle Versionen fest und per SHA-256
    geprüft).
 3. Beim ersten Start führt der **Einrichtungs-Assistent** durch Dienst, API-Key (mit Test) und Hinweis – später
-   jederzeit über „Setup assistant“. Der Key wird nie im Installer abgefragt, sondern im Programm und dort sofort
+   jederzeit über „Einrichtungs-Assistent“. Der Key wird nie im Installer abgefragt, sondern im Programm und dort sofort
    verschlüsselt gespeichert.
-4. DBD öffnen (Lobby mit sichtbarem Chat), **Mark chat area**: das Programm zeigt ein Standbild des Spiels – Rahmen um
-   den ganzen Chat ziehen (etwas breiter als die längste Zeile), **Save** – danach startet es von selbst (sonst **Start**).
+4. DBD öffnen (Lobby mit sichtbarem Chat), **Chat-Bereich markieren**: das Programm zeigt ein Standbild des Spiels – Rahmen um
+   den ganzen Chat ziehen (etwas breiter als die längste Zeile), **Speichern** – danach startet es von selbst (sonst **Start**).
 
 Test ohne Spiel: `.venv\Scripts\python -m fogtranslate --test chat.png [--service gemini]` übersetzt einen
 Bildausschnitt einmal. Keys gehen auch über `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` bzw. `OPENAI_API_KEY`.
@@ -138,39 +138,37 @@ Ordner auf `main`.
 
 ## Bedienung
 
-- **Fenster** (seit 0.13 neu): Links die Seitenleiste mit den drei Seiten **Translations** (die übersetzten
-  Nachrichten mit Sprache und Uhrzeit), **Service** (Dienst, Modell, Zielsprache, Key, Hinweis, Tageslimit, Test) und
-  **Options** (Übersetzungsfenster, Verhalten, Sprache, Aussehen), darunter Verbrauch, Assistent und Updates. Oben
+- **Fenster** (seit 0.13 neu): Links die Seitenleiste mit den drei Seiten **Übersetzungen** (die übersetzten
+  Nachrichten mit Sprache und Uhrzeit), **Dienst** (Dienst, Modell, Zielsprache, Key, Hinweis, Tageslimit, Test) und
+  **Optionen** (Übersetzungsfenster, Verhalten, Sprache, Aussehen), darunter Verbrauch, Assistent und Updates. Oben
   steht, was das Programm gerade tut (Punkt: grau = gestoppt, grün = liest, gelb = wartet, rot = Fehler), unten der
-  nächste Schritt – fehlt etwas, führt **Show me** an die Stelle. Der Knopf, der jetzt dran ist, ist orange.
-- **Show last capture** öffnet neben den Nachrichten genau das Bild, das zuletzt gesendet wurde.
+  nächste Schritt – fehlt etwas, führt **Zeig es mir** an die Stelle. Der Knopf, der jetzt dran ist, ist orange.
+- **Letzte Aufnahme zeigen** öffnet neben den Nachrichten genau das Bild, das zuletzt gesendet wurde.
 - **Start** führt zum fehlenden Schritt, statt mit einem Fehler zu enden: ohne bestätigten Hinweis oder Key zeigt es
   die Stelle, ohne markierten Bereich öffnet es das Markieren und startet danach. Ein eingetippter, noch nicht
   gespeicherter Key wird dabei übernommen (Enter im Feld speichert ihn auch).
 - **Zielsprache:** Deutsch, Englisch, Französisch, Spanisch, Italienisch, Portugiesisch, Polnisch, Russisch,
   Türkisch, Niederländisch, Chinesisch (vereinfacht), Japanisch, Koreanisch. Gelesen wird jede Sprache und Schrift.
-- **Test service** prüft Key, Modell und Dienst mit einem erfundenen Beispiel-Chat und zeigt die Antwortzeit.
-- **Overlay:** Schriftgröße und Anzeigedauer unter „Options“; **Preview** zeigt für ein paar Sekunden eine
+- **Dienst testen** prüft Key, Modell und Dienst mit einem erfundenen Beispiel-Chat und zeigt die Antwortzeit.
+- **Overlay:** Schriftgröße und Anzeigedauer unter „Optionen“; **Vorschau** zeigt für ein paar Sekunden eine
   Beispiel-Übersetzung an der Stelle, an der die echten erscheinen (ohne Spiel in der Bildschirmmitte) – auch
   beim Ändern der Schriftgröße. Dafür wird nichts gelesen oder gesendet. Die Übersetzungen stehen
-  direkt über dem Chat; mit **Choose position** legst du auf einem Standbild des Spiels eine andere Stelle fest
-  (Rahmen ziehen, die Übersetzungen beginnen an seiner linken oberen Ecke; nicht auf dem Chat selbst), **Reset
-  position** stellt sie zurück. Mit der Maus verschieben lässt sich das Fenster nicht: es lässt jeden Klick zum
+  direkt über dem Chat; mit **Position wählen** legst du auf einem Standbild des Spiels eine andere Stelle fest
+  (Rahmen ziehen, die Übersetzungen beginnen an seiner linken oberen Ecke; nicht auf dem Chat selbst), **Position zurücksetzen** stellt sie zurück. Mit der Maus verschieben lässt sich das Fenster nicht: es lässt jeden Klick zum
   Spiel durch. **Strg+Alt+T** blendet die Übersetzungen aus und wieder ein
   (auch über das Symbol im Infobereich).
 - **Nur mit Chat:** Die Übersetzungen stehen nur da, solange im markierten Bereich der Chat zu sehen ist. Verschwindet
   er (Match, Menü ohne Chat, anderes Fenster darüber, DBD minimiert), sind sie nach etwa einer Sekunde weg und
-  kommen mit dem Chat wieder. Abschaltbar: „Show translations only while the chat is visible“.
-- **Infobereich (Tray):** Fenster zeigen, Start/Stop, Übersetzungen aus/ein, Beenden. Mit „Keep running in the tray
-  when I close the window“ läuft das Programm weiter, wenn du das Fenster schließt.
+  kommen mit dem Chat wieder. Abschaltbar: „Übersetzungen nur zeigen, solange der Chat zu sehen ist“.
+- **Infobereich (Tray):** Fenster zeigen, Start/Stopp, Übersetzungen aus/ein, Beenden. Mit „Im Infobereich weiterlaufen, wenn ich das Fenster schließe“ läuft das Programm weiter, wenn du das Fenster schließt.
 - Über den Nachrichten steht, ob das Spiel gefunden ist und wie lange die letzte Antwort gebraucht hat.
 
 ## Updates
 
-Knopf **Check for updates** unten rechts – das Programm fragt GitHub. Das Ergebnis steht
-oben in der Statuszeile; gibt es nichts Neues, zeigt auch der Knopf kurz „Up to date“ (oder „Check failed“).
+Knopf **Nach Updates suchen** unten rechts – das Programm fragt GitHub. Das Ergebnis steht
+oben in der Statuszeile; gibt es nichts Neues, zeigt auch der Knopf kurz „Aktuell“ (oder „Suche fehlgeschlagen“).
 
-- Mit `git clone` installiert: zeigt, ob es Neues gibt; **Update and restart** holt es (nur wenn im
+- Mit `git clone` installiert: zeigt, ob es Neues gibt; **Aktualisieren und neu starten** holt es (nur wenn im
   Ordner nichts geändert wurde) und startet neu. `start.bat` installiert geänderte Pakete dabei automatisch. Ein Klon
   unter dem alten GitHub-Kontonamen wird dabei auf `github.com/senisinx/fog-translate` umgestellt.
   Installiert wird genau der Stand, den die Suche gefunden hat; hat sich der Ordner seither geändert, bleibt alles, wie
@@ -186,22 +184,19 @@ oben in der Statuszeile; gibt es nichts Neues, zeigt auch der Knopf kurz „Up t
   verlieren. Die Sperre eines anderen git-Programms bleibt liegen.
 - Als ZIP installiert: zeigt die neue Versionsnummer und öffnet die Download-Seite.
 - Mit dem Setup installiert (.exe), seit 0.15 wie bei Fog Scout: Kurz nach dem Start fragt das Programm einmal GitHub
-  nach dem neuesten Release (ohne Antwort bis zu dreimal erneut, nach 1, 5 und 15 Minuten). Unter „Options“ → **When there is an update** legst du fest, was dann geschieht: **Show a
-  pop-up** (Standard: „Install“ lädt, prüft und installiert ohne weitere Rückfrage, „Later“ fragt beim nächsten Start
-  wieder), **Install automatically** (ohne Klick, je Version höchstens ein Versuch, danach das Pop-up) oder **Do not
-  look for updates**. Solange Dead by Daylight läuft, warten Pop-up und Installation. Ist `settings.json` beim Start
+  nach dem neuesten Release (ohne Antwort bis zu dreimal erneut, nach 1, 5 und 15 Minuten). Unter „Optionen“ → **Wenn es ein Update gibt** legst du fest, was dann geschieht: **Hinweisfenster zeigen** (Standard: „Installieren“ lädt, prüft und installiert ohne weitere Rückfrage, „Später“ fragt beim nächsten Start
+  wieder), **Automatisch installieren** (ohne Klick, je Version höchstens ein Versuch, danach das Pop-up) oder **Nicht nach Updates suchen**. Solange Dead by Daylight läuft, warten Pop-up und Installation. Ist `settings.json` beim Start
   gesperrt, sucht es nicht von selbst (seit 0.16) – deine Wahl ist dann nicht lesbar; der Knopf geht weiter.
-- Von Hand geht es weiter mit drei Klicks auf denselben Knopf. **Check for
-  updates** fragt nur das neueste Release dieses Repositorys ab. **Download update** lädt das Setup von dort
+- Von Hand geht es weiter mit drei Klicks auf denselben Knopf. **Nach Updates suchen** fragt nur das neueste Release dieses Repositorys ab. **Update herunterladen** lädt das Setup von dort
   (nur `github.com/senisinx/fog-translate/releases/download/…`) nach `%LOCALAPPDATA%\FogTranslate\update` und
-  behält es nur, wenn die SHA-256 zur Prüfsumme des Releases passt. **Install and restart** prüft die Datei noch
+  behält es nur, wenn die SHA-256 zur Prüfsumme des Releases passt. **Installieren und neu starten** prüft die Datei noch
   einmal, startet das Setup und beendet das Programm; das Setup wartet darauf, installiert ohne Fragen und startet
   die neue Version. Bricht es ab, startet die alte wieder. Benutzt ein anderes Programm gerade eine
   Programmdatei, bricht das Setup ab, bevor es etwas ändert (seit 0.16).
 
 ## Wenn etwas nicht stimmt
 
-- **Show last capture** zeigt genau das Bild, das zuletzt verschickt wurde. Sind Zeilen rechts
+- **Letzte Aufnahme zeigen** zeigt genau das Bild, das zuletzt verschickt wurde. Sind Zeilen rechts
   abgeschnitten, den Bereich neu markieren – etwas breiter als der Chat.
 - Log: `%LOCALAPPDATA%\FogTranslate\fogtranslate.log`, bei einem Absturz zusätzlich `crash.txt`.
 

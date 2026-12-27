@@ -48,7 +48,8 @@ def test_every_text_is_translated_with_the_same_placeholders(code):
         assert (key[:1] == " ") == (value[:1] == " ") and (key[-1:] == " ") == (value[-1:] == " "), (key, value)
         assert "<" not in value or "<" in key, (key, value)   # no markup comes in through a translation
         for name in NAMES:
-            assert value.count(name) >= min(1, key.count(name)), (key, name)
+            shown = value.replace("Strg+", "Ctrl+") if code == "de" else value      # the key as German keyboards name it
+            assert shown.count(name) >= min(1, key.count(name)), (key, name)
 
 
 def test_the_setting_chooses_the_language_and_auto_follows_windows(monkeypatch):
@@ -72,7 +73,7 @@ def test_windows_languages_map_to_ours(monkeypatch):
 
         def name(self):
             return "en_US"
-    for names, want in ((["zh-Hans-CN"], "zh"), (["ko-KR", "en-US"], "ko"), (["de-DE", "ru-RU"], "en"),
+    for names, want in ((["zh-Hans-CN"], "zh"), (["ko-KR", "en-US"], "ko"), (["de-DE", "ru-RU"], "de"), (["de-CH"], "de"), (["fr-FR", "ru-RU"], "en"),
                         (["it"], "it"), ([], "en")):
         monkeypatch.setattr(QLocale, "system", staticmethod(lambda names=names: Fake(names)))
         assert i18n.system_language() == want, names

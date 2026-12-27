@@ -101,7 +101,8 @@ def test_every_language_has_the_same_parts_and_leads_to_the_others(code):
 @pytest.mark.parametrize("code", CODES)
 def test_buttons_services_and_numbers_are_the_programs(code):
     text = _read(NAME[code])
-    table = i18n.table(code) if code in i18n.LANGS else {}         # the window is not in German: English names there
+    assert set(CODES) == set(i18n.LANGS)
+    table = i18n.table(code)
     assert [k for k in BUTTONS if table.get(k, k) not in text] == []
     assert [k for k in ("Claude", "Gemini", "ChatGPT", "Ollama") if "\n| **%s**" % k not in text] == []
     assert len(services.SERVICES) == 4 and " %d" % DEFAULTS["daily_cap"] in text

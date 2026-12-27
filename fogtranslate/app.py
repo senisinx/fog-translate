@@ -351,7 +351,7 @@ class MainWindow(UpdateFlow, QWidget):
                                       bool(s["hide_in_captures"]), self._settings_changed)
         if s["hide_hotkey"]:
             col.addSpacing(px(10))
-            col.addWidget(label(tr("%s hides and shows the translations.") % s["hide_hotkey"], "muted", wrap=True))
+            col.addWidget(label(tr("%s hides and shows the translations.") % i18n.keys(s["hide_hotkey"]), "muted", wrap=True))
         col.addSpacing(px(26))
         col.addWidget(label(tr("Program"), "name"))
         col.addSpacing(px(4))
@@ -1080,7 +1080,7 @@ class MainWindow(UpdateFlow, QWidget):
         step, look, goal = v.step, v.look, v.goal
         hint = tr(HINTS[v.hint]) if v.hint else ""
         if look == "on" and self.settings["hide_hotkey"]:
-            hint += " " + tr("%s hides and shows the translations.") % self.settings["hide_hotkey"]
+            hint += " " + tr("%s hides and shows the translations.") % i18n.keys(self.settings["hide_hotkey"])
         self.hint.setText(hint)
         self._hint_step = goal
         self.hint_btn.setVisible(bool(goal))

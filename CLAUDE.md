@@ -4,7 +4,7 @@ Live-Übersetzung des Dead-by-Daylight-Chats (Windows). Der Nutzer markiert den 
 Zeilen schickt das Programm das Bild des Bereichs an den gewählten Dienst – Claude, Gemini, ChatGPT (OpenAI) oder lokal Ollama (liest +
 erkennt Sprache + übersetzt in einem Schritt)
 und zeigt neue fremdsprachige Zeilen in einem klickdurchlässigen Fenster über dem Chat. Eigenständig, unabhängig
-von Fog Scout (`senisinx/fog-scout`); Code daraus darf kopiert werden (gleicher Autor). Oberfläche **Englisch, Italienisch, Russisch, Chinesisch (vereinfacht), Japanisch, Koreanisch** (0.6 nur Englisch; 0.10 Wunsch des Nutzers; kein Deutsch), Doku Deutsch,
+von Fog Scout (`senisinx/fog-scout`); Code daraus darf kopiert werden (gleicher Autor). Oberfläche **Englisch, Deutsch, Italienisch, Russisch, Chinesisch (vereinfacht), Japanisch, Koreanisch** (0.6 nur Englisch; 0.10 Wunsch des Nutzers; Deutsch seit 1.0, Wunsch vom 27.12.2026), Doku Deutsch,
 Code und Kommentare Englisch.
 
 **Lizenz** (Wunsch des Nutzers, 0.7.4): eigene Bedingungen in `LICENSE` – nutzen und unverändert kostenlos
