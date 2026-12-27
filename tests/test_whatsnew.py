@@ -185,6 +185,21 @@ def test_the_news_come_in_the_language_of_the_window(start):
         assert w.news_title.text() == i18n.table(code).get("New since %s", "New since %s") % "1.0"
 
 
+def test_the_start_of_the_program_shows_them(app, monkeypatch):
+    from fogtranslate import app as program, hotkey, relupdate, single
+    _saved(chat_field=None, setup_done=True)
+    monkeypatch.setattr(single, "claim", lambda: True)             # a copy running on this PC is left alone
+    monkeypatch.setattr(relupdate, "claim_mutex", lambda: None)
+    monkeypatch.setattr(hotkey.Hotkey, "start", lambda _self, _app: False)
+    monkeypatch.setattr(MainWindow, "setup_tray", lambda _self, _app: False)
+    monkeypatch.setattr(type(app), "exec", lambda *_a: 0)
+    seen = []
+    monkeypatch.setattr(MainWindow, "look_after_start", lambda self: seen.append(self))      # the last thing before the event loop
+    assert program.run([]) == 0
+    assert seen[0].news.isVisible() and seen[0].news_title.text() == i18n.tr("New since %s") % "1.0"
+    seen[0].close()
+
+
 def test_the_card_is_never_a_window_of_its_own(start):
     w = start("1.0")
     assert w._news_card().isHidden()                               # built again while the news are open
