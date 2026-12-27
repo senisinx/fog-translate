@@ -125,10 +125,13 @@ def game_in_front(game: GameWindow | None) -> bool:
 
 
 # ------------------------------------------------------------------ is the chat region hidden?
-def _cloaked(hwnd) -> bool:
-    """"Visible" but not drawn (other virtual desktop, suspended store app)."""
+def _cloaked(hwnd, unknown: bool = False) -> bool:
+    """"Visible" but not drawn (other virtual desktop, suspended store app). ``unknown``: the answer when Windows does not
+    say – each caller takes the one that never reads too much."""
     v = ctypes.c_int(0)
-    return dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, ctypes.byref(v), ctypes.sizeof(v)) == 0 and v.value != 0
+    if dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, ctypes.byref(v), ctypes.sizeof(v)) != 0:
+        return unknown
+    return v.value != 0
 
 
 def _rect(hwnd):
@@ -177,9 +180,9 @@ def overlaps(box, rects) -> bool:
 
 def still_there(game: GameWindow) -> bool:
     """The window found up to a second ago is still the game, at the same place, not minimised and shown on this desktop
-    (not cloaked) – otherwise the screen already shows what was behind it. Checked here, not in ``find_game``: a game on
-    another desktop still runs (an update must not take it for closed)."""
-    return (is_game(game.hwnd) and not user32.IsIconic(game.hwnd) and not _cloaked(game.hwnd)
+    (Windows says it is not cloaked) – otherwise the screen already shows what was behind it. Checked here, not in
+    ``find_game``: a game on another desktop still runs (an update must not take it for closed)."""
+    return (is_game(game.hwnd) and not user32.IsIconic(game.hwnd) and not _cloaked(game.hwnd, unknown=True)
             and _client(game.hwnd) == game.client)
 
 

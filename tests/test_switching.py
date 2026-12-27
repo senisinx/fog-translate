@@ -593,10 +593,10 @@ class Shown:
     """A desk with nothing but the game; ``cloaked`` = Windows keeps it "visible" but does not draw it."""
 
     def __init__(self, monkeypatch):
-        self.cloaked, self.looked = 0, []
+        self.cloaked, self.looked, self.answers = 0, [], True
 
         def attribute(h, which, ref, size):
-            if which != 14:
+            if which != 14 or not self.answers:
                 return 1
             ref._obj.value = self.cloaked
             return 0
@@ -642,6 +642,18 @@ def test_the_game_is_read_only_where_it_is_shown(monkeypatch, cloaked, in_front)
     desk.cloaked = 0                                 # shown again: goes on by itself, as before
     desk.look(p, in_front)
     assert len(desk.looked) == 3 and len(p.worker.sent) == 1 and p.e.status in ("watching", "asking")
+
+
+@pytest.mark.parametrize("in_front", [True, False], ids=["in front", "behind"])
+def test_the_game_is_not_read_while_windows_does_not_say_it_is_shown(monkeypatch, in_front):
+    p, desk = Play(), Shown(monkeypatch)
+    p.e.settings["read_background"] = True
+    desk.answers = False
+    desk.look(p, in_front)
+    assert desk.looked == [] and p.worker.sent == [] and p.e.status == "covered"
+    desk.answers = True                              # Windows answers again: goes on by itself
+    desk.look(p, in_front)
+    assert len(desk.looked) == 3 and len(p.worker.sent) == 1
 
 
 def test_a_picture_is_dropped_when_the_game_is_hidden_meanwhile(monkeypatch):
