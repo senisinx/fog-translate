@@ -49,7 +49,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0        # CREATE_NO_WINDOW
 # no name for a file on Windows (a drive, a stream, a device, …), or git's own folder
 NO_NAME = re.compile(r'''(?ix) ^$ | [\x00-\x1f\\:*?"<>|] | [.\ ]$
-    | ^(?: \.git | git~1 | con | prn | aux | nul | conin\$ | conout\$ | (?:com|lpt)[0-9¹²³] )(?:\ *\..*)?$''')
+    | ^(?: \.git | git~1 )$ | ^(?: con | prn | aux | nul | conin\$ | conout\$ | (?:com|lpt)[0-9¹²³] )(?:\ *\..*)?$''')
 FULL_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
@@ -333,6 +333,22 @@ def _in_the_way(root: str, files) -> list:
     there += [d for d in sorted(_new_dirs(files)) if os.path.lexists(os.path.join(root, d))
               and not os.path.isdir(os.path.join(root, d))]
     return [path for path in there if path.lower() not in gone]
+
+
+def _same_names(root: str, commit: str) -> str:
+    """Two names of the version ("" = none) that are one in this folder: they differ only in upper and lower case. Of the whole
+    version, folders too: one of the two may be a file that stays as it is. Only one could be there – never whole again."""
+    if _run(root, "config", "--type=bool", "--get", "core.ignorecase") != (0, "true"):
+        return ""
+    code, out = _run(root, "ls-tree", "-r", "-z", "--name-only", commit, raw=True)
+    if code != 0:
+        return "ls-tree"
+    names, seen = [n for n in out.decode("utf-8", "surrogateescape").split("\0") if n], {}
+    for name in sorted({*names, *_parents(names)}):
+        other = seen.setdefault(name.lower(), name)
+        if other != name:
+            return "%r, %r" % (other, name)
+    return ""
 
 
 def _ours(root: str, path: str) -> bool:
@@ -630,6 +646,9 @@ def _merge(root: str, commit: str) -> Applied:
     odd = [path for path, *ids in files if "?" in ids or not _ours(root, path)]
     if odd:                                              # could not be written, or not be taken back: not begun either
         return Applied("kept", "error", "%r" % odd[0])
+    same = _same_names(root, commit)
+    if same:
+        return Applied("kept", "error", same)
     in_the_way = _in_the_way(root, files)
     if in_the_way:                                       # git would stop at it too – but only once there is a note
         return Applied("kept", "in the way", in_the_way[0])
