@@ -48,6 +48,8 @@ class UpdateFlow:
         "busy": N_("Another Fog Translate is updating this folder right now – please try again in a moment."),
         "git": N_("Another git program is working in the program folder (.git/index.lock). Please end it first, then check "
                   "for updates again."),
+        "in the way": N_("Cannot update: the update brings \"%s\", and something of that name is in the program folder already. "
+                         "Please move it away or rename it, then check for updates again."),
         "error": N_("Update check failed (no connection to GitHub?)."),
     }
 
@@ -346,7 +348,8 @@ class UpdateFlow:
         if r.state != "done":
             self._update_button()
             text = self.UPDATE_TEXT.get(r.reason) if r.reason != "error" else None
-            self._say(tr(text) if text else tr("Update failed (see log)."))
+            text = tr(text) if text else tr("Update failed (see log).")
+            self._say(text % r.detail if r.reason == "in the way" else text)
             log.warning("Update: nicht installiert (%s: %s)", r.reason, r.detail)
             return
         log.info("Update installiert, Neustart")

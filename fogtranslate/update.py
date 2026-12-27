@@ -61,7 +61,8 @@ class Check:
 @dataclass
 class Applied:
     state: str              # done | kept (the version that was there, whole) | broken (nobody knows: start nothing)
-    reason: str = ""        # branch | dirty | ahead | moved (look again) | busy | git (another one works) | running | error
+    reason: str = ""        # branch | dirty | ahead | moved (look again) | busy | git (another one works) | running |
+                            # in the way (``detail``: a file or folder of the user) | error
     detail: str = ""
 
 
@@ -297,6 +298,15 @@ def _new_dirs(files) -> set:
     return dirs
 
 
+def _in_the_way(root: str, files) -> list:
+    """What is there although only the new version has a file or folder of that name: git's merge stops at it."""
+    gone = {path.lower() for path, old_id, _new in files if old_id}               # "Readme" may become "README"
+    there = [path for path, old_id, _new in files if not old_id and os.path.lexists(os.path.join(root, path))]
+    there += [d for d in sorted(_new_dirs(files)) if os.path.lexists(os.path.join(root, d))
+              and not os.path.isdir(os.path.join(root, d))]
+    return [path for path in there if path.lower() not in gone]
+
+
 def _ours(root: str, path: str) -> bool:
     """``path`` lies in the program folder as written: not outside, not in .git, not behind a link or junction."""
     parts = path.split("/")
@@ -431,7 +441,8 @@ def _run_merge(root: str, new: str):
             if sys.platform != "win32":
                 import fcntl
                 fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return _run(root, "merge", "--ff-only", "--quiet", new, timeout=MERGE_TIMEOUT_S, index=index, stdin=fh)
+            return _run(root, "merge", "--ff-only", "--quiet", "--no-overwrite-ignore", new,     # else over ignored files
+                        timeout=MERGE_TIMEOUT_S, index=index, stdin=fh)
     except OSError as e:
         return 1, str(e)
 
@@ -565,12 +576,14 @@ def _merge(root: str, commit: str) -> Applied:
     note = {"old": old, "new": commit,
             "had": [p for p, old_id, _new in files if not old_id and os.path.lexists(os.path.join(root, p))],
             "no_dirs": sorted(d for d in _new_dirs(files) if not os.path.lexists(os.path.join(root, d)))}
+    in_the_way = _in_the_way(root, files)
     if not _write_note(root, note):
         return Applied("kept", "error", NOTE_FILE)
     if not _hold(root):
         return Applied("kept" if _drop_note(root) else "broken", "git")
     try:
-        return _merge_held(root, note)
+        r = _merge_held(root, note)
+        return Applied("kept", "in the way", in_the_way[0]) if in_the_way and (r.state, r.reason) == ("kept", "error") else r
     finally:
         if not os.path.lexists(_in_git(root, RUN_FILE)):     # else its git still runs: the lock stays with it
             _let_go(root)

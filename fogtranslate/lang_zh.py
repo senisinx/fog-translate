@@ -211,5 +211,6 @@ T = {
     "Update incomplete: the program files are not certain to be of one version. Nothing was changed that did not come from the update.\n\n1. Close programs that have files of the program folder open, then check for updates again.\n2. If this message stays: in the program folder, \"git status\" shows the files; \"git stash -u\" puts all changes aside, your own too (\"git stash pop\" brings them back). Then check for updates again.\n\nUntil then Fog Translate does not start again.": "更新未完成：无法确定程序文件是否都属于同一版本。除更新本身的文件外，没有更改任何内容。\n\n1. 关闭正在使用程序文件夹中文件的程序，然后重新检查更新。\n2. 如果此消息仍然出现：在程序文件夹中，“git status”会显示相关文件；“git stash -u”会暂存所有更改，包括您自己的更改（“git stash pop”可恢复）。然后重新检查更新。\n\n在此之前，Fog Translate 不会再次启动。",
     "Another git program is working in the program folder (.git/index.lock). Please end it first, then check for updates again.": "另一个 git 程序正在程序文件夹中运行（.git/index.lock）。请先结束它，然后重新检查更新。",
     "Another Fog Translate is updating this folder right now – please try again in a moment.": "另一个 Fog Translate 正在更新此文件夹，请稍后再试。",
+    "Cannot update: the update brings \"%s\", and something of that name is in the program folder already. Please move it away or rename it, then check for updates again.": "无法更新：更新包含“%s”，但程序文件夹中已有同名的文件或文件夹。请将其移走或重命名，然后重新检查更新。",
     "Update incomplete": "更新未完成",
 }
