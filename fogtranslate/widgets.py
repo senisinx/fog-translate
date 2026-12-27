@@ -72,6 +72,25 @@ def column_page() -> tuple[QScrollArea, QVBoxLayout]:
     return area, margins(QVBoxLayout(column), 0, 0, 0, 0, 10)
 
 
+class TextArea(QScrollArea):
+    """A wrapped text, as high as it is, at most ``most`` – then it scrolls. A low window makes it lower still."""
+    def __init__(self, text: QLabel, most: int):
+        super().__init__()
+        self._most = most
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setWidget(text)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, px(70))
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return min(self.widget().heightForWidth(width), self._most)
+
+
 # ---------------------------------------------------------------- fields
 class NoWheelSpinBox(QSpinBox):
     """The mouse wheel never changes the number while scrolling past it – only when the field has focus."""

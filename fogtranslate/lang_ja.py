@@ -198,6 +198,7 @@ T = {
     "Install automatically": "自動的にインストール",
     "Do not look for updates": "更新を確認しない",
     "When there is an update:": "更新があるとき:",
+    "New since %s": "%s からの新機能",
     "Update available": "更新があります",
     "Install": "インストール",
     "Later": "後で",

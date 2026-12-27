@@ -198,6 +198,7 @@ T = {
     "Install automatically": "自动安装",
     "Do not look for updates": "不检查更新",
     "When there is an update:": "有更新时：",
+    "New since %s": "自 %s 以来的新内容",
     "Update available": "有可用更新",
     "Install": "安装",
     "Later": "稍后",

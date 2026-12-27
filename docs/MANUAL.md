@@ -188,6 +188,12 @@ line at the top; when there is nothing new, the button itself says "Up to date" 
   version. If it breaks off, the old one starts again. If another program is using a program file, the setup stops
   before it changes anything (since 0.16).
 
+Since 1.1 the window shows after an update what is new since the version you used before, in the window's language – at
+every start until you click **Close**. It waits while Dead by Daylight is running, an area is being marked, or the assistant is open. The
+texts come with the program ([`HISTORY.md`](../HISTORY.md)), nothing is fetched for them. Coming from a version before
+1.1, the program can only tell whether 1.0 had already saved the settings: it then says "New since 1.0", else "New since
+0.16", also after an older one.
+
 ## If something is wrong
 
 - **Show last capture** shows exactly the picture that was sent last. If lines are cut off, mark the area again –

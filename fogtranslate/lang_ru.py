@@ -198,6 +198,7 @@ T = {
     "Install automatically": "Устанавливать автоматически",
     "Do not look for updates": "Не искать обновления",
     "When there is an update:": "Когда есть обновление:",
+    "New since %s": "Новое после версии %s",
     "Update available": "Доступно обновление",
     "Install": "Установить",
     "Later": "Позже",

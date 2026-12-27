@@ -174,11 +174,16 @@ jobs:
       id-token: write      # only for the build-provenance attestation
       attestations: write
     steps:
-      # only the scripts of this job, no token left in the checkout
+      # only the scripts of this job and what they read (1.1: the version history for the notes), no token left in the checkout
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           persist-credentials: false
           sparse-checkout: |
+            HISTORY.md
+            HISTORY.de.md
+            fogtranslate/__init__.py
+            fogtranslate/whatsnew.py
+            tools/release_notes.py
             tools/release_downloads.py
             tools/release_checks.py
             tools/release_answers.jq
@@ -273,6 +278,8 @@ jobs:
           # file must hand it over: a failure stops the job instead of losing counts.
           releases=$(checked "releases?per_page=100" releases)
           printf '%s\n' "$releases" > releases.json
+          # the version of the newest release ("" = none yet): the notes say what is new since
+          prev=$(jq -r '.[] | .tag_name | capture("^v(?<n>[0-9]+([.][0-9]+){1,3})$")? | .n' releases.json | sort -V | tail -n 1)
           mkdir kept
           with_file=$(jq -r '.[] | select(any(.assets[]; .name == "downloads.json")) | .tag_name' releases.json)
           for t in $with_file; do
@@ -288,6 +295,7 @@ jobs:
           sum=$(cut -d' ' -f1 "$setup.sha256")
           {
             printf 'Fog Translate %s, Commit %s\n\n' "$VERSION" "$GITHUB_SHA"
+            python3 ../tools/release_notes.py "$VERSION" "$prev"
             printf 'Download **%s**, run it, done (no admin rights needed). / Lade **%s**, starte es, fertig (keine Admin-Rechte nötig).\n\n' "$setup" "$setup"
             printf 'SHA-256: `%s`\n\n' "$sum"
             printf 'Downloads of earlier versions (setup): %s – per version in downloads.json / Downloads früherer Versionen: %s – je Version in downloads.json\n\n' "$total" "$total"

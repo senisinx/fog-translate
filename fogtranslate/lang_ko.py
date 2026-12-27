@@ -198,6 +198,7 @@ T = {
     "Install automatically": "자동으로 설치",
     "Do not look for updates": "업데이트 확인 안 함",
     "When there is an update:": "업데이트가 있을 때:",
+    "New since %s": "%s 이후 새로운 점",
     "Update available": "업데이트 있음",
     "Install": "설치",
     "Later": "나중에",

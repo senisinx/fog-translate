@@ -10,7 +10,7 @@ import tempfile
 import time
 import unicodedata
 
-from . import geometry, i18n, models, services, theme, translate
+from . import __version__, geometry, i18n, models, services, theme, translate
 
 log = logging.getLogger(__name__)
 APP_DIR = "FogTranslate"
@@ -59,6 +59,7 @@ DEFAULTS = {
     "setup_done": False,             # the setup assistant was finished or skipped
     "update_mode": "ask",            # installed .exe, after the start: ask (pop-up) | auto (installs) | off (no look)
     "update_tried": "",              # version last installed without a click – never tried twice (restart loop)
+    "seen_version": __version__,     # the version whose news were closed (whatsnew.py); a new installation has none to show
     "hide_hotkey": "Ctrl+Alt+T",     # hides/shows the translations ("" = none)
     "spent": {},                     # "YYYY-MM" → estimated USD
     "requests": {},                  # "YYYY-MM-DD" → count
@@ -134,6 +135,8 @@ class Settings:
                 if k in DEFAULTS and (DEFAULTS[k] is None or isinstance(v, type(DEFAULTS[k]))
                                       or (isinstance(DEFAULTS[k], float) and isinstance(v, int))):
                     self.values[k] = v
+        if "seen_version" not in data:              # last used before 1.1; "chat_field" came with 1.0
+            self.values["seen_version"] = "1.0" if "chat_field" in data else "0.16"
         if self.values["region"] is not None and (self.values["region_space"] != "window"
                                                   or not geometry.valid_region(self.values["region"])):
             self.values["region"] = None            # also: marked before 0.7.1 → mark again
