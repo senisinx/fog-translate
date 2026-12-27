@@ -1,6 +1,7 @@
 """Service and area changes take effect at once; one request at a time. Threads are stopped at fixed points
 (events), never by waiting. All pictures here are made up."""
 import queue
+import sys
 import threading
 from types import SimpleNamespace
 
@@ -16,6 +17,7 @@ from test_waiting import no_line
 
 DAY = "2026-12-26"
 LIMIT = 10                                          # seconds: only so that a failing test ends
+FIND_GAME = window.find_game                        # conftest puts one in its place that never finds the game
 
 
 class Idle:
@@ -585,6 +587,103 @@ def test_the_real_list_of_windows_has_an_end():
     finally:
         close(h)
     assert window.windows_above(h) is None           # closed: nothing is known about what lies above
+
+
+class Shown:
+    """A desk with nothing but the game; ``cloaked`` = Windows keeps it "visible" but does not draw it."""
+
+    def __init__(self, monkeypatch):
+        self.cloaked, self.looked = 0, []
+
+        def attribute(h, which, ref, size):
+            if which != 14:
+                return 1
+            ref._obj.value = self.cloaked
+            return 0
+
+        def client(h, ref):
+            ref._obj.left, ref._obj.top, ref._obj.right, ref._obj.bottom = 0, 0, 3440, 1440
+            return 1
+
+        def says(text):
+            return lambda h, buf, n: setattr(buf, "value", text)
+        monkeypatch.setattr(window, "IS_WIN", True)
+        monkeypatch.setattr(window, "GW_HWNDPREV", 3, raising=False)
+        monkeypatch.setattr(window, "DWMWA_CLOAKED", 14, raising=False)
+        monkeypatch.setattr(window, "WS_EX_TRANSPARENT", 0x20, raising=False)
+        monkeypatch.setattr(window, "WS_EX_LAYERED", 0x80000, raising=False)
+        monkeypatch.setattr(window, "WNDENUMPROC", lambda f: f, raising=False)
+        monkeypatch.setattr(window, "dwmapi", SimpleNamespace(DwmGetWindowAttribute=attribute), raising=False)
+        monkeypatch.setattr(window, "user32", SimpleNamespace(
+            GetWindow=lambda h, rel: None, IsIconic=lambda h: 0, IsWindowVisible=lambda h: 1, GetClientRect=client,
+            GetClassNameW=says("UnrealWindow"), GetWindowTextW=says("DeadByDaylight  "), ClientToScreen=lambda h, ref: 1,
+            GetWindowRect=lambda h, ref: 1, EnumWindows=lambda f, _: f(1, 0)), raising=False)
+        self.game = window.GameWindow(1, (0, 0, 3440, 1440))
+
+    def look(self, p, in_front, n=3, meanwhile=None):
+        def grab(box):
+            self.looked.append(box)
+            if meanwhile is not None:
+                self.cloaked = meanwhile
+            return chat(3)
+        for _ in range(n):
+            p.e.look(self.game, in_front, grab, window.region_free)
+            p.t += 1
+
+
+@pytest.mark.parametrize("in_front", [True, False], ids=["in front", "behind"])
+@pytest.mark.parametrize("cloaked", [1, 2, 4], ids=["by itself", "by the desktop", "by its owner"])
+def test_the_game_is_read_only_where_it_is_shown(monkeypatch, cloaked, in_front):
+    p, desk = Play(), Shown(monkeypatch)
+    p.e.settings["read_background"] = True
+    desk.cloaked = cloaked
+    desk.look(p, in_front)
+    assert desk.looked == [] and p.worker.sent == [] and p.e.status == "covered"
+    desk.cloaked = 0                                 # shown again: goes on by itself, as before
+    desk.look(p, in_front)
+    assert len(desk.looked) == 3 and len(p.worker.sent) == 1 and p.e.status in ("watching", "asking")
+
+
+def test_a_picture_is_dropped_when_the_game_is_hidden_meanwhile(monkeypatch):
+    p, desk = Play(), Shown(monkeypatch)
+    desk.look(p, True, meanwhile=2)
+    assert len(desk.looked) == 1 and p.worker.sent == [] and p.e.status == "covered"
+
+
+def test_a_hidden_game_still_counts_as_running(monkeypatch):
+    desk = Shown(monkeypatch)
+    desk.cloaked = 2
+    assert FIND_GAME() == desk.game           # an update must not take it for closed
+
+
+def test_the_window_checks_load_and_run_on_every_system(monkeypatch):
+    import importlib.util
+    monkeypatch.setattr(sys, "platform", "linux")
+    spec = importlib.util.spec_from_file_location("fogtranslate_window_elsewhere", window.__file__)
+    elsewhere = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, elsewhere)
+    spec.loader.exec_module(elsewhere)
+    assert not elsewhere.IS_WIN and not hasattr(elsewhere, "user32") and elsewhere.find_game() is None
+    monkeypatch.setattr(sys.modules[__name__], "window", elsewhere)
+    assert Desk(monkeypatch, [AWAY, AWAY]).free() and not Desk(monkeypatch, [AWAY, OVER]).free()
+
+
+@pytest.mark.skipif(not window.IS_WIN, reason="Windows only")
+def test_real_windows_says_when_a_window_is_not_drawn():
+    """Own window, never shown: hidden by the window manager and back."""
+    import ctypes
+    from ctypes import wintypes as w
+    make = ctypes.WINFUNCTYPE(w.HWND, w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                              ctypes.c_int, w.HWND, w.HMENU, w.HINSTANCE, w.LPVOID)(("CreateWindowExW", window.user32))
+    close = ctypes.WINFUNCTYPE(w.BOOL, w.HWND)(("DestroyWindow", window.user32))
+    cloak = ctypes.WINFUNCTYPE(ctypes.c_long, w.HWND, w.DWORD, ctypes.c_void_p, w.DWORD)(("DwmSetWindowAttribute", window.dwmapi))
+    h = make(0, "STATIC", "", 0x80000000, 0, 0, 50, 50, None, None, None, None)
+    try:
+        for on in (0, 1, 0):
+            value = ctypes.c_int(on)
+            assert cloak(h, 13, ctypes.byref(value), 4) == 0 and window._cloaked(h) is bool(on)
+    finally:
+        close(h)
 
 
 # ------------------------------------------------------------- 6: only the height changes

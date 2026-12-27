@@ -980,13 +980,14 @@ def test_a_window_over_the_chat_is_never_sent_with_dbd_in_front_either():
 def test_a_game_window_that_moved_or_closed_is_not_read(monkeypatch):
     from fogtranslate import window
     game = window.GameWindow(7, (0, 0, 100, 100))
-    state = {"game": True, "iconic": 0, "client": (0, 0, 100, 100)}
+    state = {"game": True, "iconic": 0, "cloaked": False, "client": (0, 0, 100, 100)}
     monkeypatch.setattr(window, "is_game", lambda h: state["game"])
     monkeypatch.setattr(window, "_client", lambda h: state["client"])
+    monkeypatch.setattr(window, "_cloaked", lambda h: state["cloaked"])
     monkeypatch.setattr(window, "user32", SimpleNamespace(IsIconic=lambda h: state["iconic"]), raising=False)
     monkeypatch.setattr(window, "windows_above", lambda h: [])
     assert window.region_free(game, (0, 0, 10, 10))
-    for change in ({"game": False}, {"iconic": 1}, {"client": (50, 0, 100, 100)}):
+    for change in ({"game": False}, {"iconic": 1}, {"cloaked": True}, {"client": (50, 0, 100, 100)}):
         before = dict(state)
         state.update(change)
         assert not window.region_free(game, (0, 0, 10, 10)), change

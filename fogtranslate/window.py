@@ -6,14 +6,13 @@ from __future__ import annotations
 
 import ctypes
 import sys
+from ctypes import wintypes
 from dataclasses import dataclass
 
 IS_WIN = sys.platform == "win32"
 GAME_CLASS = "UnrealWindow"
 
 if IS_WIN:
-    from ctypes import wintypes
-
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
@@ -177,9 +176,11 @@ def overlaps(box, rects) -> bool:
 
 
 def still_there(game: GameWindow) -> bool:
-    """The window found up to a second ago is still the game, at the same place and not minimised – otherwise the
-    screen already shows what was behind it."""
-    return is_game(game.hwnd) and not user32.IsIconic(game.hwnd) and _client(game.hwnd) == game.client
+    """The window found up to a second ago is still the game, at the same place, not minimised and shown on this desktop
+    (not cloaked) – otherwise the screen already shows what was behind it. Checked here, not in ``find_game``: a game on
+    another desktop still runs (an update must not take it for closed)."""
+    return (is_game(game.hwnd) and not user32.IsIconic(game.hwnd) and not _cloaked(game.hwnd)
+            and _client(game.hwnd) == game.client)
 
 
 def region_free(game: GameWindow | None, box) -> bool:
