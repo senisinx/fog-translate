@@ -152,8 +152,8 @@ def test_a_restart_windows_refuses_is_said_and_this_copy_stays_the_running_one(w
 def test_a_restart_windows_refuses_ends_this_copy_when_another_one_is_there_by_now(win, monkeypatch):
     """Else there are two windows (review 2: 14); ``claim`` has asked the other one to show its own."""
     _answer(monkeypatch, "done")
-    monkeypatch.setattr(up, "restart", lambda *a: win.done.append("restart") and False)
-    monkeypatch.setattr(updateflow.single, "claim", lambda: win.done.append("claim") and False)
+    monkeypatch.setattr(up, "restart", lambda *a: win.done.append("restart") or False)
+    monkeypatch.setattr(updateflow.single, "claim", lambda: win.done.append("claim") or False)
     win.update_clicked()
     assert win.done == ["release", "restart", "claim", "close", "quit"]
 

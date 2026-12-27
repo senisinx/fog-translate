@@ -190,6 +190,16 @@ def test_a_file_git_had_only_begun_to_write_is_taken_back(folder, monkeypatch, n
     assert update(folder)[0] == "done"
 
 
+def hold(monkeypatch, path):
+    """Another program has ``path`` open: nobody can replace or delete it."""
+    for how in ("replace", "remove"):
+        def held(*args, real=getattr(os, how)):
+            if os.path.normcase(str(args[-1])) == os.path.normcase(str(path)):
+                raise PermissionError(13, "open elsewhere")
+            return real(*args)
+        monkeypatch.setattr(os, how, held)
+
+
 @pytest.mark.parametrize("name", ["aaa.py", "new/deep.py"])
 def test_a_file_only_begun_that_is_held_open_is_taken_back_the_next_time(folder, monkeypatch, name):
     """The finished files are what says that git began it: they stay as long as it does."""
@@ -197,12 +207,7 @@ def test_a_file_only_begun_that_is_held_open_is_taken_back_the_next_time(folder,
     cut_off(folder, monkeypatch, lambda: git_ended_in(folder, name, b""))
     half = state(folder)[-1]
     with monkeypatch.context() as m:
-        for how in ("replace", "remove"):
-            def held(*args, real=getattr(os, how)):
-                if os.path.normcase(str(args[-1])) == os.path.normcase(str(folder / name)):
-                    raise PermissionError(13, "open elsewhere")
-                return real(*args)
-            m.setattr(os, how, held)
+        hold(m, folder / name)
         assert up.repair(str(folder)) == "broken" and state(folder)[-1] == half
     assert up.repair(str(folder)) == "" and state(folder) == before and not left(folder)
 
@@ -312,8 +317,9 @@ def test_what_git_says_about_a_file_is_about_the_bytes_that_were_read(folder, mo
     assert mine.read_bytes() == b"MINE" and got == "broken"
 
 
+@pytest.mark.parametrize("held", [False, True])
 @pytest.mark.parametrize("f", [b"line\r\nmore\r\n", b"line\r\nmo"])
-def test_an_update_that_changes_the_line_ends_is_taken_back_with_the_rules_of_each_version(folder, monkeypatch, f):
+def test_an_update_that_changes_the_line_ends_is_taken_back_with_the_rules_of_each_version(folder, monkeypatch, f, held):
     """Whole or half: what git wrote by the new .gitattributes is known by those, also once the old ones are back."""
     dev = folder.parent / "dev"
     release(dev, {".gitattributes": "*.txt -text\n", "e.txt": "old\n"}, "3")
@@ -326,6 +332,10 @@ def test_an_update_that_changes_the_line_ends_is_taken_back_with_the_rules_of_ea
         put(folder, "e.txt", b"new\r\n")
         put(folder, "f.txt", f)
     cut_off(folder, monkeypatch, act)
+    if held:
+        with monkeypatch.context() as m:
+            hold(m, folder / "f.txt")
+            assert up.repair(str(folder)) == "broken"
     assert [up.repair(str(folder)), up.repair(str(folder))] == ["", ""] and state(folder) == before and not left(folder)
     assert update(folder)[0] == "done" and (folder / "f.txt").read_bytes() == b"line\r\nmore\r\n"
 
@@ -347,7 +357,11 @@ def test_a_repair_fetches_nothing(folder, monkeypatch, wrote):
     cut_off(part, monkeypatch, lambda: wrote == "nothing" or put(part, wrote, b"a = 3\r\n"))
     lacks = missing()
     assert lacks >= 3                                                  # version 3, and what only version 1 had
-    got = up.repair(str(part))
+    asked, real = [], up._run
+    with monkeypatch.context() as m:
+        m.setattr(up, "_run", lambda root, *a, **kw: asked.append(a) or real(root, *a, **kw))
+        got = up.repair(str(part))
+    assert not [a for a in asked if a[-1].endswith("more.py")]         # not there: nothing to compare, git is not asked
     assert missing() == lacks and got == ("" if wrote == "nothing" else "broken")
     if got:                                                            # without its content nobody can say whose it is
         assert (part / wrote).read_bytes() == b"a = 3\r\n"
