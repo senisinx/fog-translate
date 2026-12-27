@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from . import claude, gemini, models, ollama, openai
+from .errlog import where
 from .i18n import N_
-from .translate import TranslateError
+from .translate import NotSent, TranslateError
 
 SERVICES = {                     # id → (label, sends to the internet)
     "claude": ("Claude (Anthropic)", True),
@@ -85,7 +86,10 @@ def _only_while_kept(settings, service: str, send):
     def call(*args, **kwargs):
         if settings.key_deletions.get(service, 0) != before:
             raise TranslateError("key")
-        return send(*args, **kwargs)
+        try:
+            return send(*args, **kwargs)
+        except NotSent as e:
+            raise TranslateError("other", str(e)) from None      # never sent, so never counted
     return call
 
 
@@ -121,7 +125,7 @@ def list_models(settings, service: str):
         return e
     except Exception as e:
         import logging
-        logging.getLogger(__name__).exception("Model list failed")
+        logging.getLogger(__name__).error("Model list failed: %s", where(e))
         return TranslateError("other", type(e).__name__)
 
 
@@ -167,7 +171,7 @@ def test_request(settings, make_translator=None):
     except translate.TranslateError as e:
         return e
     except Exception as e:
-        logging.getLogger(__name__).exception("Test failed")
+        logging.getLogger(__name__).error("Test failed: %s", where(e))
         return translate.TranslateError("other", type(e).__name__)
 
 

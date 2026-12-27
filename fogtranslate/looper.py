@@ -10,6 +10,7 @@ import threading
 import time
 
 from . import window
+from .errlog import where
 from .translate import TranslateError, Worker
 
 log = logging.getLogger(__name__)
@@ -57,7 +58,7 @@ class Looper(threading.Thread):
             self._failed(e)
             return
         except Exception as e:
-            log.exception("Übersetzer nicht gestartet")
+            log.error("Übersetzer nicht gestartet: %s", where(e))
             self._failed(TranslateError("other", type(e).__name__))
             return
         if self.stop_event.is_set():
@@ -75,7 +76,7 @@ class Looper(threading.Thread):
             try:
                 grabber = self._grabber_factory()
             except Exception as e:
-                log.exception("Bildschirmaufnahme nicht gestartet")
+                log.error("Bildschirmaufnahme nicht gestartet: %s", where(e))
                 self._failed(TranslateError("other", type(e).__name__))
                 return
             while not self.stop_event.is_set():
@@ -85,8 +86,8 @@ class Looper(threading.Thread):
                 try:
                     self.engine.look(game, self._in_front(game), self._grab_without_us(grabber),
                                      lambda *a: not self.stop_event.is_set() and self._region_free(*a))
-                except Exception:
-                    log.exception("Blick fehlgeschlagen")
+                except Exception as e:
+                    log.error("Blick fehlgeschlagen: %s", where(e))
                 self.post(("tick", game))
                 self.stop_event.wait(self.interval)
         finally:

@@ -13,8 +13,9 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QMe
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from . import __version__, geometry, i18n, icon, qtgeom, services, single, theme, translate, window
-from .config import Settings
+from .config import Settings, clean_key
 from .engine import Engine
+from .errlog import where
 from .lines import ChatLine
 from .i18n import N_, tr
 from .looper import Looper
@@ -476,7 +477,7 @@ class MainWindow(UpdateFlow, QWidget):
 
     def _take_typed_key(self):
         """A key typed but not saved yet is saved before it is needed (Start, test)."""
-        if self.key.text().strip():
+        if clean_key(self.key.text()):
             self._save_key()
 
     def auto_start_now(self) -> bool:
@@ -761,7 +762,7 @@ class MainWindow(UpdateFlow, QWidget):
         return getattr(chooser, "model", "")
 
     def _save_key(self):
-        text = self.key.text().strip()
+        text = clean_key(self.key.text())
         service = self.settings["service"]
         if not text or not services.is_cloud(service):
             return
@@ -907,8 +908,8 @@ class MainWindow(UpdateFlow, QWidget):
                 picture = grabber.grab(game.client)
             finally:
                 grabber.close()
-        except Exception:
-            log.exception("Screenshot for marking failed")
+        except Exception as e:
+            log.error("Screenshot for marking failed: %s", where(e))
         self.show()
         if picture is None:
             self._start_after_pick = False

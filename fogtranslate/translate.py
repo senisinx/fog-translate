@@ -13,6 +13,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+from .errlog import where
 from .i18n import N_
 from .lines import ChatLine
 
@@ -70,6 +71,10 @@ SCHEMA = {
     "required": ["lines"],
     "additionalProperties": False,
 }
+
+
+class NotSent(Exception):
+    """The request could not even be built (a sign in a header that has no place there): nothing went out."""
 
 
 class TranslateError(Exception):
@@ -197,7 +202,7 @@ class Worker:
             except TranslateError as e:
                 outcome = e
             except Exception as e:                   # never let the thread die silently
-                log.exception("Übersetzung fehlgeschlagen")
+                log.error("Übersetzung fehlgeschlagen: %s", where(e))
                 outcome = TranslateError("other", type(e).__name__)
             finally:                                 # exactly one answer per request, whatever happened
                 try:
