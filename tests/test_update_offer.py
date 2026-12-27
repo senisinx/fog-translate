@@ -1,7 +1,7 @@
 """0.15: the installed .exe looks for an update after the start – pop-up (default), by itself, or not at all."""
 import pytest
 
-from fogtranslate import relupdate, window
+from fogtranslate import relupdate, updateflow, window
 from fogtranslate.app import MainWindow
 from fogtranslate.config import Settings
 
@@ -157,8 +157,10 @@ def test_in_the_tray_only_one_note_until_the_window_opens(win):
 
 
 def test_the_look_is_silent_and_off_means_off(win, monkeypatch):
-    asked = []
+    asked, again = [], []
     monkeypatch.setattr(relupdate, "check", lambda v: asked.append(v) or ("error", None, "URLError"))
+    # noted, not started: a minute later the real timer looked again in the middle of another test
+    monkeypatch.setattr(updateflow.QTimer, "singleShot", lambda ms, *_a: again.append(ms))
     before = win.status.text()
     win.settings["update_mode"] = "off"
     win._quiet_check()
@@ -166,6 +168,7 @@ def test_the_look_is_silent_and_off_means_off(win, monkeypatch):
     win._quiet_check()
     _wait(win, lambda: bool(asked) and win.results.empty())
     assert len(asked) == 1 and win.status.text() == before and win._offer_box is None
+    assert again == [updateflow.LOOK_AGAIN_MS[0]]
 
 
 def test_the_choice_is_saved_and_shown_only_in_the_installed_program(win, app, monkeypatch):

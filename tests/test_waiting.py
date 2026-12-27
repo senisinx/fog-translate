@@ -1,0 +1,306 @@
+"""FTR-0018: a message that comes during the pause after an answer without any message is not lost. All pictures here are
+made up. "Never learnt" = the chat's entry line has no known place yet, the state after the first start."""
+import logging
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from fogtranslate import engine as en
+from fogtranslate.translate import MAX_SIDE, TranslateError
+from test_field import RESULT, Play, chat, match, scene, write
+
+
+def no_line(n):
+    """The chat on a screen where its entry line is not recognised."""
+    img = chat(n)
+    img[RESULT[2] - 20:] = 30
+    return img
+
+
+def round_picture(seed):
+    """A match without the black gap: bright marks that look like written lines, elsewhere in every picture."""
+    img = scene(seed, 40) * 0.5
+    rng = np.random.default_rng(seed)
+    for n in range(3):
+        write(img, int(rng.integers(0, 380)), int(rng.integers(5, 200)), 5, seed * 50 + n)
+    return img.astype(np.uint8)
+
+
+def shown_in(picture, img, rows):
+    """Whether these rows of ``img`` are part of the picture sent."""
+    want = img[rows[0]:rows[1]]
+    h, w = want.shape[:2]
+    return any(np.array_equal(picture[y:y + h, x:x + w], want)
+               for x in range(0, picture.shape[1] - w + 1, w + en.SEAM) for y in range(picture.shape[0] - h + 1))
+
+
+def paused(learnt=(), **kw):
+    """The pause after an answer without a message has just begun; what was sent is gone from the screen."""
+    p = Play(learnt, **kw)
+    assert p.look(round_picture(900), 3) == 1 and p.e._not_before > p.t
+    return p
+
+
+# ------------------------------------------------------------- A: what waits
+@pytest.mark.parametrize("picture", [chat, no_line])
+def test_a_message_that_waits_is_not_pushed_out_by_a_match(picture):
+    p, img = paused(), picture(1)
+    if picture is chat:                              # the entry line ends the pause: nothing has to wait
+        assert p.look(img, 3) == 1 and shown_in(p.worker.sent[1], img, (30, 60))
+        return
+    assert p.look(img, 6) == 0
+    for k in range(20):
+        p.look(round_picture(k + 1), 3)
+        if len(p.worker.sent) > 1:
+            break
+    assert shown_in(p.worker.sent[1], img, (30, 60))
+
+
+def test_a_message_seen_shorter_than_the_match_before_it_is_not_pushed_out_first():
+    """The newest pictures stay as they always did: what stays longer comes on top of them."""
+    p, img = paused(), no_line(1)
+    for k in range(4):
+        p.look(round_picture(k + 1), 4)
+    p.look(img, 2)
+    for k in range(12):
+        p.look(round_picture(k + 100), 4)
+        if len(p.worker.sent) > 1:
+            break
+    assert shown_in(p.worker.sent[1], img, (30, 60))
+
+
+def test_a_picture_with_the_entry_line_goes_last():
+    """However short it was seen: with the entry line it is the chat, the others may be anything."""
+    p = Play()
+    p.e._not_before = 60.0                           # after an error, say: the entry line does not end this pause
+    img = chat(2)
+    p.look(round_picture(50), 6)
+    p.look(img, 3)
+    for k in range(12):
+        p.look(round_picture(k + 1), 5)
+    assert p.worker.sent == [] and len(p.e._backlog) == en.BACKLOG_MAX + en.SAVED_MAX
+    p.t = 61.0
+    p.look(round_picture(99), 1)
+    assert shown_in(p.worker.sent[0], img, (30, 90))
+
+
+def test_only_so_many_pictures_wait():
+    p = paused()
+    for k in range(9):
+        p.look(round_picture(k + 1), 3)
+        assert len(p.e._backlog) == len(p.e._seen) <= en.BACKLOG_MAX + en.SAVED_MAX
+
+
+def test_what_waited_for_another_area_leaves_nothing_behind():
+    p = paused()
+    for k in range(3):
+        p.look(round_picture(k + 1), 3)
+    p.e.new_area()
+    assert p.e._backlog == p.e._seen == [] and p.e._pending is None
+
+
+# ------------------------------------------------------------- B: marked again
+def test_marking_the_area_again_ends_the_pause_after_empty_answers():
+    p = paused()
+    p.e.new_area()
+    assert p.look(no_line(1), 6, reads=True) == 1
+    assert p.e._empty == 0
+
+
+@pytest.mark.parametrize("kind", ["quota", "credit", "net"])
+def test_marking_the_area_again_does_not_end_the_pause_after_an_error(kind):
+    p = paused()
+    p.e.answer(TranslateError(kind))
+    until = p.e._not_before
+    p.e.new_area()
+    assert p.e._not_before == until and p.look(chat(1), 6) == 0
+
+
+# ------------------------------------------------------------- C: asked once more
+@pytest.mark.parametrize("learnt", [(), (RESULT,)])
+def test_text_nothing_was_read_in_is_sent_once_more_and_only_once(learnt):
+    p = Play(learnt)
+    assert p.look(chat(3), 3) == 1
+    assert p.look(chat(3), 8) == 1                   # with the entry line there: soon, not after the pause
+    assert p.worker.sent[1].shape[:2] == (407 * 2, 606 * 2)      # the whole area, larger
+    p.t += 200
+    assert p.look(chat(3), 40) == 0                  # never again for the same text
+
+
+def test_it_is_the_whole_area_even_when_only_a_new_line_was_sent():
+    p = Play([RESULT])
+    assert p.look(chat(3), 3, reads=True) == 1
+    assert p.look(chat(4), 3) == 1 and p.worker.sent[-1].shape[0] < 407
+    assert p.look(chat(4), 8, reads=True) == 1 and p.worker.sent[-1].shape[0] == 407 * 2
+
+
+def test_the_second_look_is_at_the_text_that_was_sent():
+    """More lines came while the request waited for its turn: the second look goes by them, not by the first of them."""
+    p = Play([RESULT])
+    p.s["min_gap_s"] = 5
+    assert p.look(chat(1), 3, reads=True) == 1
+    p.look(chat(2), 3)
+    assert p.look(chat(3), 40) == 2
+    assert [s.shape[:2] for s in p.worker.sent[1:]] == [(407, 606), (814, 1212)]
+
+
+def test_a_line_that_comes_while_the_request_is_under_way_takes_the_unread_ones_along():
+    p = Play([RESULT])
+    p.answer = lambda reads: None                    # a slow service
+    p.look(chat(3), 3)
+    p.worker.busy = True
+    p.look(chat(4), 6)
+    assert p.e._pending.shape[0] < 407               # only the strip with the new line waits
+    p.worker.busy = False
+    Play.answer(p, False)
+    p.look(chat(4), 8)
+    assert len(p.worker.sent) == 2 and p.worker.sent[1].shape[:2] == (814, 1212)
+
+
+def slow(waiting, looks=6):
+    """The first request is under way while more lines come; then its answer has no message."""
+    p = Play([RESULT])
+    p.answer = lambda reads: None
+    p.look(chat(1), 3)
+    p.worker.busy = True
+    for n in waiting:
+        p.look(chat(n), looks)
+    p.worker.busy = False
+    Play.answer(p, False)
+    return p
+
+
+def test_a_picture_that_has_not_settled_does_not_replace_the_one_that_waits():
+    p = slow((2, 3), 12)
+    p.look(chat(2), 1)
+    p.look(chat(0), 60)
+    assert len(p.worker.sent) == 2
+    assert shown_in(p.worker.sent[1], np.asarray(en.enlarge(chat(3), en.AGAIN_SCALE)), (180, 230))     # the third line
+
+
+def test_the_unread_lines_go_along_also_when_the_chat_closes_at_once():
+    p = slow((2,))
+    p.look(chat(0), 60)
+    assert len(p.worker.sent) == 2 and p.worker.sent[1].shape[:2] == (814, 1212)
+
+
+def test_a_new_picture_does_not_use_up_its_second_look_with_the_one_of_an_older_text():
+    p = Play([RESULT])
+    p.s["min_gap_s"] = 5
+    p.look(chat(1), 3)
+    p.look(chat(2), 2)
+    last = None
+    for k in range(7):
+        last = chat(3, seed=k + 5)
+        last[30:130, 81:535] = 30
+        write(last, 34 + 12 * k, 105, 6, 7000 + k)
+        p.look(last, 2)
+    p.look(last, 100)
+    assert any(s.shape[:2] == (814, 1212) and shown_in(s, np.asarray(en.enlarge(last, en.AGAIN_SCALE)), (200, 260))
+               for s in p.worker.sent[-1:])
+
+
+def test_the_pause_is_skipped_once_until_a_message_was_read():
+    """The entry line is there, nothing is ever read, and new text keeps coming: as many requests as before FTR-0018."""
+    p = Play([RESULT])
+    for k in range(200):
+        p.look(chat(2 + k % 7, seed=k), 3)
+    assert 8 <= len(p.worker.sent) <= 11
+
+
+def test_a_new_message_takes_the_unread_one_along():
+    """One request for both, with the whole area – and the unread text has had its second look with it."""
+    p = Play([RESULT])
+    assert p.look(chat(3), 3, reads=True) == 1 and p.look(chat(4), 3) == 1
+    assert p.look(chat(5), 12) == 1 and p.worker.sent[-1].shape[0] == 814
+    p.t += 60
+    assert p.look(chat(5), 60) == 0
+
+
+def test_without_the_entry_line_it_waits_for_the_end_of_the_pause():
+    """It may be a picture of the game: the pause that saves requests holds, and most such pictures are gone by then."""
+    p = Play()
+    assert p.look(no_line(2), 3) == 1
+    assert p.look(no_line(2), 26) == 0
+    assert p.look(no_line(2), 10) == 1
+    p.t += 200
+    assert p.look(no_line(2), 40) == 0
+    p = paused()
+    assert sum(p.look(scene(3).astype(np.uint8), 5) for _ in range(20)) == 0         # gone: no second request
+
+
+def test_a_text_that_was_read_is_not_sent_again():
+    p = Play([RESULT])
+    assert p.look(chat(3), 3, reads=True) == 1 and p.look(chat(3), 100) == 0
+
+
+def test_the_second_look_counts_in_the_daily_limit():
+    p = Play([RESULT])
+    p.s["daily_cap"] = 1
+    assert p.look(chat(3), 3) == 1 and p.look(chat(3), 20) == 0
+    assert p.e.status == "cap"
+
+
+def test_a_match_costs_no_more_requests_than_before():
+    """Never learnt, no black gap: pictures that change all the time. The engine sent 11 in these five minutes before FTR-0018 too."""
+    p = Play()
+    n = sum(p.look(round_picture(k), 4) for k in range(150))
+    assert 8 <= n <= 11, n
+
+
+def test_a_still_picture_of_the_game_costs_one_request_more():
+    p = Play()
+    assert p.look(round_picture(1), 60) == 2                    # … and only one that stands longer than the pause
+    p.t += 200
+    assert p.look(round_picture(1), 20) == 0
+
+
+# ------------------------------------------------------------- D: small windows
+@pytest.mark.parametrize("height,times", [(1440, 1), (2160, 1), (1080, 4 / 3), (768, 1.875), (400, 3)])
+def test_small_text_is_sent_as_large_as_at_1440(height, times):
+    img = np.zeros((200, 300, 3), np.uint8)
+    out = en.enlarge(img, en.text_scale(height))
+    assert out.shape == (round(200 * times), round(300 * times), 3) and out.dtype == np.uint8
+    if times == 1:
+        assert out is img
+
+
+def test_a_picture_is_never_made_larger_than_the_service_takes():
+    img = np.zeros((900, 300, 3), np.uint8)
+    assert max(en.enlarge(img, 3.0).shape) <= MAX_SIDE
+    img = np.zeros((MAX_SIDE + 100, 300, 3), np.uint8)
+    assert en.enlarge(img, 3.0) is img
+
+
+def test_small_pictures_go_into_columns_when_that_leaves_room_to_enlarge_them():
+    parts = [np.full((217, 240, 3), n, np.uint8) for n in range(5)]
+    assert en.stack_parts(parts).shape[1] == 240                       # nothing to gain at a large window
+    wide = en.stack_parts(parts, want=en.text_scale(768))
+    assert wide.shape[1] > 240 and min(en.enlarge(wide, 1.875).shape[i] / wide.shape[i] for i in (0, 1)) > 1.87
+
+
+def test_the_picture_from_a_small_window_is_enlarged():
+    game = SimpleNamespace(client=(0, 0, 1360, 768), minimized=False)
+    p = Play(game=game, area=(97, 119, 240, 217))
+    img = scene(1, 30, 217, 240) * 0.4
+    write(img, 60, 6, 4, 7)
+    assert p.look(img.astype(np.uint8), 3) == 1
+    assert p.worker.sent[0].shape[:2] == (round(217 * 1.875), 450)
+
+
+# ------------------------------------------------------------- E: the log
+def test_the_log_tells_what_was_sent_in_numbers(caplog):
+    caplog.set_level(logging.INFO, logger="fogtranslate.engine")
+    p = Play([RESULT])
+    p.look(chat(3), 12)
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Request")]
+    assert len(lines) == 2
+    assert lines[0].startswith("Request: 606×407") and "entry line yes" in lines[0] and "place known yes" in lines[0]
+    assert "second look no" in lines[0] and "second look yes" in lines[1] and "1212×814" in lines[1]
+    assert "Meg" not in caplog.text and "message" not in caplog.text
+
+
+def test_the_pictures_of_a_match_with_the_gap_still_never_go_out():
+    p = Play()
+    assert sum(p.look(match(seed), 4) for seed in range(1, 12)) == 0
