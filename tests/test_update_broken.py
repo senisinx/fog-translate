@@ -469,6 +469,7 @@ def test_the_real_git_ended_while_it_writes_a_file(folder, kind):
         assert update(folder)[0] == "done"
     if kind == "changed, and one before it only in its rights":
         other_rights(dev, "b.py")
+        git(folder, "config", "core.fileMode", "false")      # as on Windows, also where files do have rights
     release(dev, {"aaa.py": "a = 4\n", "big.txt": "0123456789 abcdefghijklmnopqrstuvwxyz\n" * 900_000}, "4")
     before, commit = state(folder), up.check(str(folder)).commit
     old, was = head(folder), _size(big)
