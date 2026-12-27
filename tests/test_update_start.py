@@ -1,0 +1,227 @@
+"""FTR-0012: what the window says after an update, and what start.bat and deps.py do with a folder of two versions or with
+two starts at once. The real start.bat runs in a temp folder, with a program and a pip of its own: neither Fog Translate
+nor anything from the network is ever started."""
+import shutil
+import subprocess
+import sys
+import time
+
+import pytest
+
+import test_update_git
+from fogtranslate import update as up
+from fogtranslate import updateflow
+from fogtranslate.app import MainWindow
+from fogtranslate.config import Settings
+from test_update_broken import cut_off, put_new
+from test_update_git import git, head, write
+
+folder, _own_git_world = test_update_git.folder, test_update_git.own_git_world
+needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+windows = pytest.mark.skipif(sys.platform != "win32", reason="start.bat")
+NOTE = "fogtranslate-update.json"
+
+
+# ------------------------------------------------------------------ the window
+@pytest.fixture(scope="module")
+def app():
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def win(app, monkeypatch):
+    """A git installation with a found update; what restarts or ends the program is only noted."""
+    w = MainWindow(Settings())
+    w.done = []
+    monkeypatch.setattr(up, "restart", lambda *a: w.done.append("restart") or True)
+    monkeypatch.setattr(updateflow.QApplication, "quit", lambda *a: w.done.append("quit"))
+    monkeypatch.setattr(updateflow.single, "release", lambda: w.done.append("release"))
+    monkeypatch.setattr(w, "close", lambda: w.done.append("close"))
+    w.show()
+    w._update_checked(up.Check("behind", 1, commit="c" * 40))
+    yield w
+    box = getattr(w, "_broken_box", None)
+    if box is not None:
+        box.reject()
+    MainWindow.close(w)
+
+
+def _answer(monkeypatch, state, reason=""):
+    asked = []
+    monkeypatch.setattr(up, "apply", lambda root, commit: asked.append((root, commit)) or up.Applied(state, reason))
+    return asked
+
+
+def test_the_window_installs_the_commit_it_found_and_starts_again(win, monkeypatch):
+    asked = _answer(monkeypatch, "done")
+    win.update_clicked()
+    assert asked == [(up.ROOT, "c" * 40)] and win.done == ["release", "restart", "close", "quit"]
+
+
+@pytest.mark.parametrize("reason", ["", "error", "git", "running"])
+def test_a_broken_update_starts_nothing_and_says_what_to_do(win, monkeypatch, reason):
+    _answer(monkeypatch, "broken", reason)
+    monkeypatch.setattr(up, "other_git", lambda *a: reason == "git", raising=False)
+    win.update_clicked()
+    assert win.done == [] and "git stash" in win._broken_box.text()
+    assert ("index.lock" in win._broken_box.text()) == (reason == "git")
+    assert win.update_btn.text() == "Check for updates"                       # the next click looks again
+
+
+def test_half_an_update_is_not_told_as_changed_files(win):
+    win._update_checked(up.Check("broken"))
+    assert win.done == [] and "git stash" in win._broken_box.text() and "were changed" not in win.status.text()
+
+
+@pytest.mark.parametrize("reason, says", [("branch", "main"), ("dirty", "were changed"), ("ahead", "own commits"),
+                                          ("moved", "check for updates again"), ("busy", "right now"),
+                                          ("git", "index.lock"), ("error", "Update failed")])
+def test_an_update_that_was_not_installed_says_why(win, monkeypatch, reason, says):
+    _answer(monkeypatch, "kept", reason)
+    win.update_clicked()
+    assert win.done == [] and says in win.status.text() and getattr(win, "_broken_box", None) is None
+    assert win.update_btn.text() == "Check for updates"
+
+
+def test_the_look_says_when_another_copy_is_updating(win):
+    win._update_checked(up.Check("busy"))
+    assert "right now" in win.status.text()
+
+
+# ------------------------------------------------------------------ deps.py: no two pips in one .venv
+PIP = """import os, sys, time
+with open("pip.txt", "a") as fh: fh.write("+")
+end = time.time() + 60
+while os.path.exists("hold") and time.time() < end: time.sleep(0.02)
+with open("pip.txt", "a") as fh: fh.write("-")
+"""
+
+
+def _python(folder):
+    return folder / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+
+
+@pytest.fixture
+def place(folder):
+    """The folder with a .venv of its own: its pip only notes when it begins and ends, its program that it started."""
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(folder / ".venv")], check=True)
+    site = next((folder / ".venv").rglob("site-packages"))
+    write(site / "pip" / "__init__.py", "")
+    write(site / "pip" / "__main__.py", PIP)
+    write(folder / ".git" / "info" / "exclude", "pip.txt\nhold\nstarted.txt\nfogtranslate/__main__.py\n")
+    write(folder / "fogtranslate" / "__main__.py",
+          "from . import __version__\nopen('started.txt', 'a').write(__version__ + ' ')\n")
+    return folder
+
+
+def _deps(place, **kw):
+    return subprocess.Popen([str(_python(place)), "-m", "fogtranslate.deps"], cwd=place, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, **kw)
+
+
+def _until(true, p):
+    end = time.time() + 60
+    while not true():
+        assert p.poll() is None and time.time() < end, p.communicate()[0]
+        time.sleep(0.02)
+
+
+@needs_git
+@pytest.mark.parametrize("kind", ["git", "zip"])
+def test_two_starts_at_once_run_one_pip_after_the_other_or_not_at_all(place, kind):
+    if kind == "zip":
+        (place / ".git").rename(place.parent / "git-away")
+    (place / "hold").touch()
+    one = _deps(place)
+    two = None
+    try:
+        _until((place / "pip.txt").exists, one)
+        two = _deps(place)
+        time.sleep(1.5)
+        assert two.poll() is None and (place / "pip.txt").read_text() == "+"          # waits, runs none of its own
+        (place / "hold").unlink()
+        assert one.wait(60) == 0 and two.wait(60) == 0
+        assert (place / "pip.txt").read_text() == "+-"                                # and then needs none any more
+    finally:
+        for p in (one, two):
+            if p is not None:
+                p.kill()
+                p.communicate()
+
+
+@needs_git
+def test_no_packages_are_installed_for_files_of_two_versions(place):
+    write(place / ".git" / NOTE, "{")
+    p = _deps(place)
+    p.communicate(timeout=60)
+    assert p.returncode != 0 and not (place / "pip.txt").exists()
+
+
+@needs_git
+def test_without_a_place_for_the_lock_the_packages_are_installed_as_before(place):
+    (place / ".git" / "fogtranslate.lock").mkdir()
+    p = _deps(place)
+    out = p.communicate(timeout=60)[0]
+    assert p.returncode == 0 and (place / "pip.txt").read_text() == "+-", out
+    p = _deps(place)
+    p.communicate(timeout=60)
+    assert p.returncode == 0 and (place / "pip.txt").read_text() == "+-"              # nothing changed: no pip
+
+
+# ------------------------------------------------------------------ start.bat
+def _start(place):
+    p = subprocess.run(["cmd", "/d", "/c", ".\\start.bat"], cwd=place, stdin=subprocess.DEVNULL, capture_output=True,
+                       timeout=100)
+    out = p.stdout.decode("cp850", "replace") + p.stderr.decode("cp850", "replace")
+    if p.returncode == 0:                                                              # „start“ does not wait
+        end = time.time() + 30
+        while not (place / "started.txt").exists() and time.time() < end:
+            time.sleep(0.05)
+    time.sleep(0.3)
+    started = (place / "started.txt").read_text() if (place / "started.txt").exists() else ""
+    return p.returncode, started, out
+
+
+@windows
+@needs_git
+def test_start_bat_starts_as_before(place):
+    assert _start(place)[:2] == (0, "1.0 ") and (place / "pip.txt").read_text() == "+-"
+    assert not (place / ".git" / NOTE).exists()
+
+
+@windows
+@needs_git
+def test_start_bat_takes_a_broken_off_update_back_and_starts_the_old_version_once(place, monkeypatch):
+    """start.bat itself is one of the files that go back: it must not be read on in, at the old place."""
+    cut_off(place, monkeypatch, lambda: put_new(place, "aaa.py", "start.bat", "requirements.txt", "fogtranslate/__init__.py"))
+    code, started, out = _start(place)
+    assert (code, started) == (0, "1.0 "), out
+    assert git(place, "status", "--porcelain").stdout == "" and not (place / ".git" / NOTE).exists()
+
+
+@windows
+@needs_git
+def test_start_bat_starts_the_new_version_when_the_update_had_come_through(place, monkeypatch):
+    from test_update_broken import as_the_merge
+    cut_off(place, monkeypatch, lambda: as_the_merge(place, "merge", "--ff-only", "origin/main"))
+    code, started, out = _start(place)
+    assert (code, started) == (0, "2.0 "), out
+    assert head(place) == head(place.parent / "dev") and git(place, "status", "--porcelain").stdout == ""
+
+
+@windows
+@needs_git
+@pytest.mark.parametrize("what", ["an own change", "the updater half written", "the updater of no use"])
+def test_start_bat_starts_nothing_from_two_versions(place, monkeypatch, what):
+    cut_off(place, monkeypatch, lambda: put_new(place, "aaa.py", "fogtranslate/__init__.py"))
+    if what == "an own change":
+        write(place / "own.py", "mine = 3\n")
+    else:
+        write(place / "fogtranslate" / "update.py", "def main(:\n" if what == "the updater half written" else "")
+    code, started, out = _start(place)
+    assert (code, started) == (4, "") and not (place / "pip.txt").exists(), out
+    assert "git stash" in out and "startet nicht" in out and "does not start" in out
+    assert (place / ".git" / NOTE).exists()
+    bat = test_update_git.read("start.bat")
+    assert bat.index("& pause & exit /b 4") < bat.index("fogtranslate.deps ||")        # the window waits for a key
