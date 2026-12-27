@@ -271,6 +271,21 @@ def test_what_is_the_updates_is_never_whole_also_when_git_does_not_look(folder, 
     assert up.repair(str(folder)) == "" and state(folder) == before and not left(folder)
 
 
+def test_a_file_nobody_can_read_right_now_is_not_whole_either(folder, monkeypatch):
+    git(folder, "update-index", FLAGS[0], "aaa.py")
+    before, real = state(folder), up._read
+    cut_off(folder, monkeypatch, lambda: ((folder / "gone.py").unlink(), put_new(folder, "aaa.py")))
+
+    def closed(root, path, most):
+        if path == "aaa.py":
+            raise PermissionError(13, "open elsewhere")
+        return real(root, path, most)
+    with monkeypatch.context() as m:
+        m.setattr(up, "_read", closed)
+        assert up.repair(str(folder)) == "broken"
+    assert up.repair(str(folder)) == "" and state(folder) == before and not left(folder)
+
+
 @pytest.mark.parametrize("flag", FLAGS)
 @pytest.mark.parametrize("what", ["new", "begun", "gone"])
 def test_nor_is_it_while_another_git_has_the_index(folder, monkeypatch, flag, what):
