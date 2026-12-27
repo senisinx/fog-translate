@@ -17,7 +17,7 @@ Fog Translate traduce la chat di Dead by Daylight mentre giochi. Selezioni la ch
 - **Non disturba:** i tuoi clic passano attraverso le traduzioni e arrivano al gioco, e le traduzioni scompaiono insieme alla chat.
 - **Servizio a scelta:** Claude, Gemini o ChatGPT con la tua chiave API, oppure Ollama sul tuo PC.
 
-Il programma è disponibile in inglese, italiano, russo, cinese, giapponese e coreano. Funziona in modo indipendente da [Fog Scout](https://github.com/senisinx/fog-scout), anche contemporaneamente.
+Il programma è disponibile in inglese, tedesco, italiano, russo, cinese, giapponese e coreano. Funziona in modo indipendente da [Fog Scout](https://github.com/senisinx/fog-scout), anche contemporaneamente.
 
 ## Installazione
 

@@ -12,9 +12,9 @@ Fog Translate ist ein Programm für Windows mit öffentlich einsehbarem Quelltex
 | Übersetzen mit Gemini | Google (`generativelanguage.googleapis.com`) | Dasselbe, mit der Angabe, Anfrage und Antwort nicht in deinem Google-Projekt zu speichern (`store: false`, seit 1.0) | Ebenso; vor der Bestätigung (Abrechnung, ab 18 Jahren) geht gar keine Anfrage an Google |
 | Übersetzen mit ChatGPT | OpenAI (`api.openai.com`) | Dasselbe, mit der Angabe, die Antwort nicht zu speichern (`store: false`) | Wie bei Claude |
 | Übersetzen mit Ollama | Nur `127.0.0.1` (dein eigener PC), nie über einen Proxy | Das Bild, die Zielsprache und die Anweisung. Modelle, die Ollama in der Cloud ausführt, bietet das Programm nicht an | Während die Übersetzung läuft |
-| Modell-Liste | Der gewählte Dienst | Nur dein API-Key, kein Bild | Vor der ersten Übersetzung nach jedem Start der Übersetzung, vor „Test service“, wenn ein Modell wegfällt, und auf „Load models“ |
-| „Test service“ | Der gewählte Dienst | Ein erfundener Beispiel-Chat statt deines Bildschirms, sonst wie beim Übersetzen. Beim Aufruf mit `--test BILD` das Bild, das du angibst | Nur auf Klick oder Aufruf |
-| Updates (installiertes Programm) | GitHub (`api.github.com`, Downloads von `github.com` und dessen Speicher-Host) | Nur die Anfrage selbst mit der Kennung `FogTranslate-updater` | Kurz nach dem Start (ohne Antwort bis zu drei weitere Versuche; abschaltbar: „Do not look for updates“) und auf Klick. Das Setup wird erst nach deinem Klick geladen, mit „Install automatically“ ohne Klick |
+| Modell-Liste | Der gewählte Dienst | Nur dein API-Key, kein Bild | Vor der ersten Übersetzung nach jedem Start der Übersetzung, vor „Dienst testen“, wenn ein Modell wegfällt, und auf „Modelle laden“ |
+| „Dienst testen“ | Der gewählte Dienst | Ein erfundener Beispiel-Chat statt deines Bildschirms, sonst wie beim Übersetzen. Beim Aufruf mit `--test BILD` das Bild, das du angibst | Nur auf Klick oder Aufruf |
+| Updates (installiertes Programm) | GitHub (`api.github.com`, Downloads von `github.com` und dessen Speicher-Host) | Nur die Anfrage selbst mit der Kennung `FogTranslate-updater` | Kurz nach dem Start (ohne Antwort bis zu drei weitere Versuche; abschaltbar: „Nicht nach Updates suchen“) und auf Klick. Das Setup wird erst nach deinem Klick geladen, mit „Automatisch installieren“ ohne Klick |
 | Updates (Start über `start.bat`) | GitHub (`github.com` oder `raw.githubusercontent.com`), Pakete von `pypi.org` | `git fetch` oder das Lesen der Versionsnummer; Download der Pakete | Updates nur auf Klick, Pakete beim ersten Start und wenn sie sich geändert haben |
 
 Jeder dieser Dienste sieht dabei, wie bei jeder Internetverbindung, deine IP-Adresse. Die Anfragen an Claude, Gemini und ChatGPT laufen über **deinen eigenen API-Key und dein Konto** dort. Was der Anbieter mit den Daten macht und wie lange er sie aufbewahrt, bestimmen seine Bedingungen:
@@ -46,15 +46,15 @@ Nur bei einer Installation mit `git clone` oder als ZIP (Start über `start.bat`
 ## Löschen
 
 - Beende das Programm und lösche den Ordner `%LOCALAPPDATA%\FogTranslate`. Damit sind Einstellungen, Keys und Log weg.
-- Nur einen API-Key löschst du im Reiter „Service“ mit „Delete“, je Dienst. Eine laufende Übersetzung hält dabei an, und das Programm schickt keine weitere Anfrage mit diesem Key.
+- Nur einen API-Key löschst du im Reiter „Dienst“ mit „Löschen“, je Dienst. Eine laufende Übersetzung hält dabei an, und das Programm schickt keine weitere Anfrage mit diesem Key.
 - Gibt es die Datei `settings.json.broken`, können darin noch ältere Keys stehen, ebenfalls verschlüsselt. Lösche sie von Hand.
 - Das Deinstallieren entfernt das Programm, lässt diesen Ordner aber stehen.
-- Die Dateien des Updates gehen mit dem Programmordner. Lösche sie nicht einzeln: Ohne den Merker startet das Programm auch mit gemischten Dateien. Bleibt etwas liegen, hilft „Check for updates“ oder die Anleitung in der Meldung.
+- Die Dateien des Updates gehen mit dem Programmordner. Lösche sie nicht einzeln: Ohne den Merker startet das Programm auch mit gemischten Dateien. Bleibt etwas liegen, hilft „Nach Updates suchen“ oder die Anleitung in der Meldung.
 - Beim Anbieter bleibt ein gelöschter Key gültig, bis du ihn dort sperrst. Was schon dort ist, löschst du über dein Konto beim Anbieter.
 
 ## Andere Spieler, Streams und Aufnahmen
 
-Andere Spieler wissen nicht, dass ihre Namen und Nachrichten an einen KI-Dienst gehen. Wer das nicht möchte, nimmt Ollama. **Wenn du streamst oder aufnimmst**, können die Übersetzungen mit den Namen und Nachrichten anderer auch im Bild sein: „Hide the translation in screenshots and recordings“ blendet sie dort aus. Für die Veröffentlichung bist du verantwortlich.
+Andere Spieler wissen nicht, dass ihre Namen und Nachrichten an einen KI-Dienst gehen. Wer das nicht möchte, nimmt Ollama. **Wenn du streamst oder aufnimmst**, können die Übersetzungen mit den Namen und Nachrichten anderer auch im Bild sein: „Übersetzung in Screenshots und Aufnahmen ausblenden“ blendet sie dort aus. Für die Veröffentlichung bist du verantwortlich.
 
 ## Kontakt
 

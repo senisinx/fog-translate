@@ -15,7 +15,7 @@ Fog Translate übersetzt den Chat von Dead by Daylight, während du spielst. Du 
 - **Stört nicht:** Deine Klicks gehen durch die Übersetzungen hindurch zum Spiel, und sie verschwinden mit dem Chat.
 - **Dienst nach Wahl:** Claude, Gemini oder ChatGPT mit deinem eigenen API-Key, oder Ollama auf deinem PC.
 
-Die Oberfläche gibt es auf Englisch, Italienisch, Russisch, Chinesisch, Japanisch und Koreanisch, noch nicht auf Deutsch. Das Programm läuft unabhängig von [Fog Scout](https://github.com/senisinx/fog-scout), auch gleichzeitig.
+Die Oberfläche gibt es auf Deutsch, Englisch, Italienisch, Russisch, Chinesisch, Japanisch und Koreanisch. Das Programm läuft unabhängig von [Fog Scout](https://github.com/senisinx/fog-scout), auch gleichzeitig.
 
 ## Installation
 
@@ -23,13 +23,13 @@ Die Oberfläche gibt es auf Englisch, Italienisch, Russisch, Chinesisch, Japanis
 2. Datei starten. Das Setup ist nicht signiert, deshalb kann Windows SmartScreen warnen: „Weitere Informationen“ → „Trotzdem ausführen“. Mach das nur mit einer Datei von dieser Seite; du kannst den [Download vorher prüfen](SECURITY.md#check-a-download--download-prüfen). Administratorrechte sind nicht nötig.
 3. Nutzungsbedingungen annehmen. Beim ersten Start hilft dir der Einrichtungs-Assistent mit Dienst und API-Key.
 
-Nach dem Start fragt Fog Translate bei GitHub nach einer neuen Version und installiert sie in der Grundeinstellung nur, wenn du zustimmst („Options“).
+Nach dem Start fragt Fog Translate bei GitHub nach einer neuen Version und installiert sie in der Grundeinstellung nur, wenn du zustimmst („Optionen“).
 
 ## Erste Schritte
 
 1. Dienst und Zielsprache wählen, API-Key eingeben und den Hinweis bestätigen.
-2. Dead by Daylight in einer Lobby mit sichtbarem Chat öffnen und „Mark chat area“ klicken. Zieh einen Rahmen um den ganzen Chat, samt der Eingabezeile („Enter text…“ im englischen Spiel) und etwas breiter als die längste Zeile.
-3. „Save“ klicken. Danach startet die Übersetzung von selbst, sonst mit „Start“.
+2. Dead by Daylight in einer Lobby mit sichtbarem Chat öffnen und „Chat-Bereich markieren“ klicken. Zieh einen Rahmen um den ganzen Chat, samt der Eingabezeile („Enter text…“ im englischen Spiel) und etwas breiter als die längste Zeile.
+3. „Speichern“ klicken. Danach startet die Übersetzung von selbst, sonst mit „Start“.
 
 `Strg+Alt+T` blendet die Übersetzungen aus und wieder ein.
 
@@ -53,11 +53,11 @@ Du bezahlst direkt beim Anbieter; die Beträge sind Schätzungen. Das Programm s
 
 **Kann ich dafür gebannt werden?** Niemand kann dir versprechen, dass das nicht passiert. Den Entscheid trifft BHVR. Wenn du dieses Risiko nicht willst, nutze Fog Translate nicht.
 
-**Es wird nichts übersetzt.** Oben im Fenster steht, was fehlt, und „Show me“ führt dorthin. „Show last capture“ zeigt das zuletzt gesendete Bild. Sind Zeilen abgeschnitten, markiere den Bereich neu und etwas breiter.
+**Es wird nichts übersetzt.** Oben im Fenster steht, was fehlt, und „Zeig es mir“ führt dorthin. „Letzte Aufnahme zeigen“ zeigt das zuletzt gesendete Bild. Sind Zeilen abgeschnitten, markiere den Bereich neu und etwas breiter.
 
 **Stimmt die Übersetzung immer?** Nein. KI-Modelle können Nachrichten falsch lesen oder falsch übersetzen. Verlass dich deshalb nicht allein darauf, etwa wenn du jemanden melden willst.
 
-**Sehen Zuschauer in meinem Stream die Übersetzungen?** Ja, ausser du setzt das Häkchen „Hide the translation in screenshots and recordings“.
+**Sehen Zuschauer in meinem Stream die Übersetzungen?** Ja, außer du setzt das Häkchen „Übersetzung in Screenshots und Aufnahmen ausblenden“.
 
 **Wo liegen meine Daten?** In `%LOCALAPPDATA%\FogTranslate`. Beim Deinstallieren (Windows-Einstellungen → Apps) bleibt dieser Ordner; lösche ihn von Hand.
 
@@ -73,7 +73,7 @@ Du bezahlst direkt beim Anbieter; die Beträge sind Schätzungen. Das Programm s
 
 Mit Claude, Gemini oder ChatGPT geht ein Bild des markierten Bereichs an den gewählten Anbieter. **Es kann Namen und Nachrichten anderer Spieler zeigen**, und diese wissen nichts davon. Mit Ollama bleibt das Bild auf deinem PC.
 
-Fog Translate hat keinen eigenen Server, kein Konto, keine Telemetrie und keine Werbung. Bilder, Nachrichten und Übersetzungen speichert es nicht. API-Keys sind mit Windows (DPAPI) verschlüsselt gespeichert. Ins Internet geht es ausserdem für Updates (GitHub). Einzelheiten: [`PRIVACY.md`](PRIVACY.md).
+Fog Translate hat keinen eigenen Server, kein Konto, keine Telemetrie und keine Werbung. Bilder, Nachrichten und Übersetzungen speichert es nicht. API-Keys sind mit Windows (DPAPI) verschlüsselt gespeichert. Ins Internet geht es außerdem für Updates (GitHub). Einzelheiten: [`PRIVACY.md`](PRIVACY.md).
 
 ## Problem melden
 
