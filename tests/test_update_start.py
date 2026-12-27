@@ -1,6 +1,7 @@
 """FTR-0012: what the window says after an update, and what start.bat and deps.py do with a folder of two versions or with
 two starts at once. The real start.bat runs in a temp folder, with a program and a pip of its own: neither Fog Translate
 nor anything from the network is ever started."""
+import os
 import shutil
 import subprocess
 import sys
@@ -295,7 +296,11 @@ def test_start_bat_starts_as_before(place, args):
 @pytest.mark.parametrize("args", [(), ("Folder (1)",)])
 def test_start_bat_takes_a_broken_off_update_back_and_starts_the_old_version_once(place, monkeypatch, args):
     """start.bat itself is one of the files that go back: it must not be read on in, at the old place."""
-    cut_off(place, monkeypatch, lambda: put_new(place, "aaa.py", "start.bat", "requirements.txt", "fogtranslate/__init__.py"))
+    new = ("aaa.py", "start.bat", "requirements.txt", "fogtranslate/__init__.py")
+    cut_off(place, monkeypatch, lambda: put_new(place, *new))
+    before = time.time() - 60          # nobody starts again within the second it went off in; here it could happen, and
+    for name in new:                   # Python tells two versions of one length apart (__pycache__) by the second only
+        os.utime(place / name, (before, before))
     code, started, out = _start(place, *args)
     assert (code, started) == (0, "1.0 "), out
     assert git(place, "status", "--porcelain").stdout == "" and not (place / ".git" / NOTE).exists()
