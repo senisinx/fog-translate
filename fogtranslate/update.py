@@ -170,8 +170,8 @@ def _problem(root: str, commit: str) -> str:
 # git writes the files of the new version one after the other and only then moves HEAD: when it cannot write one (another
 # program has it open) or is ended, the folder holds two versions. So a note says from before the merge until the folder is
 # checked which versions are involved. Taken back is only what the update itself did: a file with exactly the content of
-# the new version, or one that is missing although the folder was clean right before. No "reset --hard", no "clean":
-# whatever else is there may be the user's.
+# the new version, or only the beginning of it (git was ended while it wrote it), or one that is missing although the folder
+# was clean right before. No "reset --hard", no "clean": whatever else is there may be the user's.
 #
 # git locks its index with .git/index.lock, and an ended git leaves the file behind. Whose it is, neither its age nor its
 # time can say (a "git commit" with its editor open holds it for hours). So the update makes that file itself, with MARK in
@@ -333,8 +333,19 @@ def _seen(root: str, path: str):
         return None
 
 
-def _put_back(root: str, note: dict, path: str, old_id: str, new_id: str):
-    """One file as the old version has it: False = left as it is (not the update's doing), None = it was like that."""
+def _begun(root: str, note: dict, path: str):
+    """The bytes of the file, when they are the first ones (or none yet) of what git writes for the new version."""
+    try:
+        data = _seen(root, path)
+    except OSError:
+        return None
+    code, whole = _run(root, "cat-file", "--filters", "%s:%s" % (note["new"], path), raw=True)
+    return data if data is not None and code == 0 and len(data) < len(whole) and whole.startswith(data) else None
+
+
+def _put_back(root: str, note: dict, path: str, old_id: str, new_id: str, begun=None):
+    """One file as the old version has it: False = left as it is (not the update's doing), None = it was like that.
+    ``begun``: what ``_begun`` said about it."""
     try:
         seen = _seen(root, path)                             # before git is asked: its answer is about these bytes, or
     except OSError:                                          # ``still`` finds others
@@ -342,7 +353,7 @@ def _put_back(root: str, note: dict, path: str, old_id: str, new_id: str):
     now = _content_id(root, path)
     if now == old_id or (not old_id and path in note["had"]):
         return None
-    if now not in ("", new_id) or "?" in (now, old_id):
+    if "?" in (now, old_id) or now not in ("", new_id) and (begun is None or seen != begun):
         return False
     full = os.path.join(root, path)
 
@@ -473,8 +484,10 @@ def _restore(root: str, note: dict) -> bool:
     files = _changed_files(root, old, new) if _at(root, old) else None    # moved on or switched: not for us to turn back
     if files is None:
         return False
-    files.sort(key=lambda f: os.path.basename(f[0]) != ".gitattributes")          # it says how the others are written
-    done = [_put_back(root, note, *f) for f in files]
+    # .gitattributes says how the others are written: looked at with the new one, put back with the old one
+    begun = {path: _begun(root, note, path) for path, _old, new_id in files if new_id}
+    files.sort(key=lambda f: os.path.basename(f[0]) != ".gitattributes")
+    done = [_put_back(root, note, *f, begun.get(f[0])) for f in files]
     for name in sorted(_new_dirs(files) & set(note["no_dirs"]), key=len, reverse=True):
         if _ours(root, name + "/x"):
             try:
