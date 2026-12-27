@@ -89,18 +89,24 @@ def is_git_checkout(root: str = ROOT) -> bool:
     return os.path.isdir(os.path.join(root, ".git")) and shutil.which("git") is not None
 
 
-def _run(root: str, *args: str, timeout: float = GIT_TIMEOUT_S, raw: bool = False, index: str = "", stdin=None):
+def _run(root: str, *args: str, timeout: float = GIT_TIMEOUT_S, raw: bool = False, index: str = "", stdin=None,
+         rules: str = "", data: bytes | None = None):
     """(exit code, what git said); ``raw``: its output as the bytes it is, for the content of a file; ``index``: the file
-    to work on instead of .git/index (its lock is then beside that one)."""
+    to work on instead of .git/index (its lock is then beside that one); ``rules``: the commit whose .gitattributes count
+    instead of those in the folder – and nothing git does not have is fetched; ``data``: what git gets to read."""
     env = {k: v for k, v in os.environ.items() if k.upper() not in ELSEWHERE}
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_OPTIONAL_LOCKS"] = "0"          # a mere look does not write the index: ended there it would leave a lock
     if index:
         env["GIT_INDEX_FILE"] = os.path.abspath(index)
+    if rules:
+        env["GIT_ATTR_SOURCE"] = rules
+        env["GIT_NO_LAZY_FETCH"] = "1"       # a clone without all contents would go to the network for one, also at a start
+    given = {"stdin": stdin} if data is None else {"input": data}
     text = {} if raw else {"text": True, "encoding": "utf-8", "errors": "replace"}
     try:
-        out = subprocess.run(["git", "-c", "core.hooksPath=", "-C", root, *args], capture_output=True, stdin=stdin,
-                             timeout=timeout, env=env, creationflags=_NO_WINDOW, **text)
+        out = subprocess.run(["git", "-c", "core.hooksPath=", "-C", root, *args], capture_output=True,
+                             timeout=timeout, env=env, creationflags=_NO_WINDOW, **given, **text)
     except (OSError, subprocess.SubprocessError) as e:
         return 1, str(e)
     if raw:
@@ -185,8 +191,9 @@ def _problem(root: str, commit: str) -> str:
 # git writes the files of the new version one after the other and only then moves HEAD: when it cannot write one (another
 # program has it open) or is ended, the folder holds two versions. So a note says from before the merge until the folder is
 # checked which versions are involved. Taken back is only what the update itself did: a file with exactly the content of
-# the new version, or only the beginning of it (git was ended while it wrote it), or one that is missing although the folder
-# was clean right before. No "reset --hard", no "clean": whatever else is there may be the user's.
+# the new version, or one that is missing although the folder was clean right before. A file with only the beginning of the
+# new content (or empty) may be what git was writing when it was ended, or somebody's own: that it is git's, the order says
+# (``_half_written``); else it stays. No "reset --hard", no "clean": whatever else is there may be the user's.
 #
 # git locks its index with .git/index.lock, and an ended git leaves the file behind. Whose it is, neither its age nor its
 # time can say (a "git commit" with its editor open holds it for hours). So the update makes that file itself, with MARK in
@@ -307,14 +314,21 @@ def _changed_files(root: str, old: str, new: str):
     return files
 
 
+def _parents(paths) -> set:
+    """All folders the paths lie in."""
+    return {path[:at] for path in paths for at, char in enumerate(path) if char == "/"}
+
+
 def _new_dirs(files) -> set:
     """The folders the files only the new version has lie in."""
-    return {path[:at] for path, old_id, _new in files if not old_id for at, char in enumerate(path) if char == "/"}
+    return _parents(path for path, old_id, _new in files if not old_id)
 
 
 def _in_the_way(root: str, files) -> list:
     """What is there although only the new version has a file or folder of that name: git's merge stops at it."""
-    gone = {path.lower() for path, old_id, _new in files if old_id}               # "Readme" may become "README"
+    gone = {path for path, old_id, _new in files if old_id}                       # "Readme" may become "README",
+    gone |= _parents(path for path, _old, new_id in files if not new_id)          # a folder of the program a file
+    gone = {path.lower() for path in gone}
     there = [path for path, old_id, _new in files if not old_id and os.path.lexists(os.path.join(root, path))]
     there += [d for d in sorted(_new_dirs(files)) if os.path.lexists(os.path.join(root, d))
               and not os.path.isdir(os.path.join(root, d))]
@@ -331,65 +345,83 @@ def _ours(root: str, path: str) -> bool:
     return os.path.normcase(real) == os.path.normcase(here)
 
 
-def _content_id(root: str, path: str) -> str:
-    """The id git would give the file as it is now (line endings turned back as for a commit); "" = no file there,
-    "?" = something else, or it cannot be read, or it is not ours to touch."""
-    full = os.path.join(root, path)
-    if not _ours(root, path):
-        return "?"
-    if not os.path.lexists(full):
-        return ""
-    if os.path.islink(full) or not os.path.isfile(full):
-        return "?"
-    code, out = _run(root, "hash-object", "--path=" + path, full)
-    return out if code == 0 and FULL_ID.fullmatch(out) else "?"
-
-
-def _seen(root: str, path: str):
-    """The bytes of the file as it is now; None = there is none. OSError: it cannot be read, or is not ours to touch."""
+def _read(root: str, path: str, most: int):
+    """The bytes of the file as it is now, one more than ``most`` at the utmost; None = there is none. OSError: it cannot be
+    read, is no file, or is not ours to touch."""
     full = os.path.join(root, path)
     if not _ours(root, path) or os.path.islink(full):
         raise OSError(path)
+    if not os.path.lexists(full):
+        return None
+    if not os.path.isfile(full):
+        raise OSError(path)
     try:
         with open(full, "rb") as fh:
-            return fh.read()
+            return fh.read(most + 1)
     except FileNotFoundError:
         return None
 
 
-def _begun(root: str, note: dict, path: str):
-    """The bytes of the file, when they are the first ones (or none yet) of what git writes for the new version."""
-    try:
-        data = _seen(root, path)
-    except OSError:
-        return None
-    code, whole = _run(root, "cat-file", "--filters", "%s:%s" % (note["new"], path), raw=True)
-    return data if data is not None and code == 0 and len(data) < len(whole) and whole.startswith(data) else None
-
-
-def _put_back(root: str, note: dict, path: str, old_id: str, new_id: str, begun=None):
-    """One file as the old version has it: False = left as it is (not the update's doing), None = it was like that.
-    ``begun``: what ``_begun`` said about it."""
-    try:
-        seen = _seen(root, path)                             # before git is asked: its answer is about these bytes, or
-    except OSError:                                          # ``still`` finds others
-        seen = "?"
-    now = _content_id(root, path)
+def _look(root: str, note: dict, path: str, old_id: str, new_id: str):
+    """(what is there, its bytes when it may be the update's) – all from one reading of the file: "old" | "new" (whole, by
+    what git would write or, with other line ends, by its id) | "begun" (the first bytes of the new one, or none yet) |
+    "gone" | "other". Each version is compared by its own .gitattributes, whatever lies in the folder by now."""
     if not old_id and path in note["had"]:
-        return None
-    if "?" in (now, old_id, new_id):
-        return False
-    if now == old_id:
-        return None
-    if now not in ("", new_id) and (begun is None or seen != begun):
-        return False
+        return "old", None                                   # there before the update: nobody reads it
+    if "?" in (old_id, new_id) or not _ours(root, path):
+        return "other", None
+    if not os.path.lexists(os.path.join(root, path)):
+        return "gone", None                                  # before git is asked for a content it may not have
+    whole = {}
+    for what, there in (("old", old_id), ("new", new_id)):
+        code, out = _run(root, "cat-file", "--filters", "%s:%s" % (note[what], path), raw=True,
+                         rules=note[what]) if there else (1, b"")
+        if code == 0:
+            whole[what] = out
+    most = 2 * max(map(len, whole.values()), default=0) + 1024               # with other line ends; more is another file
+    try:
+        data = _read(root, path, most)
+    except OSError:
+        return "other", None
+    if data is None:
+        return "gone", None
+    if len(data) > most:
+        return "other", None
+    for what in whole:
+        if data == whole[what]:
+            return what, data
+    for what in whole:
+        code, out = _run(root, "hash-object", "--stdin", "--path=" + path, raw=True, rules=note[what], data=data)
+        if code == 0 and out.strip().decode("ascii", "replace") == {"old": old_id, "new": new_id}[what]:
+            return what, data
+    return ("begun", data) if "new" in whole and whole["new"].startswith(data) else ("other", None)
+
+
+def _half_written(files, looks):
+    """Which of ``files`` (in the order git works in) git was ended in, or None. It deletes first, then writes one after the
+    other: something before that one is through and nothing behind it has begun. Anything else leaves a doubt."""
+    through = [what == ("new" if new_id else "gone") for (_path, _old, new_id), (what, _data) in zip(files, looks)]
+    waiting = [what == "old" or what == "gone" and not old_id for (_path, old_id, _new), (what, _data) in zip(files, looks)]
+    for i, (what, _data) in enumerate(looks):
+        if what == "begun" and any(through[:i]) and all(waiting[i + 1:]):
+            return i
+    return None
+
+
+def _put_back(root: str, note: dict, path: str, old_id: str, what: str, seen) -> bool:
+    """One file as the old version has it. False = it is not. ``what``, ``seen``: from ``_look``; it is looked at again before
+    every try to change it."""
+    if what == "old":
+        return True
+    if what in ("begun", "other"):                           # in doubt it stays; one only the new version has does no
+        return not old_id                                    # harm: the old one is whole beside it
     full = os.path.join(root, path)
 
     def still():
-        return _seen(root, path) == seen
+        return _read(root, path, len(seen or b"")) == seen
     if not old_id:
-        return _patiently(lambda: os.remove(full), still)
-    code, data = _run(root, "cat-file", "--filters", "%s:%s" % (note["old"], path), raw=True)   # with this folder's line ends
+        return what == "gone" or _patiently(lambda: os.remove(full), still)
+    code, data = _run(root, "cat-file", "--filters", "%s:%s" % (note["old"], path), raw=True, rules=note["old"])
     if code != 0:
         return False
     new_file = _in_git(root, OWN_INDEX + ".file")
@@ -400,7 +432,7 @@ def _put_back(root: str, note: dict, path: str, old_id: str, new_id: str, begun=
     except OSError:
         return False
     # a missing one: rename never replaces a file on Windows
-    done = _patiently(lambda: os.replace(new_file, full) if now else os.rename(new_file, full), still)
+    done = _patiently(lambda: os.rename(new_file, full) if what == "gone" else os.replace(new_file, full), still)
     if not done:
         _patiently(lambda: os.remove(new_file))
     return done
@@ -513,10 +545,14 @@ def _restore(root: str, note: dict) -> bool:
     files = _changed_files(root, old, new) if _at(root, old) else None    # moved on or switched: not for us to turn back
     if files is None:
         return False
-    # .gitattributes says how the others are written: looked at with the new one, put back with the old one
-    begun = {path: _begun(root, note, path) for path, _old, new_id in files if new_id}
-    files.sort(key=lambda f: os.path.basename(f[0]) != ".gitattributes")
-    done = [_put_back(root, note, *f, begun.get(f[0])) for f in files]
+    files.sort(key=lambda f: (bool(f[2]), f[0].encode()))    # as git works: what goes, then what comes, by its name
+    looks = [_look(root, note, *f) for f in files]
+    half = _half_written(files, looks)
+    if half is not None:                                     # first of all: the others are what says that it is git's
+        if not _put_back(root, note, *files[half][:2], "new", looks[half][1]):
+            return False
+        looks[half] = ("old", None)
+    done = [_put_back(root, note, path, old_id, *look) for (path, old_id, _new), look in zip(files, looks)]
     for name in sorted(_new_dirs(files) & set(note["no_dirs"]), key=len, reverse=True):
         if _ours(root, name + "/x"):
             try:
@@ -594,17 +630,21 @@ def _merge(root: str, commit: str) -> Applied:
     odd = [path for path, *ids in files if "?" in ids or not _ours(root, path)]
     if odd:                                              # could not be written, or not be taken back: not begun either
         return Applied("kept", "error", "%r" % odd[0])
+    in_the_way = _in_the_way(root, files)
+    if in_the_way:                                       # git would stop at it too – but only once there is a note
+        return Applied("kept", "in the way", in_the_way[0])
     note = {"old": old, "new": commit,
             "had": [p for p, old_id, _new in files if not old_id and os.path.lexists(os.path.join(root, p))],
             "no_dirs": sorted(d for d in _new_dirs(files) if not os.path.lexists(os.path.join(root, d)))}
-    in_the_way = _in_the_way(root, files)
     if not _write_note(root, note):
         return Applied("kept", "error", NOTE_FILE)
     if not _hold(root):
         return Applied("kept" if _drop_note(root) else "broken", "git")
     try:
         r = _merge_held(root, note)
-        return Applied("kept", "in the way", in_the_way[0]) if in_the_way and (r.state, r.reason) == ("kept", "error") else r
+        if (r.state, r.reason) == ("kept", "error"):
+            in_the_way = _in_the_way(root, files)        # it came meanwhile
+        return Applied("kept", "in the way", in_the_way[0]) if in_the_way else r
     finally:
         if not os.path.lexists(_in_git(root, RUN_FILE)):     # else its git still runs: the lock stays with it
             _let_go(root)

@@ -385,7 +385,7 @@ def test_the_real_git_ended_while_it_writes_a_file(folder, kind):
     if kind == "changed":
         release(dev, {"big.txt": "small\n"}, "3")
         assert update(folder)[0] == "done"
-    release(dev, {"big.txt": "0123456789 abcdefghijklmnopqrstuvwxyz\n" * 900_000}, "4")
+    release(dev, {"aaa.py": "a = 4\n", "big.txt": "0123456789 abcdefghijklmnopqrstuvwxyz\n" * 900_000}, "4")
     before, commit = state(folder), up.check(str(folder)).commit
     old, was = head(folder), _size(big)
     script = "import sys; from fogtranslate import update as up; sys.stdin.readline(); up.apply(*sys.argv[1:])"
