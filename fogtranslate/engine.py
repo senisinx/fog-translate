@@ -104,7 +104,7 @@ class Engine:
         self._lost = 0.0             # seconds with text but without an entry line since one was last seen
         self._looked = None          # when the last look was
         self._where = None           # (field.area_key, window height) of the last look
-        self._service = settings["service"]      # the service these answers came from
+        self._service = settings["service"]      # the service the worker asks (``starting``)
 
     @_locked
     def region_on_screen(self, game) -> tuple[int, int, int, int] | None:
@@ -438,7 +438,9 @@ class Engine:
 
     def _can_send(self, t: float, hurry: bool = False) -> bool:
         """``hurry``: a pause after an empty answer does not count, one after an error or a reached limit does."""
-        gap = max(float(self.settings["min_gap_s"]), SERVICE_GAP_S.get(self.settings["service"], 0.0))
+        if self.settings["service"] != self._service:
+            return False                     # the user has just chosen another one: nothing more to the one before
+        gap = max(float(self.settings["min_gap_s"]), SERVICE_GAP_S.get(self._service, 0.0))
         paused = t < self._not_before and not (hurry and self._empty_at is not None)
         return not (self._waits or self.worker.busy or t - self._last_request < gap or paused)
 
@@ -493,7 +495,6 @@ class Engine:
         if stale and billed:
             self.status, self.error = "watching", ""
             return False
-        self._empty_at = None
         asked, self._under_way, self._unread = self._under_way, None, None
         if isinstance(outcome, TranslateError):
             self.status = "error"
@@ -501,6 +502,7 @@ class Engine:
             if billed:                       # it arrived and was charged: the same picture again would be, too
                 self._nothing_read(asked, n)
                 return False
+            self._empty_at = None            # this pause is another one
             # the picture of that request never arrived: forget what counts as sent, so the whole chat goes out
             # again – after a pause, so a lasting error (no key, no network) is not hammered every 2 s
             self._forget()
@@ -511,7 +513,7 @@ class Engine:
         self.status = "watching"
         self.error = ""
         if outcome.lines:
-            self._empty = 0
+            self._end_empty_pause()          # the second look may have come long before its end
             self._hurried = False
             self._learn()
         else:

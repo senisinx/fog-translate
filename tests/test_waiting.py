@@ -437,3 +437,33 @@ def test_one_request_at_a_time_also_after_a_refused_one():
     assert len(p.worker.sent) == 2                   # the second look, its answer still open
     p.t += 400
     assert p.look(chat(5), 20) == 0
+
+
+@pytest.mark.parametrize("before", [0, 8], ids=["the first", "many before"])
+@pytest.mark.parametrize("outcome", [None, *REFUSED], ids=["empty", *KINDS])
+def test_the_pause_ends_as_soon_as_a_message_was_read(outcome, before):
+    """The second look did not wait for its end and read the chat: the next message goes out after the usual gap."""
+    p = answering(outcome, daily_cap=20)
+    p.e._empty, p.e._wasted = before, ("2026-12-26", before)
+    assert p.look(chat(2), 3) == 1
+    until = p.e._not_before
+    assert p.look(chat(2), 6, reads=True) == 1 and p.t < until - 5
+    p.look(chat(2), 4)
+    shown = p.t
+    assert p.look(chat(3), 6, reads=True) == 1 and p.t - shown <= 3 and p.e._empty == 0
+
+
+@pytest.mark.parametrize("kind", ["quota", "credit", "net"])
+def test_a_message_that_was_read_ends_no_other_pause(kind):
+    p = answering(REFUSED[0])
+    p.look(chat(2), 3)
+    p.e.answer(TranslateError(kind))
+    until = p.e._not_before
+    p.e.answer(message())
+    assert p.e._not_before == until > p.t
+
+
+def message():
+    from fogtranslate.lines import ChatLine
+    from fogtranslate.translate import Result
+    return Result([ChatLine("Meg", "hola", "es", "hallo", True)], 0.01)
