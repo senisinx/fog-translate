@@ -25,6 +25,7 @@ REPO_URL = "https://github.com/senisinx/fog-translate"
 RELEASES_URL = REPO_URL + "/releases/latest"
 VERSION_URL = "https://raw.githubusercontent.com/senisinx/fog-translate/main/fogtranslate/__init__.py"
 BRANCH = "main"
+REMOTE = "refs/remotes/origin/" + BRANCH               # in full: a tag or branch named "origin/main" would stand in for it
 # 0.9.4 (user: the old account name should disappear everywhere): clones made before the GitHub account was renamed
 # fetch through GitHub's redirect from the old name, which would end if someone took that name. Exactly those origin
 # addresses are moved to the new one before the fetch; a fork or any other address is left alone.
@@ -125,8 +126,8 @@ def check(root: str = ROOT, git=None, fetch_version=None) -> Check:
         if git("status", "--porcelain", "--untracked-files=no"):
             return Check("dirty")
         move_origin(git)
-        git("fetch", "--quiet", "origin", BRANCH)
-        commit = git("rev-parse", "--verify", "--quiet", "origin/%s^{commit}" % BRANCH)
+        git("fetch", "--quiet", "origin", "+refs/heads/%s:%s" % (BRANCH, REMOTE))
+        commit = git("rev-parse", "--verify", "--quiet", REMOTE + "^{commit}")
         if not FULL_ID.fullmatch(commit):
             return Check("error", detail="commit")
         ahead = int(git("rev-list", "--count", commit + "..HEAD") or 0)
@@ -159,7 +160,7 @@ def _problem(root: str, commit: str) -> str:
     if _git(root, "status", "--porcelain", "--untracked-files=no"):
         return "dirty"
     try:                                                 # still what main on GitHub was at the last fetch, or before it
-        _git(root, "merge-base", "--is-ancestor", commit, "origin/" + BRANCH)
+        _git(root, "merge-base", "--is-ancestor", commit, REMOTE)
     except RuntimeError:
         return "moved"
     if int(_git(root, "rev-list", "--count", commit + "..HEAD") or 0):
