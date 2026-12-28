@@ -112,7 +112,7 @@ T = {
     'Automatic (recommended)': "自动（推荐）",
     'Gemini Flash-Lite (fastest, weaker)': "Gemini Flash-Lite（最快，效果较弱）",
     "Gemini Pro (best quality, dearer)": "Gemini Pro（质量最佳，价格更高）",
-    'Drag a box around the whole chat – a little wider than the longest line, including the scroll bar. Then click Save.': "拖动鼠标框选整个聊天区域，比最长的一行略宽，并包含滚动条。然后点击“保存”。",
+    'Drag a box around the whole chat – a little wider than the longest line, including the scroll bar. Leave a little room below the input line. Then click Save.': "拖动鼠标框选整个聊天区域，比最长的一行略宽，并包含滚动条。在输入行下方留出一点空间。然后点击“保存”。",
     'Cancel': "取消",
     "Gemini (Google, paid key only)": "Gemini（Google，仅限付费密钥）",
     'Ollama (local, offline)': "Ollama（本地，离线）",

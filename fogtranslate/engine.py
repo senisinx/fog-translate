@@ -41,6 +41,9 @@ SEARCH_S = 1.0                   # text without the chat's entry line: look for 
 GAP_SEARCH_S = 5.0               # … and in a match (black gap beside the picture) this often
 LOST_S = 900.0                   # text but no entry line at any known place for this long (added up): one request may go
 LOST_AGAIN_S = 300.0             # out to see whether the chat has moved – and again after this much more
+STEADY_S = 4.0                   # beside a lit strip (no match) the same lines this long are enough: the entry line may
+#                                  lie at the edge of the area, where it is not found (FTR-0028) …
+STEADY_AGAIN_S = 30.0            # … at most this often
 BILLED_ERRORS = ("answer", "refused")   # the service answered (and charged), but nothing usable came back
 
 
@@ -116,6 +119,9 @@ class Engine:
         self._searched = -1e9        # when the entry line was last searched
         self._no_line = GONE_LOOKS   # looks in a row without an entry line at a known place
         self._lost = 0.0             # seconds with text but without an entry line since one was last seen
+        self._held = None            # text without the entry line, beside a lit strip …
+        self._held_s = 0.0           # … seconds it has been the same at every look
+        self._steady_at = -1e9       # when such text last went out
         self._looked = None          # when the last look was
         self._where = None           # (field.area_key, window height) of the last look
         self._service = settings["service"]      # the service the worker asks (``starting``)
@@ -138,6 +144,7 @@ class Engine:
         ``read_background`` must be on as well. ``stopped``: the look thread was, so it changes nothing any more."""
         if stopped():
             return
+        held, self._held = self._held, None      # a look that does not get as far as ``_read`` ends the steady time
         if self.settings["region"] is None:
             self.status = "no_region"
             self._chat_gone()
@@ -149,6 +156,7 @@ class Engine:
         window = getattr(game, "hwnd", None)
         if self._window not in (None, window):
             self._forget()                   # started again: the chat of the session before is over
+            held = None
         self._window = window
         box = self.region_on_screen(game)
         if not in_front and not self.settings["read_background"]:
@@ -175,6 +183,7 @@ class Engine:
             self._ref = None
         if self.status in ("idle", "no_game", "background", "covered", "no_region"):
             self.status = "error" if self.error and self.clock() < self._not_before else "watching"      # it still holds
+        self._held = held
         fired, line = self._read(img, box, game)
         if fired is None:                    # a match, or text that is not the chat: nothing new is kept or sent
             self._gone += 1
@@ -266,6 +275,7 @@ class Engine:
         if self._where is None or self._where[0] != key:
             self._spot = self._asked = None
             self._lost, self._no_line = 0.0, GONE_LOOKS
+            self._held = None
         self._where = (key, ch)
         t = self.clock()
         passed = min(2.0, max(0.0, t - self._looked)) if self._looked is not None else 0.0
@@ -277,6 +287,7 @@ class Engine:
         if place is not None:
             self._line_opened(t)
             self._spot, self._lost, self._no_line = None, 0.0, 0
+            self._held = None
             return self.gate.look(img, field.text_box(place, img.shape)), True
         self._no_line += 1
         if self._spot is not None and ((gap and field.across(self._spot, strips)) or not field.there(img, self._spot)):
@@ -285,12 +296,19 @@ class Engine:
             self._spot_new = False
             self._line_opened(t)
         if gap:
+            self._held = None                # what was held back before a match starts over after it
             return self._gap(img, known, t, strips), False
         fired = self.gate.look(img, field.text_box(self._spot, img.shape) if known and self._spot else None)
         if not known:                        # as before 1.0; where the line is counts once a message was read there
             if fired and self._spot is None:
                 self._search(img, None, t)
             return fired, False
+        if self._spot is not None or not self.gate.stats["chat"] or not field.gap_lit(img, strips):
+            self._held = None                # steady only counts in a row, and only while the strip is lit (no match)
+        elif differs(self._held, self.gate.last_mask):
+            self._held, self._held_s = self.gate.last_mask, 0.0
+        else:
+            self._held_s += passed
         if self.gate.stats["waiting"] or fired:      # new text, but the chat is not where it was
             self._lost += passed
         if not fired:
@@ -300,8 +318,10 @@ class Engine:
             return True, False
         if t - self._searched >= SEARCH_S:
             self._search(img, known, t)
-        if self._spot is None and self._lost >= LOST_S and self._can_send(t):
-            self._lost = LOST_S - LOST_AGAIN_S
+        steady = self._held is not None and self._held_s >= STEADY_S and t - self._steady_at >= STEADY_AGAIN_S
+        if self._spot is None and (steady or self._lost >= LOST_S) and self._can_send(t):
+            self._steady_at = t
+            self._lost = min(self._lost, LOST_S - LOST_AGAIN_S)
             self._probing = True
             return True, False
         self.gate.take_back()                # the chat may be fading in: this text is still new at the next look
@@ -454,9 +474,12 @@ class Engine:
     @_locked
     def new_area(self, region=None):
         """The chat area was marked again: start over with it. A pause after empty answers was for what the old one showed
-        (FTR-0018: up to 30 s nothing was read after marking); the one after an error or a reached limit stays."""
+        (FTR-0018: up to 30 s nothing was read after marking); the one after an error or a reached limit stays. Where the
+        entry line was learnt is forgotten, also when the box is the same (FTR-0028: it held the text back)."""
         if region is not None:
             self.settings["region"] = list(region)       # only here, under the lock: no look sees the new area with the old state
+        self.settings["chat_field"] = None
+        self._where = None                   # the next look starts over: no line met, none missed (``_read``)
         self._forget()
         self._stale = self._waits            # what is asked right now was about the area before
         self._end_empty_pause()
@@ -516,6 +539,7 @@ class Engine:
             self._blocked = self._pauses.pop(self._service, -1e9)
             self._not_before = max(self._not_before, self._blocked)
         self._waits = self._stale = False
+        self._held = None
         self.status, self.error = "starting", ""
 
     @_locked
@@ -578,6 +602,7 @@ class Engine:
             self.status = "cap"
             if used >= cap:                  # else the last one is still open: if it costs nothing, this one goes
                 self._capped = day
+                self._probing = False        # a try without an entry line did not go out either
                 self._drop_waiting()
             return
         scale = text_scale(self._where[1] if self._where else READ_HEIGHT) * (AGAIN_SCALE if self._large else 1.0)

@@ -102,6 +102,13 @@ reads; until then it works as before, except that nothing is sent while the blac
 include the "Enter text…" line. Only four numbers per place are stored, never a picture. After "Mark chat area" or with
 another window size it learns again.
 
+Since 1.1 marking the area again always forgets the learnt places, also when the box is the same. And text that
+stands still for a few seconds goes out without the line, as long as the narrow strip beside the 16:9 picture is lit
+(the sign that no match is running) – such an attempt at most every 30 seconds. This helps on screens wider than 16:9
+whose marked area reaches that strip; on 16:9, in a very dark lobby or with a box beside the strip such text still
+waits up to 15 minutes. Before, messages could wait that long whenever the input line lay right at the edge of the
+box. Leave a little room below the input line when you mark the area.
+
 ## Installing
 
 **Easy:** download `FogTranslate-Setup-<version>.exe` from
