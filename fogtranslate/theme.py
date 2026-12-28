@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 
+from . import i18n
+
 # mist, slate and ember: the colours of the Fog tools (Fog Launch, the Fog Forge site, the shared icons)
 COLOURS = {
     "light": {"bg": "#f7f9f9", "side": "#eef2f2", "surface": "#ffffff", "subtle": "#e9eeee", "hover": "#e0e7e7",
@@ -31,8 +33,11 @@ _scale = 1.0             # this screen's dots per inch / 96 (1 when Qt scales th
 
 # the fonts Windows has for Japanese, Chinese and Korean are named too: its own choice has jagged small letters
 FONTS = ("Segoe UI", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic")
+# In front, not after Segoe UI: Qt keeps one list of further fonts per first font and size, so two lists that both begin
+# with Segoe UI (window and translations) would get the order of whichever was used first.
+CHINESE_FONTS = ("Microsoft YaHei UI", "Segoe UI", "Yu Gothic UI", "Malgun Gothic")
 SHEET = """
-* { font-family: "Segoe UI", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic"; font-size: 14px; }
+* { font-family: $fonts; font-size: 14px; }
 QWidget { color: $text; }
 QWidget#window, QWidget#page { background: $bg; }
 QWidget#side { background: $side; border-right: 1px solid $line; }
@@ -112,8 +117,14 @@ def fill(template: str) -> str:
     return re.sub(r"(\d+(?:\.\d+)?)px", lambda m: "%dpx" % px(float(m.group(1))), text)
 
 
+def fonts(language: str) -> tuple:
+    """The fonts for a text in ``language``, the first that has a sign draws it. The Japanese font has only some of the
+    Chinese signs: before the Chinese one it would mix two fonts within a word."""
+    return CHINESE_FONTS if language.lower().split("-")[0] == "zh" else FONTS
+
+
 def sheet() -> str:
-    return fill(SHEET)
+    return fill(SHEET.replace("$fonts", ", ".join('"%s"' % f for f in fonts(i18n.current()))))
 
 
 def button(kind: str) -> str:

@@ -205,3 +205,48 @@ def test_the_assistant_says_saved_only_when_the_key_was_saved(app, monkeypatch, 
     wiz.next()
     assert wiz.key.placeholderText() == shown
     wiz.close()
+
+
+@pytest.mark.parametrize("how", ["file", "locked", "full disk", "no DPAPI"])
+def test_the_window_says_saved_only_for_a_key_that_is_in_the_file(app, monkeypatch, how):
+    """FTR-0001: after another service was chosen it said "saved" also for a key kept for this session only."""
+    monkeypatch.setattr(secret, "CIPHER", None if how == "no DPAPI" else lambda data, enc: bytes(b ^ 0x5A for b in data))
+    s = Settings()
+    s["service"] = "gemini"
+    s.locked = how == "locked"
+    win = MainWindow(s)
+
+    def full():
+        raise OSError(28, "full")
+    if how == "full disk":
+        monkeypatch.setattr(s, "_write", full)
+    shown = "saved" if how == "file" else "for this session only"
+
+    def words():
+        return win.key.placeholderText(), win.service.rows[win.service.findData("gemini")].state.text()
+    win.key.setText("made-up-key")
+    win._save_key()
+    assert words() == (shown, shown)
+    win.service.setCurrentIndex(win.service.findData("claude"))
+    assert win.key.placeholderText() == "Paste API key" and words()[1] == shown
+    win.service.setCurrentIndex(win.service.findData("gemini"))
+    assert words() == (shown, shown) and not win.key_delete.isHidden()
+    win.rebuild()                                     # another language or look
+    assert words() == (shown, shown)
+    wiz = _key_page(s)                                # the assistant, opened later
+    assert wiz.key.placeholderText() == shown and ("already saved" in wiz.key_help.text()) == (how == "file")
+    wiz.close()
+    assert s.api_key("gemini") == "made-up-key" and (how == "file") == Settings().has_stored_key("gemini")
+    if how == "full disk":                            # room again: the next save takes the key along
+        monkeypatch.undo()
+        assert s.save()
+        win._service_ui()
+        assert words() == ("saved", "saved")
+    win.close()
+
+
+def test_a_key_from_the_file_is_shown_as_saved(app, tmp_path):
+    _stored(tmp_path)
+    win = MainWindow(Settings(str(tmp_path)))
+    assert win.key.placeholderText() == win.service.rows[0].state.text() == "saved"
+    win.close()

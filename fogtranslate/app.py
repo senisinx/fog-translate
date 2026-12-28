@@ -25,8 +25,8 @@ from .picker import RegionPicker
 from .statusview import HINTS, STATUS, View, view
 from .theme import px
 from .updateflow import MODES, WAIT_MS, UpdateFlow
-from .widgets import (Check, Choices, Combo, MessageList, NoWheelSpinBox, Switch, SwitchRow, TextArea, box, button, column_page,
-                      label, margins, message_html, name_and_note, nav_icon, rule, stepper)
+from .widgets import (Check, Choices, Combo, FieldRow, MessageList, NoWheelSpinBox, Switch, SwitchRow, TextArea, box, button,
+                      column_page, label, margins, message_html, name_and_note, nav_icon, rule, stepper)
 
 log = logging.getLogger(__name__)
 
@@ -312,16 +312,15 @@ class MainWindow(UpdateFlow, QWidget):
     def _service_tab(self):
         """Page 2: the service and what it needs."""
         s = self.settings
-        page, col = column_page()
+        page, col = column_page(whole=True)
         col.addWidget(label(tr("Service"), "name"))
         self.service = Choices([(sid, tr(text)) for sid, (text, _cloud) in services.SERVICES.items()])
         self.service.setCurrentIndex(self.service.findData(s["service"]))
         self.service.currentIndexChanged.connect(self._service_changed)
         col.addWidget(self.service)
         col.addSpacing(px(8))
-        fields = margins(QHBoxLayout(), 0, 0, 0, 0, 14)
         self.model = Combo()
-        self.model.setMinimumWidth(px(180))
+        self.model.setSizeAdjustPolicy(Combo.SizeAdjustPolicy.AdjustToContents)
         self.model.activated.connect(self._settings_changed)
         self._edit_hooked = None
         self.models_btn = button(tr("Load models"), self._load_models)
@@ -330,9 +329,8 @@ class MainWindow(UpdateFlow, QWidget):
             self.target.addItem("%s (%s)" % (tr(translate.LANGUAGES[code]), code.upper()), code)
         self.target.setCurrentIndex(list(translate.LANGUAGES).index(s["target"]))
         self.target.currentIndexChanged.connect(self._settings_changed)
-        fields.addWidget(self._field(tr("Model:"), self.model, self.models_btn), 3)
-        fields.addWidget(self._field(tr("Translate to:"), self.target), 2)
-        col.addLayout(fields)
+        col.addWidget(FieldRow((self._field(tr("Model:"), self.model, self.models_btn), 3),
+                               (self._field(tr("Translate to:"), self.target), 2)))
         col.addSpacing(px(8))
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
@@ -708,6 +706,8 @@ class MainWindow(UpdateFlow, QWidget):
         self.model.clear()
         for mid, text in services.model_choices(service):
             self.model.addItem(tr(text), mid)
+        self.model.ensurePolished()                        # its own choices are always readable (+ the margins of the edit)
+        self.model.setMinimumWidth(max(px(180), self.model.sizeHint().width() + 4))
         for mid, text in self._listed.get(service, []):
             if self.model.findData(mid) < 0:
                 self.model.addItem(text, mid)
@@ -722,6 +722,8 @@ class MainWindow(UpdateFlow, QWidget):
         if edit is not None and edit is not self._edit_hooked:
             edit.editingFinished.connect(self._settings_changed)
             self._edit_hooked = edit
+        if edit is not None and i18n.current() == "zh":
+            edit.setFont(self.model.font())                # the sheet does not reach it: Windows would mix its fonts
         if edit is not None:
             edit.setCursorPosition(0)                      # a long name shows its beginning
         cloud = services.is_cloud(service)
@@ -729,7 +731,7 @@ class MainWindow(UpdateFlow, QWidget):
             w.setVisible(cloud)
         self._key_states()
         self.key.clear()
-        self.key.setPlaceholderText(tr("saved") if s.has_stored_key(service) else tr("Paste API key"))
+        self.key.setPlaceholderText(self._key_word(service) or tr("Paste API key"))
         if cloud:
             url = services.KEY_URL[service]
             text = '%s <a href="%s">%s</a>' % (tr("Get a key:"), url, url)
@@ -744,10 +746,14 @@ class MainWindow(UpdateFlow, QWidget):
         self.accept.setChecked(s.accepted(service))
         self._filling = False
 
+    def _key_word(self, service: str) -> str:
+        saved = self.settings.key_saved(service)
+        return "" if saved is None else tr("saved") if saved else tr("for this session only")
+
     def _key_states(self):
         """"saved" beside each service that has its key."""
         for row, sid in zip(self.service.rows, services.SERVICES):
-            row.state.setText(tr("saved") if self.settings.has_stored_key(sid) else "")
+            row.state.setText(self._key_word(sid))
         self.key_delete.setVisible(self.settings.has_stored_key(self.settings["service"]))
 
     def _model_text(self) -> str:
@@ -832,9 +838,9 @@ class MainWindow(UpdateFlow, QWidget):
         service = self.settings["service"]
         if not text or not services.is_cloud(service):
             return
-        stored = self.settings.set_api_key(service, text)
+        self.settings.set_api_key(service, text)
         self.key.clear()
-        self.key.setPlaceholderText(tr("saved") if stored else tr("for this session only"))
+        self.key.setPlaceholderText(self._key_word(service))
         self._key_states()
         if self.running:
             self._start_worker()
@@ -903,7 +909,7 @@ class MainWindow(UpdateFlow, QWidget):
         bar = self.history.verticalScrollBar()
         before = bar.value()
         at_end = before >= bar.maximum() - 4
-        self.history.setHtml(message_html(self.engine.messages()[-100:]))
+        self.history.setHtml(message_html(self.engine.messages()[-100:], self.settings["target"]))
         bar.setValue(bar.maximum() if at_end else before)       # reading older messages: stay there
 
     def _say(self, text: str, seconds: float = 15.0):
@@ -1122,8 +1128,10 @@ class MainWindow(UpdateFlow, QWidget):
         lines = (self.engine.visible() if self.running and box is not None and not self.overlay_hidden
                  and self.engine.chat_shown() else [])
         place = self._spot_on_screen(self.game)
+        self.overlay.language = self.settings["target"]
         if not lines and self._preview_until > time.monotonic():      # real translations come first
             lines, box, place = self._preview_lines or preview_lines(), self._preview_box, self._preview_place
+            self.overlay.language = i18n.current()
         if not lines or self.picker is not None:
             self.overlay.hide()
             return

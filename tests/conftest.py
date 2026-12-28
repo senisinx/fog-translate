@@ -98,6 +98,21 @@ def _no_game(monkeypatch):
     monkeypatch.setattr(window, "find_game", lambda: None)
 
 
+@pytest.fixture
+def windows_fonts():
+    """The real fonts for this test (→ their names; a server has not all): Qt's offscreen platform finds none on Windows
+    and draws boxes of one width."""
+    from PySide6.QtGui import QFontDatabase
+    folder = os.path.join(os.environ.get("WINDIR", ""), "Fonts")
+    paths = [os.path.join(folder, name) for name in ("segoeui.ttf", "YuGothM.ttc", "YuGothR.ttc", "msyh.ttc", "malgun.ttf")]
+    if not os.path.exists(paths[0]):
+        pytest.skip("the fonts of Windows are not here")
+    ids = [QFontDatabase.addApplicationFont(p) for p in paths if os.path.exists(p)]
+    yield {name for n in ids for name in QFontDatabase.applicationFontFamilies(n)}
+    for n in ids:
+        QFontDatabase.removeApplicationFont(n)
+
+
 @pytest.fixture(autouse=True)
 def _english_window():
     """Every test starts and ends with the English texts, whatever a test before switched to."""

@@ -87,7 +87,7 @@ long strip – so the text stays large enough to read. "Test service" also count
 Since 0.16 (taken over from Fog Scout): a second start – such as a click on the shortcut while the program sits in the
 notification area – shows the open program's window instead of starting another one. If another program is holding
 `settings.json`, it is no longer overwritten with the defaults; a damaged one is kept as `settings.json.broken`. In
-narrow windows "Service" and "Options" can be scrolled sideways.
+narrow windows "Service" puts model and target language one below the other; "Options" can be scrolled sideways.
 
 Since 1.0 the program sends only while the chat is really open. Before, it often took perk icons in a match for text,
 spent requests on them and then paused just when the chat opened. Now it recognises the chat's entry line and, on
