@@ -53,12 +53,16 @@ def _check_step():
 SETUP = "FogTranslate-Setup-%s.exe"
 
 
+COUNTS = '<!-- fogtranslate-downloads {"format":"fogtranslate-downloads","versions":{%s}} -->\n'
+
+
 def _release(tag, **kw):
-    """A release as GitHub lists it, finished and with its three files."""
+    """A release as GitHub lists it, finished, with its two files and the counts in its text."""
     setup = SETUP % tag[1:]
     return {"tag_name": tag, "draft": False, "prerelease": False,
+            "body": "text\n\n" + COUNTS % '"v0.5":{"setup":20,"sha256":0}',
             "assets": [{"name": n, "state": "uploaded", "download_count": 3}
-                       for n in (setup, setup + ".sha256", "downloads.json")], **kw}
+                       for n in (setup, setup + ".sha256")], **kw}
 
 
 def _checkout(folder):
@@ -75,8 +79,9 @@ GH = r'''#!/usr/bin/env bash
 printf '%s\n' "gh $*" >> "$FAKE/calls"
 case "$*" in
   "release view "*) echo "$3" >&2; exit "$(cat "$FAKE/view")" ;;
-  "release download "*) echo '{"format": "fogtranslate-downloads", "versions": {}}' > "$7"; exit ;;
+  "release download "*) echo '{"format": "fogtranslate-downloads", "versions": {"v0.4": {"setup": 100}}}' > "$7"; exit ;;
   "release create "*) cat notes.md > "$FAKE/notes"; exit ;;
+  "release delete "*) [ ! -f "$FAKE/keeps-$3" ]; exit ;;
   "api repos/$GH_REPO/releases?per_page=100")
     n=$(cat "$FAKE/asked" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$FAKE/asked"
     while [ ! -f "$FAKE/releases$n" ]; do n=$((n - 1)); done; f="$FAKE/releases$n" ;;
@@ -122,7 +127,7 @@ def shell(tmp_path):
         script = textwrap.dedent(step.split("run: |\n", 1)[1])
         # the runner's own way for "run:" without a shell named
         return subprocess.run([bash, "--noprofile", "--norc", "-e", "-c", script], cwd=tmp_path, capture_output=True,
-                              text=True, encoding="utf-8", timeout=60, env={**keep, **env, "PATH": str(bin_)})
+                              text=True, encoding="utf-8", timeout=60, env={**keep, "PYTHONUTF8": "1", **env, "PATH": str(bin_)})      # the runner is UTF-8
     return go
 
 
@@ -287,8 +292,7 @@ HALF = {
     "a prerelease": {"prerelease": True},
     "no files": {"assets": []},
     "no setup": {"assets": FILES[1:]},
-    "no checksum": {"assets": [FILES[0], FILES[2]]},
-    "no counts": {"assets": FILES[:2]},
+    "no checksum": {"assets": FILES[:1]},
     "the setup of another version": {"assets": _release("v1.1")["assets"]},
     "not loaded up to its end": {"assets": [{**a, "state": "starter"} for a in FILES]},
 }
@@ -317,7 +321,7 @@ def publish(tmp_path, shell):
     fake = tmp_path / "fake"
     _checkout(tmp_path)
 
-    def go(*answers):
+    def go(*answers, keeps=()):
         for folder in (fake, tmp_path / "setup", tmp_path / "kept"):
             shutil.rmtree(folder, ignore_errors=True)
         fake.mkdir()
@@ -325,13 +329,15 @@ def publish(tmp_path, shell):
         (tmp_path / "setup" / (SETUP % "1.2")).write_bytes(b"MZ")
         (fake / "view").write_text("1", encoding="utf-8")
         for n, answer in enumerate(answers, 1):
-            text = answer if isinstance(answer, str) else json.dumps([_release(t) for t in answer])
+            text = answer if isinstance(answer, str) else json.dumps([t if isinstance(t, dict) else _release(t) for t in answer])
             (fake / f"releases{n}").write_text(text, encoding="utf-8")
+        for tag in keeps:
+            (fake / f"keeps-{tag}").touch()
         python = f'#!/usr/bin/env bash\nexec "{sys.executable.replace(os.sep, "/")}" "$@"\n'
         r = shell(_steps()[-1], {"gh": GH, "python3": python}, FAKE=fake.as_posix(), GH_REPO="o/r", VERSION="1.2",
                   GITHUB_SHA=SHA, GITHUB_REPOSITORY="o/r", GITHUB_WORKSPACE=tmp_path.as_posix())
         calls = (fake / "calls").read_text(encoding="utf-8").splitlines()
-        assert not [c for c in calls if "delete" in c.lower()]                # nothing is ever deleted
+        assert not [c for c in calls if "delete" in c.lower() and not re.fullmatch(r"gh release delete v[0-9.]+ --yes", c)]   # no tag
         return r.returncode, r.stdout + r.stderr, calls
     return go
 
@@ -340,18 +346,49 @@ def _made(calls):
     return [c for c in calls if c.startswith("gh release create ")]
 
 
-def test_the_release_comes_out_with_its_three_files_and_the_counts_of_the_others(publish, tmp_path):
+def _gone(calls):
+    return [c.split()[3] for c in calls if c.startswith("gh release delete ")]
+
+
+def _with_file(tag):
+    """A release from up to 1.0: its counts are a file."""
+    r = _release(tag, body="text")
+    return {**r, "assets": [*r["assets"], {"name": "downloads.json", "state": "uploaded", "download_count": 1}]}
+
+
+def test_the_release_comes_out_with_its_two_files_and_the_counts_of_the_others(publish, tmp_path):
     code, out, calls = publish(("v1.1", "v1.0", "other"))
     setup = SETUP % "1.2"
-    assert code == 0 and _made(calls) == [f"gh release create v1.2 {setup} {setup}.sha256 downloads.json --target {SHA} "
+    assert code == 0 and _made(calls) == [f"gh release create v1.2 {setup} {setup}.sha256 --target {SHA} "
                                           "--title Fog Translate 1.2 --notes-file notes.md --latest"], out
-    assert [c.split()[3] for c in calls if c.startswith("gh release download ")] == ["v1.1", "v1.0"]
-    counts = json.loads((tmp_path / "setup" / "downloads.json").read_text(encoding="utf-8"))
-    assert counts["total"] == 6 and list(counts["versions"]) == ["v1.0", "v1.1"]
     notes = (tmp_path / "fake" / "notes").read_text(encoding="utf-8")
+    counts = json.loads(notes.splitlines()[-1][len("<!-- fogtranslate-downloads "):-len(" -->")])
+    assert counts["total"] == 26 and list(counts["versions"]) == ["v0.5", "v1.0", "v1.1"] and notes.splitlines()[-2] == ""
+    assert "(setup): 26 /" in notes and "downloads.json" not in notes and not [c for c in calls if "release download" in c]
     want = hashlib.sha256((tmp_path / "setup" / setup).read_bytes()).hexdigest()            # not taken from what the step says
     assert (tmp_path / "setup" / (setup + ".sha256")).read_bytes() == f"{want}  {setup}\n".encode()
     assert SHA in notes and re.findall(r"\b[0-9a-f]{64}\b", notes) == [want]
+
+
+def test_only_older_releases_go_and_only_once_the_new_one_is_out(publish):
+    code, out, calls = publish(("v1.1", "v1.0.9", "v0.10", "other", "v2", "v1.x"))
+    assert code == 0 and _gone(calls) == ["v1.1", "v1.0.9", "v0.10"], out
+    assert max(i for i, c in enumerate(calls) if "release create" in c) < min(i for i, c in enumerate(calls) if "delete" in c)
+    code, out, calls = publish(("v1.1",), ("v1.1",), ("v1.10", "v1.2.1", "v1.3", "v1.2", "v1.1"))     # newer ones came out
+    assert code == 0 and _gone(calls) == ["v1.1"], out
+    code, out, calls = publish(("v1.1", "v1.0"), keeps=("v1.1",))
+    assert code == 0 and "Konnte v1.1 nicht entfernen" in out and _gone(calls) == ["v1.1", "v1.0"], out
+
+
+def test_the_counts_of_a_release_that_still_has_the_file_go_on(publish, tmp_path):
+    code, out, calls = publish((_with_file("v1.0"),))
+    assert code == 0 and "gh release download v1.0 --pattern downloads.json --output kept/v1.0.json" in calls, out
+    assert "(setup): 103 /" in (tmp_path / "fake" / "notes").read_text(encoding="utf-8") and _gone(calls) == ["v1.0"]
+
+
+def test_a_release_without_its_counts_stops_the_job_before_anything_goes(publish):
+    code, out, calls = publish((_release("v1.1", body="somebody wrote it anew"),))
+    assert code != 0 and "::error::" in out and "v1.1" in out and not _made(calls) and not _gone(calls), out
 
 
 def _history(tmp_path, *versions):
@@ -394,4 +431,6 @@ def test_a_version_that_came_out_meanwhile_is_not_pushed_out(publish, meanwhile)
 def test_a_list_that_did_not_come_stops_the_job_before_anything_is_published(publish, answer):
     for answers in ((answer,), (("v1.1",), answer)):
         code, out, calls = publish(*answers)
-        assert code != 0 and not _made(calls), out
+        assert code != 0 and not _made(calls) and not _gone(calls), out
+    code, out, calls = publish(("v1.1",), ("v1.1",), answer)
+    assert code != 0 and _made(calls) and not _gone(calls), out                          # out, but not tidied up: seen
