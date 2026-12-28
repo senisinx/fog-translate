@@ -112,7 +112,7 @@ T = {
     'Automatic (recommended)': "자동(권장)",
     'Gemini Flash-Lite (fastest, weaker)': "Gemini Flash-Lite(가장 빠름, 품질 낮음)",
     "Gemini Pro (best quality, dearer)": "Gemini Pro(최고 품질, 더 비쌈)",
-    'Drag a box around the whole chat – a little wider than the longest line, including the scroll bar. Then click Save.': "채팅 전체를 드래그하여 상자로 둘러싸세요 – 가장 긴 줄보다 조금 넓게, 스크롤 막대까지 포함합니다. 그런 다음 ‘저장’을 클릭하세요.",
+    'Drag a box around the whole chat – a little wider than the longest line, including the scroll bar. Leave a little room below the input line. Then click Save.': "채팅 전체를 드래그하여 상자로 둘러싸세요 – 가장 긴 줄보다 조금 넓게, 스크롤 막대까지 포함합니다. 입력 줄 아래에 여백을 조금 남겨 두세요. 그런 다음 ‘저장’을 클릭하세요.",
     'Cancel': "취소",
     "Gemini (Google, paid key only)": "Gemini(Google, 유료 키 전용)",
     'Ollama (local, offline)': "Ollama(로컬, 오프라인)",

@@ -112,7 +112,7 @@ T = {
     'Automatic (recommended)': "自動(推奨)",
     'Gemini Flash-Lite (fastest, weaker)': "Gemini Flash-Lite(最速、精度は低め)",
     "Gemini Pro (best quality, dearer)": "Gemini Pro(最高品質、高価)",
-    'Drag a box around the whole chat – a little wider than the longest line, including the scroll bar. Then click Save.': "チャット全体をドラッグして枠で囲んでください – スクロールバーも含め、最も長い行より少し広めに。その後「保存」をクリックします。",
+    'Drag a box around the whole chat – a little wider than the longest line, including the scroll bar. Leave a little room below the input line. Then click Save.': "チャット全体をドラッグして枠で囲んでください – スクロールバーも含め、最も長い行より少し広めに。入力欄の下にも少し余白を残してください。その後「保存」をクリックします。",
     'Cancel': "キャンセル",
     "Gemini (Google, paid key only)": "Gemini(Google、有料キーのみ)",
     'Ollama (local, offline)': "Ollama(ローカル、オフライン)",

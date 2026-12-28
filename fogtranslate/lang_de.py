@@ -112,7 +112,7 @@ T = {
     "Automatic (recommended)": "Automatisch (empfohlen)",
     "Gemini Flash-Lite (fastest, weaker)": "Gemini Flash-Lite (am schnellsten, schwächer)",
     "Gemini Pro (best quality, dearer)": "Gemini Pro (beste Qualität, teurer)",
-    "Drag a box around the whole chat – a little wider than the longest line, including the scroll bar. Then click Save.": "Zieh einen Rahmen um den ganzen Chat – etwas breiter als die längste Zeile, samt Bildlaufleiste. Klick dann auf „Speichern“.",
+    "Drag a box around the whole chat – a little wider than the longest line, including the scroll bar. Leave a little room below the input line. Then click Save.": "Zieh einen Rahmen um den ganzen Chat – etwas breiter als die längste Zeile, samt Bildlaufleiste. Lass unter der Eingabezeile etwas Platz. Klick dann auf „Speichern“.",
     "Cancel": "Abbrechen",
     "Gemini (Google, paid key only)": "Gemini (Google, nur mit bezahltem Key)",
     "Ollama (local, offline)": "Ollama (lokal, offline)",

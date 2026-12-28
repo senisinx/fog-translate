@@ -112,7 +112,7 @@ T = {
     'Automatic (recommended)': "Автоматически (рекомендуется)",
     'Gemini Flash-Lite (fastest, weaker)': 'Gemini Flash-Lite (самая быстрая, но слабее)',
     "Gemini Pro (best quality, dearer)": "Gemini Pro (лучшее качество, дороже)",
-    'Drag a box around the whole chat – a little wider than the longest line, including the scroll bar. Then click Save.': 'Обведите рамкой весь чат — чуть шире самой длинной строки, вместе с полосой прокрутки. Затем нажмите «Сохранить».',
+    'Drag a box around the whole chat – a little wider than the longest line, including the scroll bar. Leave a little room below the input line. Then click Save.': 'Обведите рамкой весь чат — чуть шире самой длинной строки, вместе с полосой прокрутки. Оставьте немного места под строкой ввода. Затем нажмите «Сохранить».',
     'Cancel': 'Отмена',
     "Gemini (Google, paid key only)": "Gemini (Google, только платный ключ)",
     'Ollama (local, offline)': 'Ollama (локально, без интернета)',
