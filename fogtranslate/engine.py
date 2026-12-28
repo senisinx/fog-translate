@@ -27,6 +27,7 @@ LARGEST = 3.0                    # … to the size it has there, at most this ma
 AGAIN_SCALE = 2.0                # text nothing was read in goes out once more, this much larger
 SEAM = 6                         # dark rows between stacked pictures
 ERROR_WAIT_S = 10.0              # after any other failed request
+SILENT_MAX_S = 120.0             # … doubled up to this while requests go out and no answer comes: each may be charged
 QUOTA_WAIT_S = 60.0              # after a "limit reached" answer, wait at least this long
 SERVICE_GAP_S = {"gemini": 6.5}  # Google's limits depend on the account; about 9 requests a minute stay below them
 EMPTY_WAIT_S = 15.0              # after an answer without any message: wait, doubled each time in a row …
@@ -69,6 +70,7 @@ class Engine:
         self._sent_at = -1e9         # when a service with ``SERVICE_GAP_S`` was last really sent a picture (``Worker``)
         self._not_before = -1e9      # after a limit answer
         self._pauses: dict[str, float] = {}      # … of the services chosen before
+        self._silent = 0             # requests without any answer since the last one (``TranslateError.unanswered``)
         self._capped = ""            # the day something was not sent because of the daily limit
         self._pending = None
         self._backlog: list = []     # earlier pictures whose lines may have scrolled out of the current one
@@ -481,6 +483,7 @@ class Engine:
                 self._pauses[self._service] = self._not_before
                 self._not_before = -1e9
             self._service = self.settings["service"]
+            self._silent = 0
             self._not_before = max(self._not_before, self._pauses.pop(self._service, -1e9))
         self._waits = self._stale = False
         self.status, self.error = "starting", ""
@@ -592,9 +595,11 @@ class Engine:
             self._waits = self._stale = False
         failed = isinstance(outcome, TranslateError)
         billed = not failed or outcome.kind in BILLED_ERRORS
-        if billed and not early:
+        if (billed or outcome.unanswered) and not early:
             self.settings.count_request(n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), outcome.cost_usd)
         self.last_counts = {}
+        if current and billed:
+            self._silent = 0
         if not current:
             of = getattr(worker, "asks", self._service)
             if failed and outcome.kind in ("quota", "credit"):         # for when that service is chosen again
@@ -620,6 +625,9 @@ class Engine:
             # again – after a pause, so a lasting error (no key, no network) is not hammered every 2 s
             self._not_arrived()
             wait = QUOTA_WAIT_S if outcome.kind in ("quota", "credit") else ERROR_WAIT_S
+            if outcome.unanswered:
+                self._silent += 1
+                wait = max(wait, min(ERROR_WAIT_S * 2 ** min(self._silent - 1, 10), SILENT_MAX_S))
             self._not_before = self.clock() + wait
             return False
         assert isinstance(outcome, Result)

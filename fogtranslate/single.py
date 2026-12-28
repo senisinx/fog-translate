@@ -26,22 +26,23 @@ def _k32():
     return k32
 
 
-def claim(name: str = EVENT_NAME) -> bool:
+def claim(name: str = "", show: bool = True) -> bool:
     """True: this is the only copy (or Windows gave no answer – better two copies than none). False: another one
-    runs and was asked to show its window."""
+    runs and, with ``show``, was asked to show its window."""
     global _event
     if sys.platform != "win32" or _event is not None:
         return True
     import ctypes
     k32 = _k32()
-    handle = k32.CreateEventW(None, False, False, name)         # resets itself once seen
+    handle = k32.CreateEventW(None, False, False, name or EVENT_NAME)         # resets itself once seen
     if not handle:
         return True
     if ctypes.get_last_error() != ERROR_ALREADY_EXISTS:
         _event = handle
         return True
-    ctypes.WinDLL("user32").AllowSetForegroundWindow(ctypes.c_uint32(ASFW_ANY))
-    k32.SetEvent(handle)
+    if show:
+        ctypes.WinDLL("user32").AllowSetForegroundWindow(ctypes.c_uint32(ASFW_ANY))
+        k32.SetEvent(handle)
     k32.CloseHandle(handle)
     return False
 

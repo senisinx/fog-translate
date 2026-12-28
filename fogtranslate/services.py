@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import time
 
-from . import claude, gemini, i18n, models, ollama, openai
+from . import claude, gemini, http, i18n, models, ollama, openai
 from .engine import BILLED_ERRORS, SERVICE_GAP_S
 from .errlog import where
 from .i18n import N_, tr
@@ -181,18 +181,27 @@ def make(settings, service: str = ""):
     model = settings[MODEL_SETTING[service]]
     target = settings["target"]
     module = MODULES[service]
+
+    def watched(send, *args, **kwargs):
+        try:
+            return send(*args, **kwargs)
+        except http.NoAnswer:
+            chooser.unanswered = True        # also when the next try is answered with an error, or does not go out
+            raise
     if service == "ollama":
         port = int(settings["ollama_port"])
-        post = _only_while_chosen(settings, service, ollama.http.request)
-        return models.Chooser(model, lambda m: ollama.Translator(m, target, port, post), lambda: ollama.available(port),
-                              ollama.rank, ollama.offline, ollama.STAND_IN)
+        post = _only_while_chosen(settings, service, lambda *a, **kw: watched(ollama.http.request, *a, **kw))
+        chooser = models.Chooser(model, lambda m: ollama.Translator(m, target, port, post), lambda: ollama.available(port),
+                                 ollama.rank, ollama.offline, ollama.STAND_IN)
+        return chooser
     _confirmed(settings, service)
 
     def noted(*args, **kwargs):              # the last step before it goes out
-        chooser.sent_at = time.monotonic()
-        return module.POST(*args, **kwargs)
+        if service in SERVICE_GAP_S:
+            chooser.sent_at = time.monotonic()
+        return watched(module.POST, *args, **kwargs)
     get, post = (_only_while_kept(settings, service, send)       # before the key is read
-                 for send in (module.GET, noted if service in SERVICE_GAP_S else module.POST))
+                 for send in (module.GET, noted))
     post = _only_while_confirmed(settings, service, _only_while_chosen(settings, service, post))
     if service in CONFIRMED_AS:
         get = _only_while_confirmed(settings, service, get)
@@ -238,10 +247,11 @@ def test_request(settings, make_translator=None, service: str = ""):
 
 def count_test(settings, outcome, now=None) -> None:
     """A test is a request (CLAUDE.md): counted like one – an answer with its cost, and an error the service
-    charged for (``engine.BILLED_ERRORS``) – and saved. ``outcome`` None: the window closes before the answer came;
-    nobody will tell whether it was charged, so it counts, without a cost."""
+    charged for (``engine.BILLED_ERRORS``) or may have charged for (``unanswered``) – and saved. ``outcome``
+    None: the window closes before the answer came; nobody will tell whether it was charged, so it counts, without a
+    cost."""
     from datetime import datetime
-    if isinstance(outcome, TranslateError) and outcome.kind not in BILLED_ERRORS:
+    if isinstance(outcome, TranslateError) and outcome.kind not in BILLED_ERRORS and not outcome.unanswered:
         return
     now = now or datetime.now()
     settings.count_request(now.strftime("%Y-%m-%d"), now.strftime("%Y-%m"), outcome.cost_usd if outcome else 0.0)

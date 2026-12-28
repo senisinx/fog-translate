@@ -87,6 +87,7 @@ class TranslateError(Exception):
         self.kind = kind
         self.detail = detail
         self.cost_usd = 0.0              # what the service charged all the same (``answered``)
+        self.unanswered = False          # a picture went out for it and no answer came: it may have been charged, so it counts
 
 
 @dataclass

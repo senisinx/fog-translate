@@ -51,6 +51,7 @@ class Chooser:
         self._stand_in, self._clock = stand_in or {}, clock
         self._ranked: list[tuple[str, str]] = []             # the last list
         self._resting: dict[str, float] = {}                 # overloaded model → when it may be asked again
+        self.unanswered = False                              # no answer came to a picture of this request (``services.make``)
 
     def _candidates(self) -> list[tuple[str, str]]:
         try:
@@ -72,6 +73,14 @@ class Chooser:
         return [(f, m) for f, m in self._ranked if f in allowed and m not in self._resting and m not in tried]
 
     def request(self, img) -> Result:
+        self.unanswered = False
+        try:
+            return self._request(img)
+        except TranslateError as e:
+            e.unanswered = self.unanswered                   # whatever the last try ended with
+            raise
+
+    def _request(self, img) -> Result:
         now = self._clock()
         if any(t <= now for t in self._resting.values()):
             self._resting = {m: t for m, t in self._resting.items() if t > now}
