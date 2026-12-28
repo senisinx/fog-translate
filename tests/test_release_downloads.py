@@ -1,6 +1,7 @@
-"""The download counts outlive their releases: tools/release_downloads.py carries them on in downloads.json."""
+"""The download counts outlive their releases: tools/release_downloads.py carries them on in the text of the newest."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -46,20 +47,48 @@ def test_only_our_own_releases_and_clean_values_count():
         rd.combine([], [{"format": "other"}], "v0.5")          # never go on without the earlier counts
 
 
-def test_the_script_writes_the_file_and_prints_the_total(tmp_path):
-    (tmp_path / "kept").mkdir()
-    (tmp_path / "kept" / "v0.2.json").write_text(json.dumps(
-        {"format": rd.FORMAT, "versions": {"v0.1": {"setup": 8, "sha256": 1}}}), encoding="utf-8")
-    (tmp_path / "releases.json").write_text(json.dumps([_release("0.2", 2)]), encoding="utf-8")
-    args = [str(tmp_path / "releases.json"), str(tmp_path / "kept"), str(tmp_path / "out.json")]
-    run = subprocess.run([sys.executable, SCRIPT, *args, "v0.3"], capture_output=True, text=True, check=True)
-    assert run.stdout.strip() == "10"
-    assert json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))["versions"]["v0.2"]["setup"] == 2
-    assert subprocess.run([sys.executable, SCRIPT, *args, "build-3"], capture_output=True).returncode == 2
+def _run(folder, releases, new="v0.3", files=None):
+    (folder / "kept").mkdir(exist_ok=True)
+    for tag, data in (files or {}).items():
+        (folder / "kept" / (tag + ".json")).write_text(json.dumps(data), encoding="utf-8")
+    (folder / "releases.json").write_text(json.dumps(releases), encoding="utf-8")
+    out = folder / "counts.md"
+    out.unlink(missing_ok=True)
+    r = subprocess.run([sys.executable, SCRIPT, str(folder / "releases.json"), str(folder / "kept"), str(out), new],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.returncode, r.stdout.strip(), out.read_text(encoding="utf-8") if out.exists() else ""
+
+
+EARLIER = {"format": rd.FORMAT, "versions": {"v0.1": {"setup": 8, "sha256": 1}}, "total": 8}
+
+
+def test_the_counts_go_from_text_to_text_in_a_line_nobody_sees(tmp_path):
+    """28.12.2026: downloads.json stood first among the files of a release, and people downloaded it."""
+    code, total, line = _run(tmp_path, [_release("0.2", 2)], files={"v0.2": EARLIER})         # the last one that has the file
+    assert (code, total) == (0, "10") and line.startswith("<!-- ") and line.endswith(" -->\n") and line.count("\n") == 1
+    assert "--" not in line[4:-5] and ">" not in line[4:-5]                          # nothing in it ends the comment early
+    for text in ("What is new\n\n" + line, ("What is new\n\n" + line).replace("\n", "\r\n"), line.strip() + "\n\nadded by hand"):
+        shutil.rmtree(tmp_path / "kept")
+        code, total, after = _run(tmp_path, [dict(_release("0.2", 2), body=text)])
+        assert (code, total) == (0, "10") and after == line
+
+
+@pytest.mark.parametrize("body", [None, "", "What is new", "<!-- %s {} -->" % rd.FORMAT, "<!-- %s {broken} -->" % rd.FORMAT,
+                                  "<!-- %s [] -->" % rd.FORMAT, rd.line(EARLIER) * 2, "<!-- %s" % rd.FORMAT])
+def test_a_release_that_does_not_hand_its_counts_over_stops_the_job(tmp_path, body):
+    """It is deleted afterwards, and GitHub's own counts with it."""
+    assert _run(tmp_path, [dict(_release("0.2", 2), body=body)])[0] == 1
+    assert _run(tmp_path, [dict(_release("0.2", 2), body=rd.line(EARLIER))])[0] == 0
+    assert _run(tmp_path, [dict(_release("0.2", 2), body=body)], new="v0.2")[0] == 0              # the new one itself has none yet
+
+
+def test_another_tag_is_refused():
+    assert subprocess.run([sys.executable, SCRIPT, "a", "b", "c", "build-3"], capture_output=True).returncode == 2
 
 
 def test_the_release_job_publishes_the_counts():
     with open(os.path.join(ROOT, ".github", "workflows", "build.yml"), encoding="utf-8") as fh:
         job = fh.read().split("\n  release:", 1)[1]
     assert job.index("release_downloads.py ") < job.index("gh release create")
-    assert '"$setup.sha256" downloads.json' in job
+    assert '"$setup" "$setup.sha256" --target' in job and job.index("cat counts.md") < job.index("} > notes.md")
+    assert job.index("gh release create") < job.index("gh release delete")                         # the new one exists first
