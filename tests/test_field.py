@@ -312,6 +312,142 @@ def test_a_pause_after_an_error_or_a_reached_limit_stays():
     assert p.look(chat(1), 10) == 0
 
 
+# ---------------------------------------------------------------- FTR-0028: text held back for want of the line
+ELSEWHERE = (81, 535, 180, 234)                    # a learnt place where the line is not
+
+
+def cut_off(lines, seed=1, **kw):
+    """The area ends with the entry line, which cannot be found there."""
+    img = chat(lines, seed=seed, **kw)
+    img[RESULT[2] - 4:] = 40
+    return img
+
+
+def menu(n, black=False):
+    """A screen without a chat that stands still: written lines, no entry line."""
+    img = chat(0, seed=n)
+    img[RESULT[2] - 4:] = 40
+    for k in range(4):
+        write(img, 40 + 40 * k, 20, 5, 7000 + 50 * n + k)
+    if black:
+        img[:, GAP:] = 0
+    return img
+
+
+def test_marking_the_area_again_forgets_where_the_line_was():
+    p = Play([ELSEWHERE])
+    assert p.look(cut_off(2), 6) == 0                           # held back
+    p.e.new_area(list(p.s["region"]))                           # the very same box: "Save" without a new one
+    assert p.places == []
+    assert p.look(cut_off(2), 3, reads=True) == 1               # at once
+
+
+def test_marking_the_area_again_searches_the_line_anew():
+    """What a search had met before does not count either, though it still looks like the line."""
+    old = (81, 535, 96, 150)
+    p = Play()
+    img = chat(0)
+    img[96:150, 81:330] = 6                                     # something dark in the picture
+    for n in range(3):
+        write(img, 190 + 30 * n, 105, 6, 1000 + n)
+    p.look(chat(0), 1)
+    p.e._spot = old
+    assert field.there(img, old)
+    p.e.new_area(list(p.s["region"]))
+    assert p.look(img, 3, reads=True) == 1
+    assert len(p.places) == 1 and field.same(p.places[0], RESULT)
+
+
+def test_steady_text_goes_out_without_the_line():
+    p = Play([ELSEWHERE])
+    assert p.look(cut_off(3), 8, reads=True) == 0               # it may still be fading in
+    assert p.look(cut_off(3), 6, reads=True) == 1
+    assert p.t <= 7 and p.places == []                           # something was read: the old place no longer counts
+    assert p.look(cut_off(4), 3, reads=True) == 1               # from now on at once
+
+
+def test_text_that_changes_or_none_at_all_is_not_steady():
+    p = Play([ELSEWHERE])
+    assert sum(p.look(menu(n), 6) for n in range(12)) == 0      # another one every three seconds
+    p = Play([ELSEWHERE])
+    assert p.look(cut_off(0), 200) == 0
+
+
+@pytest.mark.parametrize("card", [0, 100])
+def test_steady_text_in_a_match_never_goes_out(card):
+    """Perk symbols stand still too. Also with another program's card over part of the strip beside the picture."""
+    p = Play([ELSEWHERE])
+    img = menu(1, black=True)
+    if card:
+        img[:card, GAP:] = 28
+        assert not field.gap_black(img, field.gap_strip(AREA, WINDOW))
+    assert p.look(img, 200) == 0
+
+
+def test_a_match_that_cannot_be_told_from_a_menu_waits_as_before():
+    """A dark picture beside the black strip, and a 16:9 screen without one."""
+    p = Play([ELSEWHERE])
+    img = menu(1, black=True)
+    img[:, GAP - 30:] = 0
+    assert not field.gap_black(img, field.gap_strip(AREA, WINDOW)) and p.look(img, 200) == 0
+    p = Play([ELSEWHERE], game=FLAT, area=(1800, 775, 606, 407))
+    assert p.look(menu(1), 200) == 0
+
+
+def test_the_strip_of_a_lobby_is_lit():
+    for level in (30, 60, 170):                                 # a darker one waits as before
+        for seed in range(5):
+            assert field.gap_lit(chat(3, LOBBY, level, seed), field.gap_strip(AREA, WINDOW)), (level, seed)
+
+
+def test_text_held_back_before_a_match_starts_over_after_it():
+    p = Play([ELSEWHERE])
+    assert p.look(cut_off(2), 7) == 0
+    assert p.look(menu(1, black=True), 20) == 0
+    assert p.look(cut_off(2), 7) == 0
+
+
+def test_a_screen_without_a_chat_that_stands_still_costs_two_requests():
+    """Nothing is read in it: once, and the second look every such text has (FTR-0018) – then never again."""
+    p = Play([ELSEWHERE])
+    assert p.look(menu(1), 720) == 2                            # six minutes
+    assert p.places == [ELSEWHERE]
+
+
+def test_menus_that_change_all_the_time_are_bounded(monkeypatch):
+    """Each is another text. They go out at most every ``STEADY_AGAIN_S``, and once a share of the daily limit was wasted
+    the pause after empty answers grows to ``EMPTY_MAX_S``."""
+    monkeypatch.setattr(field, "find", lambda *a: None)         # (there is none; the search only takes time)
+    p = Play([ELSEWHERE])
+    p.s["daily_cap"] = 16                                       # a quarter: 4
+    screens, at = [menu(n) for n in range(7)], []
+    for n in range(150):                                        # another one every 10 s: 25 minutes
+        for _ in range(20):
+            if p.look(screens[n % 7], 1):
+                at.append(p.t)
+    gaps = [b - a for a, b in zip(at, at[1:])]
+    assert min(gaps) >= 30.0 and len(at) > 4
+    assert min(gaps[5:]) >= en.EMPTY_MAX_S and len(at) <= 5 + 1500 / en.EMPTY_MAX_S
+
+
+def test_the_daily_limit_and_the_pauses_hold_for_steady_text():
+    p = Play([ELSEWHERE])
+    p.s["daily_cap"] = 10
+    p.s.values["requests"] = {}
+    for _ in range(10):
+        p.s.count_request("2026-12-26", "2026-12", 0.0)
+    assert p.look(cut_off(2), 100) == 0 and p.e.status == "cap" and not p.e._probing
+    p = Play([ELSEWHERE])
+    p.e._not_before = 60.0                                      # a limit of the service, an error
+    assert p.look(cut_off(2), 119) == 0 and p.look(cut_off(2), 4, reads=True) == 1
+    p = Play([ELSEWHERE])
+    p.e._empty, p.e._empty_at, p.e._not_before = 3, 0.0, 60.0   # empty answers
+    assert p.look(cut_off(2), 119) == 0 and p.look(cut_off(2), 4, reads=True) == 1
+    p = Play([ELSEWHERE])
+    p.s["min_gap_s"], p.e._last_request = 20.0, 0.0
+    assert p.look(cut_off(2), 39) == 0 and p.look(cut_off(2), 4, reads=True) == 1
+
+
 # ---------------------------------------------------------------- what is kept
 def test_only_numbers_are_kept():
     p = Play()
