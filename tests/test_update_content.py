@@ -1,6 +1,7 @@
 """FTR-0015: what is left of an update is judged by the content of its files, an update that would not be installed is not
 offered, a git that hangs is ended with all it started, and no two pips run in one .venv. Real git repositories in a temp
 folder, a pip of its own; never GitHub, never the program."""
+import ctypes
 import json
 import os
 import shutil
@@ -15,7 +16,7 @@ import test_update_start
 from fogtranslate import __main__ as program
 from fogtranslate import i18n
 from fogtranslate import update as up
-from test_update_broken import NOTE, as_the_merge, cut_off, just_before, left, put, put_new, update
+from test_update_broken import NOTE, as_the_merge, cut_off, just_before, left, new_bytes, put, put_new, update
 from test_update_git import NEW, git, head, release, state, write
 from test_update_start import _deps, _start, _until
 
@@ -67,10 +68,29 @@ def test_zeros_of_any_length_are_nobodys_work(folder, monkeypatch, size, came):
     else:
         cut_off(folder, monkeypatch, lambda: (put_new(folder, "aaa.py", "new/deep.py", "requirements.txt"),
                                               (folder / "gone.py").unlink(), put_new(folder, "fogtranslate/__init__.py"),
-                                              [zeros(folder / n, size) for n in ("aaa.py", "new/deep.py")],
+                                              zeros(folder / "aaa.py", size), zeros(folder / "new/deep.py"),
                                               put_new(folder, "start.bat"), put(folder, "zzz.py", b"z =")))
     assert up.repair(str(folder)) == "" and not left(folder)
     assert is_new(folder) if came else state(folder) == before
+
+
+def test_a_file_of_zeros_the_update_only_deletes_is_left_alone(folder, monkeypatch):
+    """git writes nothing there, so it is no damage of the update."""
+    git(folder, "update-index", "--assume-unchanged", "gone.py")
+    put(folder, "gone.py", bytes(50))
+    cut_off(folder, monkeypatch, lambda: None)
+    assert up.repair(str(folder)) == "" and (folder / "gone.py").read_bytes() == bytes(50) and not left(folder)
+
+
+@pytest.mark.parametrize("more,stays", [(-3, True), (0, False), (90, True)])
+def test_a_new_file_of_zeros_goes_only_with_the_length_git_gives_it(folder, monkeypatch, more, stays):
+    """HEAD is the old version: another length says that somebody else made it."""
+    git(folder, "fetch", "origin")
+    mine = bytes(len(new_bytes(folder, "new/deep.py")) + more)
+    cut_off(folder, monkeypatch, lambda: put(folder, "new/deep.py", mine))
+    assert up.repair(str(folder)) == "" and not left(folder)
+    assert (folder / "new" / "deep.py").exists() == stays == (folder / "new").exists()
+    assert not stays or (folder / "new" / "deep.py").read_bytes() == mine
 
 
 @pytest.mark.parametrize("what", ["an own text", "empty"])
@@ -204,6 +224,99 @@ def test_the_content_is_looked_at_before_the_note_goes_whatever_git_says(folder,
     monkeypatch.setattr(up, "_take_index", then)
     monkeypatch.setattr(up, "_clean", lambda root: True)
     assert update(folder)[0] == "done" and is_new(folder) and not left(folder)
+
+
+# ------------------------------------------------------------------ on the disk before the note goes
+@pytest.fixture
+def synced(folder, monkeypatch):
+    """Which files are brought to the disk, and when the note goes."""
+    seen, fsync, drop = [], os.fsync, up._drop_note
+
+    def noted(fd):
+        s = os.fstat(fd)
+        seen.extend(p.relative_to(folder).as_posix() for p in folder.rglob("*")
+                    if p.is_file() and (p.stat().st_ino, p.stat().st_dev) == (s.st_ino, s.st_dev))
+        fsync(fd)
+    monkeypatch.setattr(os, "fsync", noted)
+    monkeypatch.setattr(up, "_drop_note", lambda root: seen.append("the note goes") or drop(root))
+    return seen
+
+
+@pytest.mark.parametrize("way", ["the update", "the repair"])
+def test_what_the_update_wrote_is_on_the_disk_before_the_note_goes(folder, monkeypatch, synced, way):
+    if way == "the repair":
+        came_through(folder, monkeypatch, lambda: None)
+        synced.clear()
+        assert up.repair(str(folder)) == ""
+    else:
+        assert update(folder)[0] == "done"
+    before = synced[:synced.index("the note goes")]
+    assert is_new(folder) and not left(folder)
+    assert {*NEW, ".git/HEAD", ".git/refs/heads/main", ".git/fogtranslate-index"} <= set(before)
+
+
+def test_what_cannot_be_brought_to_the_disk_keeps_the_note(folder, monkeypatch):
+    came_through(folder, monkeypatch, lambda: None)
+    inode, real = (folder / "zzz.py").stat().st_ino, os.fsync
+
+    def full(fd):
+        if os.fstat(fd).st_ino == inode:
+            raise OSError(5, "the disk")
+        real(fd)
+    with monkeypatch.context() as m:
+        m.setattr(os, "fsync", full)
+        assert up.repair(str(folder)) == "broken" and (folder / ".git" / NOTE).exists()
+    assert up.repair(str(folder)) == "" and is_new(folder) and not left(folder)
+
+
+@windows
+@pytest.mark.parametrize("how", ["read-only", "held open"])
+def test_a_file_that_cannot_be_written_to_does_not_keep_the_program_from_starting(folder, monkeypatch, how):
+    came_through(folder, monkeypatch, lambda: None)
+    path, held = folder / "zzz.py", None
+    if how == "read-only":
+        os.chmod(path, 0o444)
+    else:
+        k32 = ctypes.WinDLL("kernel32")
+        k32.CreateFileW.restype = ctypes.c_void_p
+        held = k32.CreateFileW(str(path), 0x80000000, 1, None, 3, 0, None)         # others may only read it
+    try:
+        with pytest.raises(PermissionError):
+            open(path, "r+b")
+        assert up.repair(str(folder)) == "" and is_new(folder) and not left(folder)
+    finally:
+        if held:
+            k32.CloseHandle(ctypes.c_void_p(held))
+        os.chmod(path, 0o666)
+
+
+# ------------------------------------------------------------------ __init__.py without its version
+CUT = '"""Fog Translate\n"""\n'
+
+
+@pytest.mark.parametrize("module", ["fogtranslate.deps", "fogtranslate"])
+def test_a_start_without_the_version_says_so(place, module):
+    """Whole for Python, but cut off before the version, and no note: neither step of the start ends without a word."""
+    write(place / "fogtranslate" / "__init__.py", CUT)
+    write(place / "fogtranslate" / "__main__.py", test_update_git.read("fogtranslate/__main__.py").replace(
+        "\ndef _updating(", "\ndef _show(text):\n    print(text)\n\n\ndef _updating(", 1))
+    p = subprocess.run([str(test_update_start._python(place)), "-m", module], cwd=place, capture_output=True, text=True,
+                       timeout=60, env={**os.environ, "FOGTRANSLATE_DATA_DIR": str(place.parent / "data")})
+    assert p.returncode == 1 and "passen gerade nicht zusammen" in p.stdout and "do not fit together" in p.stdout, p.stderr
+    assert not p.stderr and not (place / "pip.txt").exists()
+
+
+@windows
+@pytest.mark.parametrize("copy", [True, False])
+def test_the_repair_needs_no_version(place, monkeypatch, copy):
+    """Not the copy, and not the updater in the folder either when 1.0 began the update and left none."""
+    cut_off(place, monkeypatch, lambda: (put_new(place, "aaa.py"), (place / "gone.py").unlink(),
+                                         write(place / "fogtranslate" / "__init__.py", "")))
+    if not copy:
+        (place / ".git" / up.REPAIR_FILE).unlink()
+    code, started, out = _start(place)
+    assert (code, started) == (0, "1.0 "), out
+    assert git(place, "status", "--porcelain").stdout == "" and left(place) == set()
 
 
 def test_another_file_saved_during_the_update_does_not_stop_it(folder, monkeypatch):

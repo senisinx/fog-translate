@@ -39,9 +39,9 @@ Nur bei einer Installation mit `git clone` oder als ZIP (Start über `start.bat`
 
 - **`.git\fogtranslate-update.json`** (Merker): nur während eines Updates und nach einem abgebrochenen, bis der Ordner wieder ganz ist. Darin stehen die alte und die neue Version (Commit-IDs) und die Namen von Dateien und Ordnern, die das Update neu bringt: welche davon schon da waren und welche Ordner noch fehlten. Keine Inhalte.
 - **`.git\fogtranslate.lock`** und **`.venv\fogtranslate.lock`** (als ZIP nur die zweite): leere Dateien, damit nur ein Update oder eine Paket-Installation zugleich läuft. Sie bleiben liegen.
-- **`.venv\requirements.sha256`**: die Prüfsumme der installierten Paketliste, während der Installation mit der Endung `.new`.
-- **`.git\fogtranslate-repair.py`**: eine Kopie des Updaters, mit der `start.bat` ein abgebrochenes Update zurücknimmt. Sie verschwindet zusammen mit dem Merker.
-- **Zwischendateien des Updates**: `.git\index.lock` (die Sperre von git, mit dem Text „Fog Translate update“), `.git\fogtranslate-git.run` (leer), `.git\fogtranslate-index` mit den Endungen `.lock`, `.mark` und `.file` (eine Kopie der Dateiliste von git und kurz eine einzelne Programmdatei) und `.git\fogtranslate-update.json.tmp`. Sie verschwinden mit dem Ende des Updates, nach einem Abbruch meist beim nächsten Start oder Update.
+- **`.venv\requirements.sha256`**: die Prüfsumme der installierten Paketliste, während der Installation mit der Endung `.new`. Die Datei mit `.new` kann nach einem Abbruch oder bei gesperrter Datei liegen bleiben, bis wieder Pakete installiert werden.
+- **`.git\fogtranslate-repair.py`**: eine Kopie des Updaters, mit der `start.bat` ein abgebrochenes Update zurücknimmt. Sie verschwindet normalerweise zusammen mit dem Merker. Bricht das Update ab oder ist die Datei gerade gesperrt, kann sie bis zum nächsten Update liegen bleiben.
+- **Zwischendateien des Updates**: `.git\index.lock` (die Sperre von git, mit dem Text „Fog Translate update“), `.git\fogtranslate-git.run` (leer), `.git\fogtranslate-index` mit den Endungen `.lock`, `.mark` und `.file` (eine Kopie der Dateiliste von git und kurz eine einzelne Programmdatei) und `.git\fogtranslate-update.json.tmp`. Sie verschwinden normalerweise mit dem Ende des Updates. Nach einem Abbruch oder bei gesperrter Datei können sie liegen bleiben, meist bis zum nächsten Start oder Update.
 
 **Nie gespeichert** werden Bilder des Chats, Nachrichten, Namen und Übersetzungen. Sie sind nur im Arbeitsspeicher und mit dem Beenden weg.
 
@@ -103,9 +103,9 @@ Only with an installation by `git clone` or from the ZIP (started with `start.ba
 
 - **`.git\fogtranslate-update.json`** (note): only during an update and after one that broke off, until the folder is whole again. It holds the old and the new version (commit ids) and the names of files and folders the update brings: which of them were there already and which folders were missing. No contents.
 - **`.git\fogtranslate.lock`** and **`.venv\fogtranslate.lock`** (ZIP: only the second): empty files, so that only one update or installation of packages runs at a time. They stay.
-- **`.venv\requirements.sha256`**: the checksum of the installed list of packages, with the ending `.new` during the installation.
-- **`.git\fogtranslate-repair.py`**: a copy of the updater, with which `start.bat` takes back an update that broke off. It goes together with the note.
-- **Files in between of the update**: `.git\index.lock` (git's lock, with the text "Fog Translate update"), `.git\fogtranslate-git.run` (empty), `.git\fogtranslate-index` with the endings `.lock`, `.mark` and `.file` (a copy of git's list of files and, for a moment, a single program file) and `.git\fogtranslate-update.json.tmp`. They go when the update ends, after one that broke off mostly at the next start or update.
+- **`.venv\requirements.sha256`**: the checksum of the installed list of packages, with the ending `.new` during the installation. The file with `.new` can stay after an installation that broke off, or when it is locked, until packages are installed again.
+- **`.git\fogtranslate-repair.py`**: a copy of the updater, with which `start.bat` takes back an update that broke off. It normally goes together with the note. If the update breaks off or the file is locked just then, it can stay until the next update.
+- **Files in between of the update**: `.git\index.lock` (git's lock, with the text "Fog Translate update"), `.git\fogtranslate-git.run` (empty), `.git\fogtranslate-index` with the endings `.lock`, `.mark` and `.file` (a copy of git's list of files and, for a moment, a single program file) and `.git\fogtranslate-update.json.tmp`. They normally go when the update ends. After one that broke off, or when a file is locked, they can stay, mostly until the next start or update.
 
 **Never stored** are pictures of the chat, messages, names and translations. They are in memory only and gone when you quit.
 

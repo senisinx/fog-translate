@@ -22,7 +22,9 @@ from dataclasses import dataclass
 
 try:
     from . import __version__
-except ImportError:                                      # run as REPAIR_FILE, without the package
+except ImportError:                                      # as REPAIR_FILE there is no package, and a repair needs no
+    if __name__ != "__main__":                           # version; the program does: its start says that it is missing
+        raise
     __version__ = ""
 
 REPO_URL = "https://github.com/senisinx/fog-translate"
@@ -511,7 +513,8 @@ def _content(root: str, note: dict, what: str, path: str, known: dict):
 def _look(root: str, note: dict, path: str, old_id: str, new_id: str, known: dict):
     """(what is there, its bytes when it may be the update's) – all from one reading of the file: "old" | "new" (whole, by
     what git would write or, with other line ends, by its id) | "same" (whole, but it is the same in both) | "begun" (the
-    first bytes of the new one, or none yet) | "zeros" (nothing else, as after a power cut: nobody's work) | "gone" |
+    first bytes of the new one, or none yet) | "zeros" (nothing else, as after a power cut: nobody's work; not where the
+    update only deletes) | "gone" |
     "other" | "?" (nobody can say). Each version is compared by its own .gitattributes, whatever lies in the folder by now."""
     if not old_id and path in note["had"]:
         return "old", None                                   # there before the update: nobody reads it
@@ -543,7 +546,7 @@ def _look(root: str, note: dict, path: str, old_id: str, new_id: str, known: dic
             fits.append(what)
     if fits:
         return ("same", None) if len(fits) == 2 or whole.get("old") == whole.get("new") else (fits[0], data)
-    if data and not data.strip(b"\0") and other == "other":
+    if new_id and data and not data.strip(b"\0") and other == "other":
         return "zeros", data
     return ("begun", data) if "new" in whole and whole["new"].startswith(data) else (other, None)
 
@@ -591,6 +594,8 @@ def _put_back(root: str, note: dict, path: str, old_id: str, what: str, seen, kn
     def still():
         return _read(root, path, len(seen or b"")) == seen
     if not old_id:
+        if what == "zeros" and len(seen) != len(_content(root, note, "new", path, known) or b""):
+            return True                                      # git gives it another length: somebody else made it
         return what == "gone" or _patiently(lambda: os.remove(full), still)
     data = _content(root, note, "old", path, known)
     return data is not None and _set(root, path, data, still, what == "gone")
@@ -679,7 +684,34 @@ def _git_ended(root: str) -> bool:
 
 def _take_index(root: str) -> bool:
     """The copy becomes the index (in one step, as git does it) – while it is locked by us, not by another git."""
-    return _patiently(lambda: os.replace(_in_git(root, OWN_INDEX), _in_git(root, "index")), lambda: _marked(root))
+    def act():
+        with open(_in_git(root, OWN_INDEX), "r+b") as fh:
+            os.fsync(fh.fileno())
+        os.replace(_in_git(root, OWN_INDEX), _in_git(root, "index"))
+    return _patiently(act, lambda: _marked(root))
+
+
+def _settle(root: str, paths) -> bool:
+    """What git wrote is on the disk, not only in Windows' memory: once the note is gone, nothing tells of a power cut. One
+    that cannot be opened for writing (read-only, or held open for longer) is left out: else nothing would ever start."""
+    left = [os.path.join(root, p) for p in paths] + [_in_git(root, name) for name in ("HEAD", "refs/heads/" + BRANCH)]
+    for pause in (0.1, 0.3, 0.6, 1, 0):
+        held = []
+        for path in left:
+            try:
+                with open(path, "r+b") as fh:                # nothing is written: its time stays
+                    os.fsync(fh.fileno())
+            except FileNotFoundError:
+                pass
+            except PermissionError:
+                held.append(path)
+            except OSError:
+                return False
+        left = held
+        if not left:
+            break
+        time.sleep(pause)
+    return True
 
 
 def _drop_index(root: str) -> None:
@@ -779,7 +811,9 @@ def _arrived(root: str, note: dict, held: bool) -> bool:
             _index(root, "update-index", "-q", "--refresh")
         return False
     code, out = _run(root, "diff-index", "--cached", "--name-only", "-z", "HEAD", raw=True)
-    return code == 0 and not (out and {f[0] for f in every} & set(out.decode("utf-8", "surrogateescape").split("\0")))
+    if code != 0 or out and {f[0] for f in every} & set(out.decode("utf-8", "surrogateescape").split("\0")):
+        return False
+    return _settle(root, looks)
 
 
 def _finish_earlier(root: str) -> bool:
