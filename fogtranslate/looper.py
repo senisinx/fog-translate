@@ -61,6 +61,8 @@ class Looper(threading.Thread):
             log.error("Übersetzer nicht gestartet: %s", where(e))
             self._failed(TranslateError("other", type(e).__name__))
             return
+        if hasattr(translator, "stopped"):
+            translator.stopped = self.stop_event         # from "Stop" on it sends no picture any more, also none under way
         if self.stop_event.is_set():
             return
         if not self.engine.install(Worker(translator, lambda outcome: self.post(("answer", outcome))), self.stop_event):
@@ -85,7 +87,8 @@ class Looper(threading.Thread):
                     game, game_at = self._find_game(), now
                 try:
                     self.engine.look(game, self._in_front(game), self._grab_without_us(grabber),
-                                     lambda *a: not self.stop_event.is_set() and self._region_free(*a))
+                                     lambda *a: not self.stop_event.is_set() and self._region_free(*a),
+                                     self.stop_event.is_set)
                 except Exception as e:
                     log.error("Blick fehlgeschlagen: %s", where(e))
                 self.post(("tick", game))

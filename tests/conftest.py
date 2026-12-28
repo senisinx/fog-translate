@@ -45,6 +45,8 @@ def _lock_the_network():
             address = args[-1]                             # sendto(data, [flags,] address)
             if self.family in (socket.AF_INET, socket.AF_INET6):
                 _only_this_pc(name, address[0])
+                if address[1] == 11434:                    # never the Ollama that may run on this PC: as if there were none
+                    raise ConnectionRefusedError("no Ollama in tests")
             return real(self, *args)
         setattr(socket.socket, name, call)
 
@@ -96,6 +98,29 @@ def _no_game(monkeypatch):
     """Dead by Daylight may be running on this PC: no test finds (or reads) the real game."""
     from fogtranslate import window
     monkeypatch.setattr(window, "find_game", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _own_name(monkeypatch):
+    """Fog Translate may be running on this PC: no test takes its name or calls its window."""
+    from fogtranslate import single
+    monkeypatch.setattr(single, "EVENT_NAME", "Local\\FogTranslate.Test.%d" % os.getpid())
+    monkeypatch.setattr(single, "let_go", False)
+
+
+@pytest.fixture
+def windows_fonts():
+    """The real fonts for this test (→ their names; a server has not all): Qt's offscreen platform finds none on Windows
+    and draws boxes of one width."""
+    from PySide6.QtGui import QFontDatabase
+    folder = os.path.join(os.environ.get("WINDIR", ""), "Fonts")
+    paths = [os.path.join(folder, name) for name in ("segoeui.ttf", "YuGothM.ttc", "YuGothR.ttc", "msyh.ttc", "malgun.ttf")]
+    if not os.path.exists(paths[0]):
+        pytest.skip("the fonts of Windows are not here")
+    ids = [QFontDatabase.addApplicationFont(p) for p in paths if os.path.exists(p)]
+    yield {name for n in ids for name in QFontDatabase.applicationFontFamilies(n)}
+    for n in ids:
+        QFontDatabase.removeApplicationFont(n)
 
 
 @pytest.fixture(autouse=True)

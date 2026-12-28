@@ -74,11 +74,17 @@ reliably but takes longer.
 | **Claude** (Anthropic) | API key from https://console.anthropic.com | roughly 0.5–1 cent per request (Opus), Haiku a fraction of that | sent to Anthropic |
 | **Gemini** (Google) | API key from https://aistudio.google.com/apikey of a Google project with [active billing](https://aistudio.google.com/billing); 18 or older | usually less than a cent per request (Flash) | sent to Google |
 | **ChatGPT** (OpenAI, since 0.14) | API key with credit from https://platform.openai.com/api-keys – a ChatGPT subscription does not include the API | a fraction of a cent per request (GPT Luna) | sent to OpenAI |
-| **Ollama** (local) | [Ollama](https://ollama.com) + a vision model, e.g. `ollama pull qwen2.5vl:7b` (≈ 6 GB, GPU with 8 GB+) or `gemma3:4b` | free | stays on your PC |
+| **Ollama** (local) | [Ollama](https://ollama.com) + a vision model, e.g. `ollama pull qwen2.5vl:7b` (6.0 GB download, GPU with 8 GB+) or `gemma3:4b` (3.4 GB) | free | stays on your PC |
 
 With Ollama the program only talks to `127.0.0.1` (port configurable, default 11434), never through a proxy –
 the picture never leaves your PC. "Load models" fills
 the list with your installed models; Ollama's cloud models are left out.
+
+The setup assistant says how far Ollama is and what is next (since 1.1): if it does not answer, the link to ollama.com; if it has
+no vision model yet, the command to copy (downloads: `qwen2.5vl:7b` 6.0 GB, `gemma3:12b` 8.2 GB, `qwen2.5vl:3b` 3.2 GB,
+`gemma3:4b` 3.4 GB); then the name of the model it found. "Check again" looks again.
+If the model set in the program cannot read pictures, one click changes it to "Automatic". Fog Translate itself downloads, installs
+and starts nothing of it, and looking does not count as a request.
 
 Since 0.12 the program talks to Claude directly (without the Anthropic SDK): 16 fewer packages, a faster start.
 When everybody types at once, several chat pictures go into one request side by side in columns instead of one
@@ -87,7 +93,7 @@ long strip – so the text stays large enough to read. "Test service" also count
 Since 0.16 (taken over from Fog Scout): a second start – such as a click on the shortcut while the program sits in the
 notification area – shows the open program's window instead of starting another one. If another program is holding
 `settings.json`, it is no longer overwritten with the defaults; a damaged one is kept as `settings.json.broken`. In
-narrow windows "Service" and "Options" can be scrolled sideways.
+narrow windows "Service" puts model and target language one below the other; "Options" can be scrolled sideways.
 
 Since 1.0 the program sends only while the chat is really open. Before, it often took perk icons in a match for text,
 spent requests on them and then paused just when the chat opened. Now it recognises the chat's entry line and, on
@@ -95,6 +101,13 @@ screens wider than 16:9, the black bar beside the picture of a match. It learns 
 reads; until then it works as before, except that nothing is sent while the black bar is there. So the box should
 include the "Enter text…" line. Only four numbers per place are stored, never a picture. After "Mark chat area" or with
 another window size it learns again.
+
+Since 1.1 marking the area again always forgets the learnt places, also when the box is the same. And text that
+stands still for a few seconds goes out without the line, as long as the narrow strip beside the 16:9 picture is lit
+(the sign that no match is running) – such an attempt at most every 30 seconds. This helps on screens wider than 16:9
+whose marked area reaches that strip; on 16:9, in a very dark lobby or with a box beside the strip such text still
+waits up to 15 minutes. Before, messages could wait that long whenever the input line lay right at the edge of the
+box. Leave a little room below the input line when you mark the area.
 
 ## Installing
 
@@ -114,12 +127,14 @@ the chosen language (translations for convenience; the English text in `LICENSE`
    `start.bat` (the first start installs the packages; every version is pinned and checked by SHA-256).
 3. At the first start the **setup assistant** walks through service, API key (with a test) and the notice – later
    any time via "Setup assistant". The key is never asked for by the installer, only in the program, where it is
-   stored encrypted at once.
+   stored encrypted at once. While the assistant is open, the main window cannot be used.
 4. Open DBD (lobby with the chat visible), **Mark chat area**: drag a box around the whole chat (a little wider
    than the longest line), **Save** – it then starts by itself (otherwise **Start**).
 
 Test without the game: `.venv\Scripts\python -m fogtranslate --test chat.png [--service gemini]` translates one
-picture once. Keys can also come from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY`.
+picture once. The rules
+are those of "Test service": the notice must be confirmed in the program, the test counts towards the daily limit, and
+Fog Translate must not be running. When the settings cannot be saved, nothing is sent. Keys can also come from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY`.
 
 **Which state you get:** a **release** is a finished version with setup and checksum – the right one for almost
 everybody. It is only made by hand, from `main`, and only when the tests of exactly that state have passed. The branch
@@ -140,7 +155,7 @@ release. An urgent repair may go there directly. Only a folder on `main` is upda
   is taken along (Enter in the field saves it too).
 - **Target language:** German, English, French, Spanish, Italian, Portuguese, Polish, Russian, Turkish, Dutch,
   Chinese (Simplified), Japanese, Korean. Messages in any language and script are read.
-- **Test service** checks key, model and service with a made-up sample chat and shows the answer time.
+- **Test service** checks key, model and service with a made-up sample chat and shows the answer time. At the daily limit it sends nothing.
 - **Overlay:** text size and display time are on "Options"; **Preview** shows a sample translation for a few
   seconds where the real ones appear (in the middle of the screen without the game) – also when the text size
   changes. Nothing is read or sent for it. The translations sit right above the chat; **Choose
@@ -187,6 +202,12 @@ line at the top; when there is nothing new, the button itself says "Up to date" 
   starts the setup and ends the program; the setup waits for that, installs without questions and starts the new
   version. If it breaks off, the old one starts again. If another program is using a program file, the setup stops
   before it changes anything (since 0.16).
+
+Since 1.1 the window shows after an update what is new since the version you used before, in the window's language – at
+every start until you click **Close**. It waits while Dead by Daylight is running, an area is being marked, or the assistant is open. The
+texts come with the program ([`HISTORY.md`](../HISTORY.md)), nothing is fetched for them. Coming from a version before
+1.1, the program can only tell whether 1.0 had already saved the settings: it then says "New since 1.0", else "New since
+0.16", also after an older one.
 
 ## If something is wrong
 

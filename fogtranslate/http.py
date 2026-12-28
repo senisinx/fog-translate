@@ -35,6 +35,10 @@ class NetError(Exception):
     """No answer at all (connection refused, DNS, timeout)."""
 
 
+class NoAnswer(NetError):
+    """The request went out whole and no answer came (too slow, or the connection was closed): it may have been charged."""
+
+
 class Unread(NetError):
     """Status 200 came, the rest could not be read: a list is not there, but a translation was made and charged."""
 
@@ -58,10 +62,16 @@ def exchange(method: str, url: str, headers: dict | None = None, body=None, time
             status, got = r.status, r.headers
             raw = r.read(MAX_BYTES + 1)
     except urllib.error.HTTPError as e:
-        status, raw, got = e.code, (e.read(MAX_BYTES + 1) if e.fp else b""), e.headers
+        status, raw, got = e.code, b"", e.headers
+        try:
+            raw = e.read(MAX_BYTES + 1) if e.fp else b""
+        except (OSError, http.client.HTTPException):
+            pass                                     # its text is missing, the status says enough
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         reason = getattr(e, "reason", None)          # what urllib wrapped: TimeoutError, gaierror, …
-        kind = Unread if status == 200 else NetError
+        # urllib wraps every error until the last byte is out: only what comes unwrapped may have arrived
+        early = isinstance(e, (urllib.error.URLError, http.client.InvalidURL, http.client.ImproperConnectionState))
+        kind = Unread if status == 200 else NetError if early else NoAnswer
         raise kind(type(reason if isinstance(reason, BaseException) else e).__name__) from None
     except ValueError as e:                          # also UnicodeError
         raise (Unread if status == 200 else NotSent)(type(e).__name__) from None

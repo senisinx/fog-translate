@@ -10,7 +10,7 @@ import tempfile
 import time
 import unicodedata
 
-from . import geometry, i18n, models, services, theme, translate
+from . import __version__, geometry, i18n, models, services, single, theme, translate
 
 log = logging.getLogger(__name__)
 APP_DIR = "FogTranslate"
@@ -29,7 +29,7 @@ def clean_key(text: str) -> str:
 DEFAULTS = {
     "region": None,                  # [x, y, w, h] relative to the whole game window (client area)
     "chat_field": None,              # learnt places of the chat's entry line in this area (field.places) – numbers only
-    "region_space": "",              # "window" – a region saved before 0.7.1 (16:9 space, clipped) is dropped
+    "region_space": "window",        # what "region" is relative to; a file from before 0.7.1 does not say it (see _load)
     "target": "de",
     "service": services.DEFAULT,     # claude | gemini | openai | ollama
     "claude_model": models.AUTO,       # "auto", a family ("…-latest") or one certain model
@@ -59,6 +59,7 @@ DEFAULTS = {
     "setup_done": False,             # the setup assistant was finished or skipped
     "update_mode": "ask",            # installed .exe, after the start: ask (pop-up) | auto (installs) | off (no look)
     "update_tried": "",              # version last installed without a click – never tried twice (restart loop)
+    "seen_version": __version__,     # the version whose news were closed (whatsnew.py); a new installation has none to show
     "hide_hotkey": "Ctrl+Alt+T",     # hides/shows the translations ("" = none)
     "spent": {},                     # "YYYY-MM" → estimated USD
     "requests": {},                  # "YYYY-MM-DD" → count
@@ -99,7 +100,11 @@ class Settings:
         self.path = os.path.join(self.folder, "settings.json")
         self.values = dict(DEFAULTS)
         self.session_keys: dict[str, str] = {}      # keys kept only for this run (no DPAPI)
-        self.key_deletions: dict[str, int] = {}     # service → how often its key was deleted in this run
+        self._in_file: dict = {}                    # setting → the stored text the file holds – see key_saved
+        self.key_changes: dict[str, int] = {}       # service → how often its key was replaced or deleted in this run
+        self._from_env: set[str] = set()            # services: the stored key was unreadable, the environment's was used
+        self.went_out: dict[str, float] = {}        # service with ``SERVICE_GAP_S`` → when it last got a picture, from anyone
+        self.withdrawn: set[str] = set()            # services whose confirmation was taken back in this run
         self._key_there: dict[str, tuple] = {}      # service → (stored text, env set, answer) – see has_key
         self.locked = False          # the file could not be read or kept: nothing is written over it in this run
         self._save_failed = False
@@ -134,9 +139,13 @@ class Settings:
                 if k in DEFAULTS and (DEFAULTS[k] is None or isinstance(v, type(DEFAULTS[k]))
                                       or (isinstance(DEFAULTS[k], float) and isinstance(v, int))):
                     self.values[k] = v
-        if self.values["region"] is not None and (self.values["region_space"] != "window"
+        if "seen_version" not in data:              # last used before 1.1; "chat_field" came with 1.0
+            self.values["seen_version"] = "1.0" if "chat_field" in data else "0.16"
+        # before 0.7.1 the area was relative to 16:9 and clipped, and the file does not say what it is relative to: mark again.
+        # "" is what the versions up to 1.0 wrote after a start without a file: marked in the whole window
+        if self.values["region"] is not None and (data.get("region_space") not in ("window", "")
                                                   or not geometry.valid_region(self.values["region"])):
-            self.values["region"] = None            # also: marked before 0.7.1 → mark again
+            self.values["region"] = None
         self.values["region_space"] = "window"
         if self.values["overlay_spot"] is not None and not geometry.valid_region(self.values["overlay_spot"]):
             self.values["overlay_spot"] = None
@@ -167,10 +176,14 @@ class Settings:
             self.values["font_px"] = DEFAULTS["font_px"]
         if not 3 <= float(self.values["show_s"]) <= 600:
             self.values["show_s"] = DEFAULTS["show_s"]
+        for name, kind in (("requests", int), ("spent", float)):       # one that is no number: only that one is left out
+            self.values[name] = {k: kind(v) for k, v in self.values[name].items()
+                                 if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 1e9}
         if not 10 <= int(self.values["daily_cap"]) <= 5000:
             self.values["daily_cap"] = DEFAULTS["daily_cap"]
         if not 1 <= int(self.values["ollama_port"]) <= 65535:
             self.values["ollama_port"] = 11434
+        self._keys_in_file()
 
     def __getitem__(self, key):
         return self.values[key]
@@ -182,8 +195,8 @@ class Settings:
 
     def save(self) -> bool:
         """True when the file holds the values now. Locked or a full disk: said once in the log, the next save tries
-        again – never an error in the middle of a click or an answer."""
-        if self.locked:
+        again – never an error in the middle of a click or an answer. After ``single.release`` the file is the next copy's."""
+        if self.locked or single.let_go:
             return False
         try:
             self._write()
@@ -193,7 +206,11 @@ class Settings:
             self._save_failed = True
             return False
         self._save_failed = False
+        self._keys_in_file()
         return True
+
+    def _keys_in_file(self):
+        self._in_file = {k: self.values[k] for k in services.KEY_SETTING.values()}
 
     def _write(self):
         os.makedirs(self.folder, exist_ok=True)
@@ -217,8 +234,12 @@ class Settings:
         setting = services.KEY_SETTING.get(service)
         if setting is None:
             return ""
-        return (self.session_keys.get(service) or clean_key(secret.unprotect(self.values[setting]))
-                or clean_key(os.environ.get(self.ENV_KEYS[service], "")))
+        key = self.session_keys.get(service) or clean_key(secret.unprotect(self.values[setting]))
+        if key:
+            return key
+        if self.values[setting]:
+            self._from_env.add(service)
+        return clean_key(os.environ.get(self.ENV_KEYS[service], ""))
 
     def has_key(self, service: str) -> bool:
         """Whether ``api_key(service)`` would give a key – without decrypting it each time (0.12: the window asked
@@ -242,29 +263,46 @@ class Settings:
         setting = services.KEY_SETTING.get(service)
         return bool(setting and (self.values[setting] or self.session_keys.get(service)))
 
+    def key_saved(self, service: str) -> bool | None:
+        """Only for what the windows say: True = the key is in the file, False = kept for this session only (no DPAPI, a
+        locked file, a full disk), None = no key."""
+        if not self.has_stored_key(service):
+            return None
+        setting = services.KEY_SETTING[service]
+        return not self.session_keys.get(service) and self.values[setting] == self._in_file.get(setting)
+
+    def _key_changed(self, service: str):
+        self.key_changes[service] = self.key_changes.get(service, 0) + 1
+
     def set_api_key(self, service: str, key: str) -> bool:
-        """True = stored encrypted; False = kept for this session only."""
+        """True = stored encrypted; False = kept for this session only. With another key than before nothing built so far
+        sends any more (``services._only_while_kept``)."""
         from . import secret
         setting = services.KEY_SETTING[service]
         key = clean_key(key)
+        stored = self.values[setting]        # one that cannot be read now is another one, whatever the environment holds
+        before = self.session_keys.get(service) or (clean_key(secret.unprotect(stored)) if stored else self.api_key(service))
+        another = key != before or bool(stored and not before) or service in self._from_env
+        self._from_env.discard(service)
         try:
             self._key_there.pop(service, None)
             self.values[setting] = secret.protect(key)
             self.session_keys.pop(service, None)
-            return self.save()
         except secret.CannotProtect:
             self.values[setting] = ""
             self.session_keys[service] = key
-            return False
+        if another:                          # after the new one is there: what is built from now on has it
+            self._key_changed(service)
+        return service not in self.session_keys and self.save()
 
     def delete_api_key(self, service: str) -> bool:
         """Delete the key of this service, stored and kept for this session. False = the file could not be written: the
         key is still there. Either way nothing built with it so far sends any more (``services._only_while_kept``)."""
         setting = services.KEY_SETTING[service]
         stored, session = self.values[setting], self.session_keys.pop(service, None)
-        self.key_deletions[service] = self.key_deletions.get(service, 0) + 1
         self._key_there.pop(service, None)
         self.values[setting] = ""
+        self._key_changed(service)
         if self.save():
             return True
         self.values[setting] = stored
@@ -277,6 +315,10 @@ class Settings:
 
     def set_accepted(self, service: str, yes: bool):
         name = services.confirmation(service)
+        if yes:
+            self.withdrawn.discard(service)
+        elif self.accepted(service):
+            self.withdrawn.add(service)
         rest = [x for x in self.values["accepted"] if x != name]
         self.values["accepted"] = rest + ([name] if yes else [])
 

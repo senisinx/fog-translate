@@ -83,7 +83,7 @@ Fog Translate hat keinen eigenen Server, kein Konto, keine Telemetrie und keine 
 
 ## Aus dem Quelltext starten
 
-Für Entwickler; alle anderen nehmen das Setup. Mit Python 3.12 bis 3.14 das Repository klonen und `start.bat` starten. Es richtet seine eigene Umgebung ein. Der Zweig `main` ist der freigegebene Stand. Tests: `python -m pytest tests`.
+Für Entwickler; alle anderen nehmen das Setup. Mit Python 3.12 bis 3.14 das Repository klonen und `start.bat` starten. Es richtet seine eigene Umgebung ein. Der Zweig `main` ist der freigegebene Stand. Ist ein Update abgebrochen und `start.bat` selbst beschädigt (es tut nichts oder endet mit einem Fehler), im Programmordner `.venv\Scripts\python.exe -I .git\fogtranslate-repair.py --repair` ausführen. Hilft das nicht oder fehlt die Datei, das Repository neu klonen; deine Einstellungen liegen woanders und bleiben. Tests: `python -m pytest tests`.
 
 ## Lizenz
 

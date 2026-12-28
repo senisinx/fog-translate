@@ -83,7 +83,7 @@ Fog Translate has no server of its own, no account, no telemetry and no advertis
 
 ## Running it from source
 
-For developers; everyone else should use the setup. With Python 3.12 to 3.14, clone the repository and run `start.bat`. It sets up its own environment. The branch `main` is the released state. Tests: `python -m pytest tests`.
+For developers; everyone else should use the setup. With Python 3.12 to 3.14, clone the repository and run `start.bat`. It sets up its own environment. The branch `main` is the released state. If an update broke off and `start.bat` itself is damaged (it does nothing or ends with an error), run `.venv\Scripts\python.exe -I .git\fogtranslate-repair.py --repair` in the program folder. If that does not help or there is no such file, clone the repository again; your settings are kept elsewhere and stay. Tests: `python -m pytest tests`.
 
 ## License
 

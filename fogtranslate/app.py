@@ -1,6 +1,7 @@
 """Control window and the Qt side of the loop."""
 from __future__ import annotations
 
+import html
 import logging
 import os
 import queue
@@ -12,7 +13,7 @@ from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from . import __version__, geometry, i18n, icon, qtgeom, services, single, theme, translate, window
+from . import __version__, geometry, i18n, icon, qtgeom, services, single, theme, translate, whatsnew, window
 from .config import Settings, clean_key
 from .engine import Engine
 from .errlog import where
@@ -23,9 +24,9 @@ from .overlay import TranslationOverlay
 from .picker import RegionPicker
 from .statusview import HINTS, STATUS, View, view
 from .theme import px
-from .updateflow import MODES, UpdateFlow
-from .widgets import (Check, Choices, Combo, MessageList, NoWheelSpinBox, Switch, SwitchRow, box, button, column_page,
-                      label, margins, message_html, name_and_note, nav_icon, rule, stepper)
+from .updateflow import MODES, WAIT_MS, UpdateFlow
+from .widgets import (Check, Choices, Combo, FieldRow, MessageList, NoWheelSpinBox, Switch, SwitchRow, TextArea, box, button,
+                      column_page, label, margins, message_html, name_and_note, nav_icon, rule, stepper)
 
 log = logging.getLogger(__name__)
 
@@ -52,16 +53,22 @@ class MainWindow(UpdateFlow, QWidget):
         self.setWindowTitle("Fog Translate " + __version__)
         self.results: queue.Queue = queue.Queue()      # thread → window, emptied by a QTimer (no Qt signal)
         self.engine = Engine(settings, NoWorker())
+        self._tests_open: set = set()                  # "Test service": sent, not counted yet
+        self._late_tests: dict = {}                    # … by an assistant closed since → the queue its answer comes to
+        self._test_of = ""                             # the service that is tested
         self._told_gone = ""
         self._listed: dict[str, list] = {}             # service → (id, name) it offered when last asked
         self.running = False
         self.looper: Looper | None = None
+        self._asked = None                             # what the running translator was made of (``_asks``)
         self.game = None
         self.overlay = TranslationOverlay(settings["font_px"])
         self.overlay.hide_in_captures = bool(settings["hide_in_captures"])
         self.picker = None
         self.wizard = None
         self._init_update_state()
+        self._news_since = ""        # after an update: the version used before, until its news are closed
+        self._news_timer = QTimer(self, singleShot=True, interval=WAIT_MS, timeout=self._news_due)
         self.overlay_hidden = False  # hotkey / tray: translations hidden until toggled again
         self.tray = None
         self.hotkey = None
@@ -98,6 +105,7 @@ class MainWindow(UpdateFlow, QWidget):
         main = margins(QVBoxLayout(), 0, 0, 0, 0, 0)
         root.addLayout(main, 1)
         main.addWidget(self._head())
+        main.addWidget(self._news_card())
         main.addWidget(self.tabs, 1)
         main.addLayout(self._callout())
         self.tabs.currentChanged.connect(self._tab_changed)
@@ -167,6 +175,68 @@ class MainWindow(UpdateFlow, QWidget):
         row.addWidget(self.pick_btn)
         row.addWidget(self.run_btn)
         return head
+
+    # ---- what is new, after an update until it is closed
+    def _news_card(self):
+        """Above the pages, inside the window: it covers nothing else on the screen. Hidden until ``_refresh`` – shown
+        before it is in the window, it would be a window of its own."""
+        self.news = QWidget()
+        self.news.hide()
+        outer = margins(QVBoxLayout(self.news), 28, 14, 20, 0, 0)
+        card = box("card")
+        col = margins(QVBoxLayout(card), 14, 10, 10, 12, 8)
+        row = margins(QHBoxLayout(), 0, 0, 0, 0, 12)
+        self.news_title = label("", "name", wrap=True)
+        row.addWidget(self.news_title, 1)
+        self.news_btn = button(tr("Close"), self._close_news)
+        row.addWidget(self.news_btn)
+        col.addLayout(row)
+        self.news_text = label("", wrap=True)
+        self.news_text.setTextFormat(Qt.TextFormat.RichText)
+        col.addWidget(TextArea(self.news_text, px(150)))
+        outer.addWidget(card)
+        self._fill_news()
+        return self.news
+
+    def _fill_news(self):
+        """→ the rows, as ``whatsnew.load`` gives them."""
+        found = whatsnew.load(i18n.current(), self._news_since, __version__)
+        rows = found or []
+        if not rows:
+            self._news_since = ""
+        self.news_title.setText(tr("New since %s") % self._news_since)
+        self.news_text.setText("".join('<p style="margin: 0 0 %dpx 0"><b>%s</b> %s<br>%s</p>' % (
+            0 if row is rows[-1] else px(8), html.escape(row[1]), row[0], html.escape(row[2])) for row in rows))
+        return found
+
+    def _news_shown(self):
+        self.news.setVisible(bool(self._news_since) and self.picker is None and self.wizard is None)
+
+    def _close_news(self):
+        """Only now they are seen: until then they come again at every start."""
+        self._news_since = ""
+        self._news_shown()
+        self._news_seen()
+
+    def _news_seen(self):
+        self.settings["seen_version"] = __version__
+        self.settings.save()
+
+    def news_after_start(self):
+        """Another version than the one used before: show what is new. Locked settings hold the defaults – nothing then."""
+        if self.settings["seen_version"] != __version__:
+            self._news_due()
+
+    def _news_due(self):
+        """In a quiet moment (no DBD, no marking, no assistant) with the window open – else looked at again. Nothing to
+        show: the version is taken over at once; not when the file could not be read, then the next start tries again."""
+        if not self.isVisible() or self.isMinimized() or not self._quiet_moment():
+            self._news_timer.start()
+            return
+        self._news_since = self.settings["seen_version"]
+        if self._fill_news() == []:
+            self._news_seen()
+        self._news_shown()
 
     def _callout(self):
         """The one thing to do next, with "Show me"; hidden while everything runs."""
@@ -246,16 +316,15 @@ class MainWindow(UpdateFlow, QWidget):
     def _service_tab(self):
         """Page 2: the service and what it needs."""
         s = self.settings
-        page, col = column_page()
+        page, col = column_page(whole=True)
         col.addWidget(label(tr("Service"), "name"))
         self.service = Choices([(sid, tr(text)) for sid, (text, _cloud) in services.SERVICES.items()])
         self.service.setCurrentIndex(self.service.findData(s["service"]))
         self.service.currentIndexChanged.connect(self._service_changed)
         col.addWidget(self.service)
         col.addSpacing(px(8))
-        fields = margins(QHBoxLayout(), 0, 0, 0, 0, 14)
         self.model = Combo()
-        self.model.setMinimumWidth(px(180))
+        self.model.setSizeAdjustPolicy(Combo.SizeAdjustPolicy.AdjustToContents)
         self.model.activated.connect(self._settings_changed)
         self._edit_hooked = None
         self.models_btn = button(tr("Load models"), self._load_models)
@@ -264,9 +333,8 @@ class MainWindow(UpdateFlow, QWidget):
             self.target.addItem("%s (%s)" % (tr(translate.LANGUAGES[code]), code.upper()), code)
         self.target.setCurrentIndex(list(translate.LANGUAGES).index(s["target"]))
         self.target.currentIndexChanged.connect(self._settings_changed)
-        fields.addWidget(self._field(tr("Model:"), self.model, self.models_btn), 3)
-        fields.addWidget(self._field(tr("Translate to:"), self.target), 2)
-        col.addLayout(fields)
+        col.addWidget(FieldRow((self._field(tr("Model:"), self.model, self.models_btn), 3),
+                               (self._field(tr("Translate to:"), self.target), 2)))
         col.addSpacing(px(8))
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
@@ -285,7 +353,7 @@ class MainWindow(UpdateFlow, QWidget):
         self.notice = label("", "muted", wrap=True)
         col.addWidget(self.notice)
         self.accept = Check(tr("I understand"))
-        self.accept.toggled.connect(self._settings_changed)
+        self.accept.toggled.connect(self._accept_changed)
         col.addWidget(self.accept)
         col.addWidget(rule())
         self.daily_cap = NoWheelSpinBox()
@@ -440,7 +508,7 @@ class MainWindow(UpdateFlow, QWidget):
 
     def can_auto_start(self) -> bool:
         """Start by itself only when a click on Start would work: area marked, notice confirmed, key there."""
-        return bool(self.settings["auto_start"] and not self.running and not self.next_step())
+        return bool(self.settings["auto_start"] and not self.running and self.wizard is None and not self.next_step())
 
     def next_step(self) -> str:
         """What Start still needs: "notice" (not confirmed), "key" (none there), "region" (not marked) or ""."""
@@ -535,16 +603,30 @@ class MainWindow(UpdateFlow, QWidget):
         if step in ("notice", "key"):                  # the test needs no chat area
             self._guide(step)
             return
+        test = self.engine.take_place(service)
+        if test is None:
+            self._say(tr(STATUS["cap"]))
+            return
         self.test_btn.setEnabled(False)
+        self._tests_open.add(test)
+        self._test_of = service
         self._say(tr("Testing %s …") % tr(services.SERVICES[service][0]), 120)
         settings, put = self.settings, self.results.put
         import threading
-        threading.Thread(target=lambda: put(("test", services.test_request(settings))), name="test",
-                         daemon=True).start()
+        try:
+            threading.Thread(target=lambda: put(("test", (test, services.test_request(settings, None, service)))),
+                             name="test", daemon=True).start()
+        except Exception as e:                         # not sent, so not counted; the button works again
+            put(("test", (test, translate.TranslateError("other", type(e).__name__))))
 
-    def _tested(self, outcome):
+    def _tested(self, test, outcome):
         self.test_btn.setEnabled(True)
-        services.count_test(self.settings, outcome)
+        if test in self._tests_open:                   # else ``_count_the_rest`` has counted it
+            self._tests_open.remove(test)
+            services.settle_test(self.settings, self.engine, test, outcome)
+        if getattr(outcome, "kind", "") == "changed" or self._test_of != self.settings["service"]:
+            self._test_until = 0                       # another service was chosen meanwhile: nothing to say about this one
+            return
         if isinstance(outcome, translate.TranslateError):
             self._test_text = tr("Test failed: %s") % tr(ERRORS.get(outcome.kind, outcome.kind))
         else:
@@ -566,7 +648,7 @@ class MainWindow(UpdateFlow, QWidget):
         self.tray = QSystemTrayIcon(icon.icon(), self)
         self.tray.setToolTip("Fog Translate")
         menu = QMenu()
-        self._act_window = QAction(tr("Show window"), menu, triggered=self.show_window)
+        self._act_window = QAction(tr("Show window"), menu, triggered=self.shown_again)
         self._act_run = QAction(tr("Start"), menu, triggered=self.toggle)
         self._act_overlay = QAction(tr("Hide translations"), menu, triggered=self.toggle_overlay)
         self._act_quit = QAction(tr("Quit"), menu, triggered=self.quit)
@@ -576,7 +658,7 @@ class MainWindow(UpdateFlow, QWidget):
         menu.addAction(self._act_quit)
         self._tray_menu = menu
         self.tray.setContextMenu(menu)
-        self.tray.activated.connect(lambda reason: self.show_window()
+        self.tray.activated.connect(lambda reason: self.shown_again()
                                     if reason == QSystemTrayIcon.ActivationReason.Trigger else None)
         self.tray.show()
         self._tray_texts()
@@ -603,11 +685,17 @@ class MainWindow(UpdateFlow, QWidget):
         return self.hotkey.start(app)
 
     def open_setup(self):
-        """The setup assistant (also shown by itself at the very first start)."""
+        """The setup assistant (also shown by itself at the very first start). The window waits for it: one place at a time
+        decides about service, key and confirmation."""
         from .wizard import SetupWizard
+        if self.wizard is not None:
+            self.shown_again()
+            return
         if self.running:
             self.toggle()
-        self.wizard = SetupWizard(self.settings, self._setup_done, relang=self.rebuild)
+        self.wizard = SetupWizard(self.settings, self._setup_done, relang=self.rebuild, engine=self.engine,
+                                  late=self._late_tests)
+        self.wizard.setWindowModality(Qt.WindowModality.ApplicationModal)
         self.wizard.show()
         self.wizard.raise_()
         self.wizard.activateWindow()
@@ -621,7 +709,7 @@ class MainWindow(UpdateFlow, QWidget):
         self.target.setCurrentIndex(self.target.findData(s["target"]))
         self._filling = False
         self._service_ui()
-        if self.running and self.engine.asks_another_service():
+        if self.running and (self.engine.asks_another_service() or self._key_replaced()):
             self._start_worker()              # built again meanwhile (another language), so choosing it above changed nothing
         self.tabs.setCurrentIndex(0)
         self._refresh()
@@ -635,13 +723,17 @@ class MainWindow(UpdateFlow, QWidget):
         self._refresh()
 
     def _service_ui(self):
-        """Model list, key row and notice for the chosen service."""
+        """Model list, key row and notice for the service marked here (the assistant may have chosen another one)."""
         s = self.settings
-        service = s["service"]
+        service = self.service.currentData()
+        self._shown_service = service                      # what the page says belongs to this one, whatever is chosen later
         self._filling = True
         self.model.clear()
+        pulled = dict(self._listed.get(service, [])) if service == "ollama" else {}
         for mid, text in services.model_choices(service):
-            self.model.addItem(tr(text), mid)
+            self.model.addItem(pulled.get(mid) or tr(text), mid)      # already there: no size of a download
+        self.model.ensurePolished()                        # its own choices are always readable (+ the margins of the edit)
+        self.model.setMinimumWidth(max(px(180), self.model.sizeHint().width() + 4))
         for mid, text in self._listed.get(service, []):
             if self.model.findData(mid) < 0:
                 self.model.addItem(text, mid)
@@ -656,6 +748,8 @@ class MainWindow(UpdateFlow, QWidget):
         if edit is not None and edit is not self._edit_hooked:
             edit.editingFinished.connect(self._settings_changed)
             self._edit_hooked = edit
+        if edit is not None and i18n.current() == "zh":
+            edit.setFont(self.model.font())                # the sheet does not reach it: Windows would mix its fonts
         if edit is not None:
             edit.setCursorPosition(0)                      # a long name shows its beginning
         cloud = services.is_cloud(service)
@@ -663,7 +757,7 @@ class MainWindow(UpdateFlow, QWidget):
             w.setVisible(cloud)
         self._key_states()
         self.key.clear()
-        self.key.setPlaceholderText(tr("saved") if s.has_stored_key(service) else tr("Paste API key"))
+        self.key.setPlaceholderText(self._key_word(service) or tr("Paste API key"))
         if cloud:
             url = services.KEY_URL[service]
             text = '%s <a href="%s">%s</a>' % (tr("Get a key:"), url, url)
@@ -678,10 +772,14 @@ class MainWindow(UpdateFlow, QWidget):
         self.accept.setChecked(s.accepted(service))
         self._filling = False
 
+    def _key_word(self, service: str) -> str:
+        saved = self.settings.key_saved(service)
+        return "" if saved is None else tr("saved") if saved else tr("for this session only")
+
     def _key_states(self):
         """"saved" beside each service that has its key."""
         for row, sid in zip(self.service.rows, services.SERVICES):
-            row.state.setText(tr("saved") if self.settings.has_stored_key(sid) else "")
+            row.state.setText(self._key_word(sid))
         self.key_delete.setVisible(self.settings.has_stored_key(self.settings["service"]))
 
     def _model_text(self) -> str:
@@ -689,7 +787,7 @@ class MainWindow(UpdateFlow, QWidget):
         text = self.model.currentText().strip()
         if i >= 0 and self.model.itemText(i) == text and self.model.itemData(i):
             return str(self.model.itemData(i))
-        return text
+        return name_and_note(text)[0]                      # edited beside the size of the download
 
     def _service_changed(self):
         self.settings["service"] = self.service.currentData()
@@ -709,7 +807,7 @@ class MainWindow(UpdateFlow, QWidget):
         if getattr(self, "_filling", False):
             return
         s = self.settings
-        service = s["service"]
+        service = self._shown_service                      # the assistant may have chosen another one meanwhile
         s["target"] = self.target.currentData()
         model = self._model_text()
         if services.valid_model(service, model):
@@ -721,13 +819,36 @@ class MainWindow(UpdateFlow, QWidget):
         s["hide_in_captures"] = self.hide_caps.isChecked()
         s["close_to_tray"] = self.to_tray.isChecked()
         self.overlay.hide_in_captures = s["hide_in_captures"]
-        if services.is_cloud(service):
-            s.set_accepted(service, self.accept.isChecked())
         s.save()
         self._confirmed_now()
-        if self.running:
+        if self.running and self._asks() != self._asked:   # what only the window shows is read at every look
             self._start_worker()
         self._refresh()
+
+    def _asks(self) -> tuple:
+        """What a translator is made of. Another one starts anew: what waits is dropped, what is being asked is asked again."""
+        s, service = self.settings, self.settings["service"]
+        return service, s[services.MODEL_SETTING[service]], s["target"], s.accepted(service), s.key_changes.get(service, 0)
+
+    def _key_replaced(self) -> bool:
+        """Another key was saved for the service that is translating (also by the assistant beside the window)."""
+        service = self.settings["service"]
+        return (self._asked is not None and self._asked[0] == service
+                and self._asked[-1] != self.settings.key_changes.get(service, 0))
+
+    def _accept_changed(self, on: bool):
+        """Only a click on the box confirms or takes back. The assistant beside the window has the same box."""
+        if not self._filling:
+            self.settings.set_accepted(self._shown_service, on)
+            if self.wizard is not None:
+                self.wizard.show_confirmed()
+            self._settings_changed()
+
+    def _show_confirmed(self):
+        """The box says what is stored, also when the assistant has just changed it."""
+        self._filling = True
+        self.accept.setChecked(self.settings.accepted(self._shown_service))
+        self._filling = False
 
     def _load_models(self):
         """Ask the chosen service for its models – in a thread (up to 10 s without an answer)."""
@@ -744,13 +865,12 @@ class MainWindow(UpdateFlow, QWidget):
             self._say(tr(ERRORS.get(found.kind, found.kind)))
             return
         if not found:
-            self._say(tr(ERRORS["server"]) + " " + tr("Or no model pulled yet.") if service == "ollama"
-                      else tr(ERRORS["model"]))
+            self._say(tr(ERRORS["model"]))
             return
         self._listed[service] = found
-        if self.settings["service"] == service:
+        if self._shown_service == service:
             self._service_ui()
-        self._say(tr("%d models found.") % len(found))
+        self._say(tr("%d models found.") % len(found) if getattr(found, "pictures", True) else tr(ERRORS["model"]))
 
     def _model_in_use(self) -> str:
         """The model the running translator found ("" = not known yet); says so once if the user's is gone."""
@@ -763,14 +883,14 @@ class MainWindow(UpdateFlow, QWidget):
 
     def _save_key(self):
         text = clean_key(self.key.text())
-        service = self.settings["service"]
+        service = self._shown_service                      # the one it was typed for
         if not text or not services.is_cloud(service):
             return
-        stored = self.settings.set_api_key(service, text)
+        self.settings.set_api_key(service, text)
         self.key.clear()
-        self.key.setPlaceholderText(tr("saved") if stored else tr("for this session only"))
+        self.key.setPlaceholderText(self._key_word(service))
         self._key_states()
-        if self.running:
+        if self.running and self._asks() != self._asked:
             self._start_worker()
         self._refresh()
 
@@ -837,7 +957,7 @@ class MainWindow(UpdateFlow, QWidget):
         bar = self.history.verticalScrollBar()
         before = bar.value()
         at_end = before >= bar.maximum() - 4
-        self.history.setHtml(message_html(self.engine.messages()[-100:]))
+        self.history.setHtml(message_html(self.engine.messages()[-100:], self.settings["target"]))
         bar.setValue(bar.maximum() if at_end else before)       # reading older messages: stay there
 
     def _say(self, text: str, seconds: float = 15.0):
@@ -905,7 +1025,11 @@ class MainWindow(UpdateFlow, QWidget):
             from .grab import Grabber
             grabber = Grabber()
             try:
-                picture = grabber.grab(game.client)
+                if window.still_there(game):
+                    picture = grabber.grab(game.client)
+                if picture is None or not window.still_there(game):      # hidden or moved: it shows what is behind it
+                    picture = None
+                    log.warning("Screenshot for marking: the game window is not there any more")
             finally:
                 grabber.close()
         except Exception as e:
@@ -943,12 +1067,13 @@ class MainWindow(UpdateFlow, QWidget):
         """(Re)start the look thread; it builds the translator itself, so the window never waits."""
         self._stop_looper()                      # first: a look thread still starting may set its worker until it is stopped
         self.engine.starting(NoWorker())         # … and this takes back what it set before
-        settings = self.settings
+        settings, service = self.settings, self.settings["service"]
+        self._asked = self._asks()
         game = window.find_game()
-        log.info("Start: service %s, scale %.2f, game window %s, chat area %s", settings["service"], qtgeom.ratio(),
+        log.info("Start: service %s, scale %.2f, game window %s, chat area %s", service, qtgeom.ratio(),
                  game.client if game else None, self.engine.region_on_screen(game))
         overlay = self.overlay
-        self.looper = Looper(self.engine, lambda: services.make(settings), self.results.put, settings["look_s"],
+        self.looper = Looper(self.engine, lambda: services.make(settings, service), self.results.put, settings["look_s"],
                              own_rects=lambda: [r for r in (overlay.rect_on_screen,) if r])
         self.looper.start()
 
@@ -964,12 +1089,16 @@ class MainWindow(UpdateFlow, QWidget):
             # another cloud service, or the notice unticked: nothing goes out until it is confirmed
             self.running = False
             self._stop_looper()
+            self.engine.starting(NoWorker())  # an answer still on its way is only counted, the notice stays
             self.engine.status = "unconfirmed"
             self.overlay.hide()
             return
         self._start_looper()
 
     def toggle(self):
+        if self.wizard is not None:               # the tray icon works also now: first the assistant
+            self.shown_again()
+            return
         if self.running:
             self.running = False
             self._stop_looper()
@@ -993,12 +1122,17 @@ class MainWindow(UpdateFlow, QWidget):
         if front is None:
             self.show_window()
         else:
+            if front.isMinimized():
+                front.showNormal()
             front.raise_()
             front.activateWindow()
 
     def _pump(self):
         if single.asked():
             self.shown_again()
+        if self.running and self._key_replaced():
+            self._start_worker()
+        self._count_late_tests()
         while True:
             try:
                 kind, value = self.results.get_nowait()
@@ -1015,7 +1149,7 @@ class MainWindow(UpdateFlow, QWidget):
             elif kind == "downloaded":
                 self._release_downloaded(value)
             elif kind == "test":
-                self._tested(value)
+                self._tested(*value)
             elif kind == "models":
                 self._models_loaded(*value)
             elif kind == "tick":
@@ -1056,8 +1190,10 @@ class MainWindow(UpdateFlow, QWidget):
         lines = (self.engine.visible() if self.running and box is not None and not self.overlay_hidden
                  and self.engine.chat_shown() else [])
         place = self._spot_on_screen(self.game)
+        self.overlay.language = self.settings["target"]
         if not lines and self._preview_until > time.monotonic():      # real translations come first
             lines, box, place = self._preview_lines or preview_lines(), self._preview_box, self._preview_place
+            self.overlay.language = i18n.current()
         if not lines or self.picker is not None:
             self.overlay.hide()
             return
@@ -1070,6 +1206,7 @@ class MainWindow(UpdateFlow, QWidget):
             self.overlay.show_lines(lines, lambda size: geometry.overlay_spot(box, size, area))
 
     def _refresh(self):
+        self._show_confirmed()
         e = self.engine
         from .change import MIN_TEXT_PX
         no_text = (e.gate.stats.get("text_px", MIN_TEXT_PX) < MIN_TEXT_PX or not e.gate.stats.get("chat", True))
@@ -1090,6 +1227,7 @@ class MainWindow(UpdateFlow, QWidget):
         shown = bool(hint) and look != "on"
         self.call.setVisible(shown)
         self.call_row.setContentsMargins(px(28), px(6) if shown else 0, px(20), px(20) if shown else 0)
+        self._news_shown()
         self._look(self.pick_btn, theme.button("primary") if step == "region" else "")
         self._look(self.run_btn, theme.button("danger") if self.running else theme.button("" if step else "primary"))
         self._tray_texts()
@@ -1130,13 +1268,47 @@ class MainWindow(UpdateFlow, QWidget):
             self._looks[widget] = style
             widget.setStyleSheet(style)
 
+    def _count_late_tests(self, end: bool = False):
+        """Tests of an assistant that is closed: each once its answer is there – or now, at the ``end`` of the program."""
+        for answers in set(self._late_tests.values()):
+            while not answers.empty():
+                test, outcome = answers.get_nowait()
+                if self._late_tests.pop(test, None) is not None:
+                    services.settle_test(self.settings, self.engine, test, outcome)
+        while end and self._late_tests:
+            services.settle_test(self.settings, self.engine, self._late_tests.popitem()[0])
+
+    def _count_the_rest(self) -> bool:
+        """The program ends: count what came but was not handled yet, and what is still open. False: not saved."""
+        self._count_late_tests(end=True)
+        others = []
+        while True:
+            try:
+                kind, value = self.results.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "answer":
+                self.engine.answer(value)
+            elif kind == "test":
+                self._tested(*value)
+            else:
+                others.append((kind, value))
+        for item in others:                              # the program may stay (no restart, no setup): that waits for it
+            self.results.put(item)
+        self.engine.count_open()
+        while self._tests_open:
+            services.settle_test(self.settings, self.engine, self._tests_open.pop())
+        if self.wizard is not None:
+            self.wizard.count_the_rest()
+        return self.settings.save()
+
     def closeEvent(self, event):
         if self.settings["close_to_tray"] and self.tray is not None and not self._quitting:
             event.ignore()                               # keep translating; the tray icon brings it back
             self.hide()
             return
-        single.release()                                 # started again from here on: a new copy, not this one
         self._stop_looper(wait=2.0)
+        self._count_the_rest()
         self.overlay.close()
         if self.hotkey is not None:
             self.hotkey.stop(QApplication.instance())
@@ -1153,11 +1325,18 @@ def preview_lines() -> list:
 
 def run(argv=None) -> int:
     import os
-    if not single.claim():
-        log.info("Already running – its window is shown")
-        return 0
     # Qt coordinates = physical pixels, like the Win32 window rectangles and mss
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")
+    if not single.claim():
+        log.info("Already running")
+        if not single.shown:                             # in another Windows session: its window cannot come up here
+            app = QApplication.instance() or QApplication(argv or sys.argv)
+            app.setWindowIcon(icon.icon())
+            i18n.set_language(Settings()["ui_language"])
+            QMessageBox.information(None, "Fog Translate", tr(
+                "Fog Translate is already running elsewhere and uses these settings. Quit it there first, then start it "
+                "again."))
+        return 0
     icon.set_app_id()
     app = QApplication.instance() or QApplication(argv or sys.argv)
     app.setWindowIcon(icon.icon())
@@ -1181,8 +1360,11 @@ def run(argv=None) -> int:
         win.open_setup()
     else:
         win.auto_start_now()
+    win.news_after_start()
     if settings.locked:
         win._say(tr("The settings could not be read – another program may be using the file. Nothing is saved until "
                     "Fog Translate is started again."), 60)
     win.look_after_start()
-    return app.exec()
+    code = app.exec()
+    single.release()                                     # last, after everything was saved: the next copy reads that
+    return code

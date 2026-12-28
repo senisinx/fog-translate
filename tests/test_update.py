@@ -95,7 +95,7 @@ def test_applying_is_fast_forward_only(tmp_path, monkeypatch):
         monkeypatch.setattr(update, "_run", run)
         assert update.apply(str(root), COMMIT).state == state
         reads = ("rev-parse", "status", "merge-base", "rev-list", "symbolic-ref", "diff-tree", "diff", "update-index",
-                 "config")
+                 "config", "diff-index")
         assert [c for c in g.calls if c[0] not in reads] == ([] if fail == "status" else
                                                             [("merge", "--ff-only", "--quiet", "--no-overwrite-ignore", COMMIT)])
 

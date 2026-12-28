@@ -21,6 +21,7 @@ from .change import grey
 GAP_NEAR, GAP_FAR = 4 / 1440, 22 / 1440      # the strip beside the 16:9 picture (share of the window's height)
 GAP_LEVEL = 6                # brightest channel of a pixel that still counts as black (a recording is never exactly 0)
 GAP_LIT = 0.08               # this share of the strip may be lit (the edge of a card); a dark lobby: 0.79 and more
+GAP_OPEN = 0.5               # … and above this share it is taken for no match at all: the card of another program covers less
 RATIO, STEP = 1.3, 1.0       # above and below are lighter than the line: > line · RATIO + STEP
 LINE_MAX = 30.0              # the line itself is dark, even in front of a bright lobby (11)
 LEFT = 0.45                  # a known place is checked by its left part – a card may lie over the right one
@@ -61,6 +62,14 @@ def gap_black(img: np.ndarray, strips) -> bool:
         part = img[:, strip[0]:strip[1], :3].max(axis=2) > GAP_LEVEL
         return np.count_nonzero(part) > GAP_LIT * part.size
     return not lit(strips[0]) and bool(lit(strips[1]))
+
+
+def gap_lit(img: np.ndarray, strips) -> bool:
+    """Whether most of the strip beside the 16:9 picture shows something: no match. False when that cannot be told."""
+    if strips is None:
+        return False
+    part = img[:, strips[0][0]:strips[0][1], :3].max(axis=2) > GAP_LEVEL
+    return bool(np.count_nonzero(part) > GAP_OPEN * part.size)
 
 
 def across(place, strips) -> bool:

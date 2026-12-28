@@ -193,6 +193,8 @@ def test_an_answer_of_the_service_before_is_only_counted(outcome):
     assert (p.e.status, p.e.error, p.e._not_before, p.e._empty) == before and p.e.messages() == []
     assert p.s.requests_today(DAY) == (0 if getattr(outcome, "kind", "") == "quota" else 1) and p.e._open == 0
     assert p.s["spent"].get("2026-12", 0.0) == getattr(outcome, "cost_usd", 0.0)
+    p.e.worker = p.worker                            # but a reached limit is one of the service, also for the worker of now
+    assert p.e._can_send(p.t + 20) is (getattr(outcome, "kind", "") != "quota")
 
 
 # ------------------------------------------------------------- 2: another area
@@ -525,6 +527,12 @@ class Desk:
         def prev(h, _):
             return None if h in self.gone or h == top else h + 1
 
+        def listed(f, _):
+            """What Windows' own list says at one moment, from the top down to the game."""
+            for h in [*(self.now or [h for h in range(top, 1, -1) if h not in self.gone]), *([] if self.lost else [1])]:
+                if not f(h, 0):
+                    break
+
         def rect(h, ref):
             r = None if h in self.gone else self.windows[h]
             if isinstance(r, Exception):
@@ -540,9 +548,11 @@ class Desk:
             monkeypatch.setattr(window, name, value, raising=False)
         monkeypatch.setattr(window, "user32", SimpleNamespace(
             GetWindow=prev, IsWindowVisible=self.visible, IsIconic=lambda h: 0, GetWindowLongW=lambda h, i: 0,
-            GetClassNameW=lambda h, buf, n: 0, GetWindowRect=rect), raising=False)
+            GetClassNameW=lambda h, buf, n: 0, GetWindowRect=rect, EnumWindows=listed), raising=False)
+        monkeypatch.setattr(window, "WNDENUMPROC", lambda f: f, raising=False)
         monkeypatch.setattr(window, "dwmapi", SimpleNamespace(DwmGetWindowAttribute=lambda *a: 1), raising=False)
         self.closes_when_looked_at = None
+        self.now, self.lost = [], False              # the list of now when it is another one; the game is not in it
 
     def visible(self, h):
         if h == self.closes_when_looked_at:
@@ -571,6 +581,25 @@ def test_a_window_that_closes_during_the_check_costs_one_look_at_most(monkeypatc
     assert not desk.free()
     after = Desk(monkeypatch, [AWAY, AWAY])          # the next look: the closed one is not in the list any more
     assert after.free()
+
+
+def test_a_window_that_comes_to_the_front_during_the_check_is_seen(monkeypatch):
+    """The walk was past its new place already, and it is gone from the old one."""
+    desk = Desk(monkeypatch, [AWAY, AWAY])
+    desk.windows[9] = OVER
+    assert desk.free()
+    desk.now = [3, 9, 2]
+    assert not desk.free()
+    desk.windows[9] = AWAY
+    assert desk.free()
+    desk.windows[9] = None                           # it closes: nobody knows where it was
+    assert not desk.free()
+
+
+def test_a_game_that_is_not_in_the_list_of_windows_counts_as_covered(monkeypatch):
+    desk = Desk(monkeypatch, [AWAY])
+    desk.lost = True
+    assert not desk.free()
 
 
 @pytest.mark.skipif(not window.IS_WIN, reason="Windows only")
@@ -658,8 +687,20 @@ def test_the_game_is_not_read_while_windows_does_not_say_it_is_shown(monkeypatch
 
 def test_a_picture_is_dropped_when_the_game_is_hidden_meanwhile(monkeypatch):
     p, desk = Play(), Shown(monkeypatch)
-    desk.look(p, True, meanwhile=2)
-    assert len(desk.looked) == 1 and p.worker.sent == [] and p.e.status == "covered"
+    desk.look(p, True, n=1)
+    desk.look(p, True, n=1, meanwhile=2)             # calm since the look before: this one would go out
+    assert len(desk.looked) == 2 and p.worker.sent == [] and p.e.status == "covered"
+
+
+def test_a_picture_is_dropped_when_windows_stops_answering_meanwhile(monkeypatch):
+    p, desk = Play(), Shown(monkeypatch)
+    desk.look(p, True, n=1)
+
+    def grab(box):
+        desk.answers = False
+        return chat(3)
+    p.e.look(desk.game, True, grab, window.region_free)
+    assert p.worker.sent == [] and p.e.status == "covered"
 
 
 def test_a_hidden_game_still_counts_as_running(monkeypatch):
@@ -833,6 +874,8 @@ def test_a_request_under_way_sends_no_picture_once_another_service_is_chosen(mon
         raise TranslateError("net")               # the known names are used then
 
     def post(*a, **k):
+        if a[1].endswith("/api/tags"):
+            return 200, {"models": [{"name": ollama.SUGGESTED[0]}]}
         posts.append(a)
         leave()
         raise http.NetError("TimeoutError")            # Gemini: another model would step in
@@ -842,7 +885,8 @@ def test_a_request_under_way_sends_no_picture_once_another_service_is_chosen(mon
     built = services.make(s)
     with pytest.raises(TranslateError) as e:
         built.request(np.zeros((40, 80, 3), np.uint8))
-    assert len(posts) == (0 if while_ == "the list of models" else 1) and e.value.kind in ("net", "server")
+    assert len(posts) == (0 if while_ == "the list of models" else 1)
+    assert e.value.kind == ("server" if service == "ollama" and posts else "changed")      # (Ollama never tries twice)
 
 
 @pytest.mark.parametrize("to", ["claude", "openai"])                    # confirmed, not confirmed

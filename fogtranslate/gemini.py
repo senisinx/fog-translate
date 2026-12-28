@@ -176,7 +176,7 @@ class Translator:
             break
         if status != 200:
             raise _error(status, data)
-        with answered():
+        with answered(lambda: cost_usd(self.model, data.get("usageMetadata"))):
             feedback = data.get("promptFeedback") or {}
             if feedback.get("blockReason"):
                 raise TranslateError("refused")

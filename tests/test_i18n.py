@@ -218,3 +218,105 @@ def test_the_window_follows_windows_only_on_automatic(app, monkeypatch):
     finally:
         theme.apply(app, "auto")
         win.close()
+
+
+def _first(families, *names):
+    return min(names, key=families.index)
+
+
+@pytest.mark.parametrize("code", list(i18n.LANGS))
+def test_every_language_has_its_own_font_in_front(app, code):
+    """FTR-0013: Chinese was written in two fonts within one word – what the Japanese one has, then the Chinese one."""
+    s = Settings()
+    s["ui_language"] = code
+    i18n.set_language(code)
+    win = MainWindow(s)
+    for text in (win.title, win.notice, win.costs):
+        text.ensurePolished()
+        found = text.font().families()
+        assert found[0] == ("Microsoft YaHei UI" if code == "zh" else "Segoe UI")
+        assert code == "zh" or tuple(found) == ("Segoe UI", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic")
+    win.service.setCurrentIndex(win.service.findData("gemini"))             # the model can be typed: a field in the list
+    assert (win.model.lineEdit().font().families() == found) == (code == "zh")            # the others: as before
+    win.close()
+
+
+def test_chinese_is_drawn_in_one_font_whatever_was_drawn_before(app, windows_fonts):
+    """With the real fonts: Qt shares the further fonts between two lists with the same first font and size."""
+    from PySide6.QtGui import QFont, QTextLayout
+    if not windows_fonts.issuperset(theme.FONTS):
+        pytest.skip("not all of the fonts are here")
+
+    def drawn(text, language):
+        font = QFont()
+        font.setFamilies(list(theme.fonts(language)))
+        font.setPixelSize(18)
+        layout = QTextLayout(text, font)
+        layout.beginLayout()
+        layout.createLine().setLineWidth(1e6)
+        layout.endLayout()
+        return {run.rawFont().familyName() for run in layout.glyphRuns()}
+    for _ in range(2):
+        assert drawn("直接来てください", "ja") == {"Yu Gothic UI"}
+        assert drawn("请等我一下，我马上就来。语言", "zh") == {"Microsoft YaHei UI"}
+        assert drawn("기다릴게요", "ko") == {"Malgun Gothic"} and drawn("Привет", "ru") == {"Segoe UI"}
+
+
+@pytest.mark.parametrize("target", ["zh", "ja", "ko", "de"])
+def test_the_translations_are_written_in_the_font_of_their_language(app, monkeypatch, target):
+    from fogtranslate import overlay
+    monkeypatch.setattr(overlay.sys, "platform", "win32")
+    s = Settings()
+    s["target"] = target
+    win = MainWindow(s)
+    monkeypatch.setattr(overlay, "exclude_from_capture", lambda *a: True)
+    ov = win.overlay
+    ov.set_font_px(18)
+
+    def chinese_first(font):
+        return _first(font.families(), "Yu Gothic UI", "Microsoft YaHei UI") == "Microsoft YaHei UI"
+    win.running = True
+    monkeypatch.setattr(win.engine, "region_on_screen", lambda game: (10, 500, 300, 100))
+    monkeypatch.setattr(win.engine, "chat_shown", lambda: True)
+    lines = [ChatLine("玩家", "你好", "zh-CN", "…", True), ChatLine("選手", "直接", "ja", "…", True),
+             ChatLine("Meg", "再见", "zh", "", False)]
+    monkeypatch.setattr(win.engine, "visible", lambda: lines)
+    win._refresh_overlay()
+    (name, text, original), (name2, text2, original2), (name3, own) = ([r[2] for r in ov.rows(x)] for x in lines)
+    assert chinese_first(text) == chinese_first(text2) == (target == "zh")
+    assert chinese_first(name) and chinese_first(original) and chinese_first(name3) and chinese_first(own)
+    assert not chinese_first(name2) and not chinese_first(original2)
+    before = ov._shown
+    s["target"] = "ru" if target == "zh" else "zh"                      # another language: measured and painted again
+    win._refresh_overlay()
+    assert ov._shown != before and chinese_first(ov.rows(lines[0])[1][2]) == (target != "zh")
+    win.running = False
+    i18n.set_language("zh")                                             # "Preview" is in the window's language
+    win.preview_overlay()
+    assert chinese_first(ov.rows(ov.lines[0])[1][2])
+    win.close()
+
+
+def test_the_message_list_writes_chinese_in_one_font(app):
+    from PySide6.QtGui import QTextDocument
+    line = ChatLine("Meg", "你好", "zh", "直接", True)
+
+    def fonts(html):
+        doc, found = QTextDocument(), {}
+        doc.setHtml(html)
+        block = doc.begin()
+        while block.isValid():
+            it = block.begin()
+            while not it.atEnd():
+                part = it.fragment()
+                found[part.text().strip()] = part.charFormat().fontFamilies()
+                it += 1
+            block = block.next()
+        return found
+    german = fonts(message_html([line], "de"))
+    assert _first(german["你好"], "Yu Gothic UI", "Microsoft YaHei UI") == "Microsoft YaHei UI"
+    assert not german["直接"]                                            # the window's own font
+    assert _first(fonts(message_html([line], "zh"))["直接"], "Yu Gothic UI", "Microsoft YaHei UI") == "Microsoft YaHei UI"
+    assert "font-family" not in message_html([ChatLine("Meg", "привет", "ru", "hallo", True)], "de")
+    i18n.set_language("zh")
+    assert "font-family" not in message_html([line], "zh")

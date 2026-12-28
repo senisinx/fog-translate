@@ -3,8 +3,10 @@ import pytest
 
 pytest.importorskip("PySide6.QtWidgets")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QPoint, QRect  # noqa: E402
+from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionComboBox  # noqa: E402
 
+from fogtranslate import i18n, services, theme  # noqa: E402
 from fogtranslate.app import MainWindow  # noqa: E402
 from fogtranslate.config import Settings  # noqa: E402
 from fogtranslate.lines import ChatLine  # noqa: E402
@@ -357,7 +359,7 @@ def test_switching_to_an_unconfirmed_service_while_running_stops(app, monkeypatc
     class Quiet:
         def request(self, img):
             raise AssertionError("nothing may be sent")
-    monkeypatch.setattr(services, "make", lambda settings: Quiet())
+    monkeypatch.setattr(services, "make", lambda settings, service: Quiet())
     settings = Settings()
     settings["region"] = [0.8, 0.5, 0.15, 0.2]
     settings.session_keys["gemini"] = "k"
@@ -559,4 +561,41 @@ def test_no_cheap_model_left_stops_and_warns(app, monkeypatch, service, kind):
     assert win.running and len(notes) == 1
     win.running = False
     win.tray = None
+    win.close()
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.5])
+@pytest.mark.parametrize("code", list(i18n.LANGS))
+def test_the_service_page_fits_the_narrowest_window_in_every_language(app, windows_fonts, monkeypatch, code, scale):
+    """FTR-0013: the chosen model was cut off, and the page had to be scrolled sideways."""
+    monkeypatch.setattr(theme, "_scale", scale)
+    i18n.set_language(code)
+    s = Settings()
+    s["ui_language"] = code
+    win = MainWindow(s)
+    win.show()
+    win.tabs.setCurrentWidget(win.service_tab)
+
+    def settle():
+        for _ in range(5):
+            app.processEvents()
+    for width in (1100, 1):
+        for service in services.SERVICES:
+            _pick(win, service)
+            settle()
+            win.resize(theme.px(width), theme.px(720))
+            settle()
+            for box in (win.model, win.target):
+                option = QStyleOptionComboBox()
+                box.initStyleOption(option)
+                room = box.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
+                                                  QStyle.SubControl.SC_ComboBoxEditField, box).width()
+                if box.lineEdit() is not None:
+                    room = min(room, box.lineEdit().width() - 4)            # its own margins
+                assert box.fontMetrics().horizontalAdvance(box.currentText()) <= room, (width, service)
+            assert win.service_tab.horizontalScrollBar().maximum() == 0, (width, service)
+            places = [QRect(w.mapTo(win.service_tab.widget(), QPoint()), w.size())
+                      for w in (win.model, win.models_btn, win.target)]
+            assert not any(a.intersects(b) for n, a in enumerate(places) for b in places[n + 1:]), (width, service)
+            assert max(p.right() for p in places) < win.service_tab.viewport().width(), (width, service)
     win.close()

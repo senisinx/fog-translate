@@ -102,7 +102,7 @@ class RegionPicker(QWidget):
         box = geometry.from_relative(current, self.view) if current else None
         self.canvas = Canvas(picture, box, self._update_buttons)
         hint = QLabel(hint or tr("Drag a box around the whole chat – a little wider than the longest line, "
-                                 "including the scroll bar. Then click Save."))
+                                 "including the scroll bar. Leave a little room below the input line. Then click Save."))
         hint.setWordWrap(True)
         self.save_btn = QPushButton(tr("Save"), clicked=self.save)
         self.save_btn.setDefault(True)

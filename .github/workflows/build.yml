@@ -174,13 +174,19 @@ jobs:
       id-token: write      # only for the build-provenance attestation
       attestations: write
     steps:
-      # only the scripts of this job, no token left in the checkout
+      # only the scripts of this job and what they read (1.1: the version history for the notes), no token left in the checkout
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           persist-credentials: false
           sparse-checkout: |
+            HISTORY.md
+            HISTORY.de.md
+            fogtranslate/__init__.py
+            fogtranslate/whatsnew.py
+            tools/release_notes.py
             tools/release_downloads.py
             tools/release_checks.py
+            tools/release_out.py
             tools/release_answers.jq
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
@@ -193,7 +199,7 @@ jobs:
       #   and for "GitHub did not answer"; no answer, or one of another form (tools/release_answers.jq), stops the job here.
       #   Out from this very commit: nothing to do. From another one: main has new work under the old number – an error, or
       #   it would look as if that had come out. Only half there (gh makes a draft first and loads the files up): an error.
-      #   Nothing is ever deleted here.
+      #   Nothing is deleted here.
       # - Only a tested commit: tools/release_checks.py finds the run of tests.yml for the push of $GITHUB_SHA to main, waits
       #   for it while it is going and wants both jobs green.
       # - Never an older version: re-running an old run would bring back a release that was deleted, as the newest one. After
@@ -222,10 +228,9 @@ jobs:
           there=$(jq -r --arg tag "$tag" --arg setup "FogTranslate-Setup-$VERSION.exe" '[.[] | select(.tag_name == $tag)]
             | if length == 0 then "no" elif length > 1 or .[0].draft or .[0].prerelease then "half" else
                 [.[0].assets[] | select(.state == "uploaded") | .name] as $files
-                | if any($files[]; . == $setup) and any($files[]; . == ($setup + ".sha256"))
-                    and any($files[]; . == "downloads.json") then "whole" else "half" end end' <<< "$releases")
+                | if any($files[]; . == $setup) and any($files[]; . == ($setup + ".sha256")) then "whole" else "half" end end' <<< "$releases")
           if [ "$there" = half ]; then
-            echo "::error::$tag gibt es schon, aber nicht als fertiges Release (Entwurf, Vorabversion, doppelt oder ohne Setup, Prüfsumme und downloads.json) – nichts veröffentlicht, nichts gelöscht; von Hand: zuerst auf der Release-Seite ansehen. Entfernt werden darf nur ein Entwurf ohne Downloads, danach diesen Lauf neu starten; alles andere bleibt stehen (seine Downloadzahlen gingen sonst verloren), dann die Version erhöhen."
+            echo "::error::$tag gibt es schon, aber nicht als fertiges Release (Entwurf, Vorabversion, doppelt oder ohne Setup und Prüfsumme) – nichts veröffentlicht, nichts gelöscht; von Hand: zuerst auf der Release-Seite ansehen. Entfernt werden darf nur ein Entwurf ohne Downloads, danach diesen Lauf neu starten; alles andere bleibt stehen (seine Downloadzahlen gingen sonst verloren), dann die Version erhöhen."
             exit 1
           fi
           if [ "$there" = whole ]; then
@@ -269,10 +274,19 @@ jobs:
           tag="v$VERSION"
           # one JSON document, a list, every entry with the fields read here – anything else stops the job
           checked() { gh api "repos/$GH_REPO/$1" | jq -s --arg what "$2" -f "$GITHUB_WORKSPACE/tools/release_answers.jq"; }
-          # Deleting a release loses GitHub's download counts – downloads.json carries them on. A release that has the
-          # file must hand it over: a failure stops the job instead of losing counts.
+          # only a version with a smaller number is an older one: those are deleted below
+          older() {
+            [[ "$1" =~ ^v([0-9]+(\.[0-9]+){1,3})$ ]] || return 1
+            local v=${BASH_REMATCH[1]}
+            [ "$v" != "$VERSION" ] && [ "$(printf '%s\n%s\n' "$v" "$VERSION" | sort -V | tail -n 1)" = "$VERSION" ]
+          }
+          # Deleting a release loses GitHub's download counts – the last line of the new one's text carries them on, a
+          # comment nobody sees (up to 1.0: a file downloads.json, which people downloaded). A release that has neither, or
+          # does not hand it over, stops the job before anything is deleted.
           releases=$(checked "releases?per_page=100" releases)
           printf '%s\n' "$releases" > releases.json
+          # the version of the newest release ("" = none yet): the notes say what is new since
+          prev=$(jq -r '.[] | .tag_name | capture("^v(?<n>[0-9]+([.][0-9]+){1,3})$")? | .n' releases.json | sort -V | tail -n 1)
           mkdir kept
           with_file=$(jq -r '.[] | select(any(.assets[]; .name == "downloads.json")) | .tag_name' releases.json)
           for t in $with_file; do
@@ -280,7 +294,7 @@ jobs:
             gh release download "$t" --pattern downloads.json --output "kept/$t.json"
           done
           cd setup
-          total=$(python3 ../tools/release_downloads.py ../releases.json ../kept downloads.json "$tag")
+          total=$(python3 ../tools/release_downloads.py ../releases.json ../kept counts.md "$tag")
           [[ "$total" =~ ^[0-9]{1,13}$ ]]
           setup="FogTranslate-Setup-$VERSION.exe"
           [ -f "$setup" ]
@@ -288,10 +302,12 @@ jobs:
           sum=$(cut -d' ' -f1 "$setup.sha256")
           {
             printf 'Fog Translate %s, Commit %s\n\n' "$VERSION" "$GITHUB_SHA"
+            python3 ../tools/release_notes.py "$VERSION" "$prev"
             printf 'Download **%s**, run it, done (no admin rights needed). / Lade **%s**, starte es, fertig (keine Admin-Rechte nötig).\n\n' "$setup" "$setup"
             printf 'SHA-256: `%s`\n\n' "$sum"
-            printf 'Downloads of earlier versions (setup): %s – per version in downloads.json / Downloads früherer Versionen: %s – je Version in downloads.json\n\n' "$total" "$total"
-            printf 'Not signed: Windows SmartScreen asks on the first start (More info → Run anyway). / Nicht signiert: SmartScreen fragt beim ersten Start (Weitere Informationen → Trotzdem ausführen).\n'
+            printf 'Downloads of earlier versions (setup): %s / Downloads früherer Versionen: %s\n\n' "$total" "$total"
+            printf 'Not signed: Windows SmartScreen asks on the first start (More info → Run anyway). / Nicht signiert: SmartScreen fragt beim ersten Start (Weitere Informationen → Trotzdem ausführen).\n\n'
+            cat counts.md
           } > notes.md
           # once more, right before: this one gets --latest and would push out a version that is newer
           releases=$(checked "releases?per_page=100" releases)
@@ -300,5 +316,25 @@ jobs:
             echo "::error::Version $VERSION ist nicht neuer als das neueste Release v$newest – nichts veröffentlicht"
             exit 1
           fi
-          gh release create "$tag" "$setup" "$setup.sha256" downloads.json --target "$GITHUB_SHA" \
+          gh release create "$tag" "$setup" "$setup.sha256" --target "$GITHUB_SHA" \
             --title "Fog Translate $VERSION" --notes-file notes.md --latest
+          # Before an older one goes, once more: is this one out, its tag at this commit, with the two files made here? GitHub
+          # may need a moment to list it.
+          for wait in 5 15 0; do
+            checked "releases?per_page=100" releases > ../out.json
+            checked "git/matching-refs/tags/$tag" refs > ../refs.json
+            if python3 ../tools/release_out.py "$tag" "$GITHUB_SHA" ../out.json ../refs.json "$setup" "$setup.sha256"; then break; fi
+            if [ "$wait" = 0 ]; then
+              echo "::error::$tag ist nicht so erschienen, wie es sollte (siehe oben) – kein älteres Release gelöscht; von Hand: auf der Release-Seite ansehen"
+              exit 1
+            fi
+            sleep "$wait"
+          done
+          # Only the newest release stays, as in Fog Scout (the owner, 28.12.2026); the tags of the others stay as well. The
+          # list first into a variable: "for t in $(…)" goes on with nothing when the command fails.
+          tags=$(jq -r '.[].tag_name' ../out.json)
+          for t in $tags; do
+            if older "$t"; then
+              gh release delete "$t" --yes || echo "Konnte $t nicht entfernen"
+            fi
+          done

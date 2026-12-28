@@ -80,12 +80,14 @@ class NotSent(Exception):
 class TranslateError(Exception):
     """kind: key (no/invalid key), scope (the key may not do this), quota (rate limit), credit (none left), net (connection), refused, answer,
     model (unknown model), server (local service not running), busy (the service has a problem), dearer (only dearer
-    models left), store (Gemini takes no "do not store"), other."""
+    models left), store (Gemini takes no "do not store"), changed (another service was chosen: not sent), other."""
 
     def __init__(self, kind: str, detail: str = ""):
         super().__init__(kind)
         self.kind = kind
         self.detail = detail
+        self.cost_usd = 0.0              # what the service charged all the same (``answered``)
+        self.unanswered = False          # a picture went out for it and no answer came: it may have been charged, so it counts
 
 
 @dataclass
@@ -165,15 +167,19 @@ def answer_lines(text: str) -> list[ChatLine]:
 
 
 @contextmanager
-def answered():
+def answered(cost=lambda: 0.0):
     """Around taking an answer apart: the service has answered and charged, so an unexpected form is "answer" (counted,
-    ``engine.BILLED_ERRORS``) – never "other", which counts as nothing sent."""
+    ``engine.BILLED_ERRORS``) – never "other", which counts as nothing sent. ``cost``: what the answer says it cost; an
+    answer that cannot be used costs that much, too."""
     try:
         yield
-    except TranslateError:
-        raise
     except Exception as e:
-        raise TranslateError("answer", type(e).__name__) from None
+        error = e if isinstance(e, TranslateError) else TranslateError("answer", type(e).__name__)
+        try:
+            error.cost_usd = float(cost())
+        except Exception:                # its numbers are as odd as the rest
+            pass
+        raise error from None
 
 
 class Worker:
@@ -187,6 +193,11 @@ class Worker:
     @property
     def busy(self) -> bool:
         return self._busy.locked()
+
+    @property
+    def sent_at(self) -> float:
+        """When a picture last really went out – later than ``submit`` when another model had to step in."""
+        return getattr(self.translator, "sent_at", -1e9)
 
     def submit(self, img) -> bool:
         if not self._busy.acquire(blocking=False):
@@ -204,6 +215,7 @@ class Worker:
             except Exception as e:                   # never let the thread die silently
                 log.error("Übersetzung fehlgeschlagen: %s", where(e))
                 outcome = TranslateError("other", type(e).__name__)
+                outcome.unanswered = getattr(self.translator, "unanswered", False)
             finally:                                 # exactly one answer per request, whatever happened
                 try:
                     outcome.worker = self

@@ -12,6 +12,7 @@ open setting another one steps in for ``REST_S`` – of the same line, or of one
 from __future__ import annotations
 
 import logging
+import threading
 import time
 
 from .translate import Result, TranslateError
@@ -51,6 +52,10 @@ class Chooser:
         self._stand_in, self._clock = stand_in or {}, clock
         self._ranked: list[tuple[str, str]] = []             # the last list
         self._resting: dict[str, float] = {}                 # overloaded model → when it may be asked again
+        self.test = False                                    # of "Test service": it does not wait for others (``services.make``)
+        self.stopped = threading.Event()                     # set: no picture goes out any more (``Looper``: "Stop")
+        self.area = lambda: None                             # the chat area the pictures are of (``services.make``)
+        self.unanswered = False                              # no answer came to a picture of this request (``services.make``)
 
     def _candidates(self) -> list[tuple[str, str]]:
         try:
@@ -72,6 +77,15 @@ class Chooser:
         return [(f, m) for f, m in self._ranked if f in allowed and m not in self._resting and m not in tried]
 
     def request(self, img) -> Result:
+        self.unanswered, self.first = False, True            # ``first``: nothing of this request went out yet
+        self.pictured = self.area()
+        try:
+            return self._request(img)
+        except TranslateError as e:
+            e.unanswered = self.unanswered                   # whatever the last try ended with
+            raise
+
+    def _request(self, img) -> Result:
         now = self._clock()
         if any(t <= now for t in self._resting.values()):
             self._resting = {m: t for m, t in self._resting.items() if t > now}
@@ -117,7 +131,7 @@ class Chooser:
                 # a 400 can mean that a new model takes no such request: only its own family is tried then
                 odd = e.kind == "other" and e.detail == "400" and choosing
                 if e.kind != "model" and not odd:
-                    if e.kind not in ("key", "net", "server"):
+                    if e.kind not in ("key", "net", "server", "changed", "notice"):
                         self._use(model, translator)         # the model is there, only this request failed
                     raise
                 log.info("Model %s refused: %s (%s)", model, e.kind, e.detail or "-")

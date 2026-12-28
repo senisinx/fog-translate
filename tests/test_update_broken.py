@@ -26,7 +26,10 @@ HANDED: list = []                                  # what the updater gave the l
 def update(folder):
     """The two clicks: (state, reason) of ``apply`` – or of ``check`` when it finds nothing to install."""
     c = up.check(str(folder))
-    if c.state != "behind":
+    if c.state in ("in the way", "git", "unfit"):         # not offered: a click that came before has to do no harm either
+        assert not c.commit
+        c.commit = git(folder, "rev-parse", "refs/remotes/origin/main").stdout.strip()
+    elif c.state != "behind":
         return c.state, ""
     r = up.apply(str(folder), c.commit)
     return r.state, r.reason
@@ -295,7 +298,8 @@ def test_a_file_git_says_nothing_about_is_not_whole_either(folder, monkeypatch, 
     cut_off(folder, monkeypatch, lambda: ((folder / "gone.py").unlink(), put(folder, "aaa.py", text)))
 
     def silent(root, *args, **kw):
-        return (1, b"") if args[0] == fails and args[-1].endswith("aaa.py") else real(root, *args, **kw)
+        asked = args[-1].endswith("aaa.py") or b"aaa.py" in kw.get("data", b"") and "--batch" in args[1]
+        return (1, b"") if args[0] == fails and asked else real(root, *args, **kw)
     with monkeypatch.context() as m:
         m.setattr(up, "_run", silent)
         assert up.repair(str(folder)) == "broken" and (folder / "aaa.py").read_bytes() == text

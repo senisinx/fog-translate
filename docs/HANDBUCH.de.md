@@ -88,11 +88,17 @@ Schriften am zuverlässigsten, braucht aber länger.
 | **Claude** (Anthropic) | API-Key von https://console.anthropic.com | je Anfrage grob 0,5–1 Cent (Opus), Haiku ein Bruchteil | gehen an Anthropic |
 | **Gemini** (Google) | API-Key von https://aistudio.google.com/apikey aus einem Google-Projekt mit [aktivierter Abrechnung](https://aistudio.google.com/billing); ab 18 Jahren | je Anfrage meist unter 1 Cent (Flash) | gehen an Google |
 | **ChatGPT** (OpenAI, seit 0.14) | API-Key mit Guthaben von https://platform.openai.com/api-keys – ein ChatGPT-Abo enthält die API nicht | je Anfrage ein Bruchteil eines Cents (GPT Luna) | gehen an OpenAI |
-| **Ollama** (lokal) | [Ollama](https://ollama.com) + Bildmodell, z. B. `ollama pull qwen2.5vl:7b` (≈ 6 GB, Grafikkarte ≥ 8 GB) oder `gemma3:4b` | gratis | bleiben auf dem PC |
+| **Ollama** (lokal) | [Ollama](https://ollama.com) + Bildmodell, z. B. `ollama pull qwen2.5vl:7b` (6,0 GB Download, Grafikkarte ≥ 8 GB) oder `gemma3:4b` (3,4 GB) | gratis | bleiben auf dem PC |
 
 Bei Ollama spricht das Programm nur mit `127.0.0.1` (Port einstellbar, Standard 11434), auch an einem
 eingestellten Proxy vorbei – das Bild verlässt den PC nicht. „Modelle laden“
 füllt die Liste mit den installierten Modellen; Cloud-Modelle von Ollama werden dabei ausgelassen.
+
+Der Einrichtungs-Assistent sagt, wie weit Ollama ist und was als Nächstes kommt (seit 1.1): Antwortet es nicht, den Link zu
+ollama.com; fehlt noch ein Bildmodell, den Befehl zum Kopieren (Downloads: `qwen2.5vl:7b` 6,0 GB, `gemma3:12b` 8,2 GB,
+`qwen2.5vl:3b` 3,2 GB, `gemma3:4b` 3,4 GB); danach den Namen des gefundenen Modells. „Erneut prüfen“ sieht noch einmal nach.
+Kann das eingestellte Modell keine Bilder lesen, stellt ein Klick auf „Automatisch“ um.
+Fog Translate selbst lädt, installiert und startet dabei nichts, und das Nachsehen zählt nicht als Anfrage.
 
 Seit 0.12 spricht das Programm Claude direkt an (ohne das Anthropic-SDK): 16 Pakete weniger, schnellerer Start.
 Schreiben alle gleichzeitig, gehen mehrere Chat-Bilder in einer Anfrage in Spalten nebeneinander statt in einer
@@ -101,7 +107,7 @@ langen Reihe – so bleibt die Schrift lesbar groß. „Dienst testen“ zählt 
 Seit 0.16 (aus Fog Scout übernommen): Ein zweiter Start – etwa ein Klick auf die Verknüpfung, während das Programm im
 Infobereich läuft – zeigt das vorhandene Fenster, statt ein zweites Programm zu öffnen. Ist `settings.json` gerade
 von einem anderen Programm gesperrt, wird sie nicht mehr mit Standardwerten überschrieben; eine beschädigte bleibt
-als `settings.json.broken` erhalten. In schmalen Fenstern lassen sich „Dienst“ und „Optionen“ seitlich scrollen.
+als `settings.json.broken` erhalten. In schmalen Fenstern stehen auf „Dienst“ Modell und Zielsprache untereinander; „Optionen“ lässt sich seitlich scrollen.
 
 Seit 1.0 sendet das Programm nur noch, wenn der Chat wirklich offen ist. Vorher hielt es in der Runde oft Perk-Symbole
 für Schrift, verbrauchte damit Anfragen und machte danach Pause, gerade wenn der Chat aufging. Jetzt erkennt es die
@@ -109,6 +115,13 @@ Eingabezeile des Chats und auf Monitoren breiter als 16:9 auch den schwarzen Ran
 Zeile liegt, lernt es beim ersten gelesenen Chat; bis dahin arbeitet es wie zuvor, nur mit schwarzem Rand sendet es
 nichts. Der Rahmen sollte deshalb die Zeile „Enter text…“ mit einschließen. Gespeichert werden nur vier Zahlen je Ort,
 nie ein Bild. Nach „Chat-Bereich markieren“ oder bei anderer Fenstergröße lernt es neu.
+
+Seit 1.1 vergisst neues Markieren die gelernten Orte immer, auch bei gleichem Rahmen. Und Schrift, die einige
+Sekunden still steht, geht auch ohne Zeile hinaus, solange der schmale Streifen neben dem 16:9-Bild beleuchtet ist
+(das Zeichen, dass keine Runde läuft) – ein solcher Versuch höchstens alle 30 Sekunden. Das hilft auf Monitoren breiter
+als 16:9, deren markierter Bereich bis zu diesem Streifen reicht; auf 16:9, in einer sehr dunklen Lobby oder mit einem
+Rahmen neben dem Streifen wartet solche Schrift weiterhin bis zu 15 Minuten. Vorher konnten Nachrichten immer so lange
+warten, wenn die Eingabezeile knapp am Rand des Rahmens lag. Lass beim Markieren unter der Eingabezeile etwas Platz.
 
 ## Installieren
 
@@ -127,12 +140,14 @@ Sprache (Übersetzungen zur Orientierung; maßgeblich ist der englische Text in 
    geprüft).
 3. Beim ersten Start führt der **Einrichtungs-Assistent** durch Dienst, API-Key (mit Test) und Hinweis – später
    jederzeit über „Einrichtungs-Assistent“. Der Key wird nie im Installer abgefragt, sondern im Programm und dort sofort
-   verschlüsselt gespeichert.
+   verschlüsselt gespeichert. Solange der Assistent offen ist, lässt sich das Hauptfenster nicht bedienen.
 4. DBD öffnen (Lobby mit sichtbarem Chat), **Chat-Bereich markieren**: das Programm zeigt ein Standbild des Spiels – Rahmen um
    den ganzen Chat ziehen (etwas breiter als die längste Zeile), **Speichern** – danach startet es von selbst (sonst **Start**).
 
 Test ohne Spiel: `.venv\Scripts\python -m fogtranslate --test chat.png [--service gemini]` übersetzt einen
-Bildausschnitt einmal. Keys gehen auch über `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` bzw. `OPENAI_API_KEY`.
+Bildausschnitt einmal. Dafür
+gelten dieselben Regeln wie für „Dienst testen“: Der Hinweis muss im Programm bestätigt sein, der Test zählt zum Tageslimit,
+und Fog Translate darf dabei nicht laufen. Lassen sich die Einstellungen nicht speichern, wird nichts gesendet. Keys gehen auch über `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` bzw. `OPENAI_API_KEY`.
 
 **Welchen Stand du bekommst:** Ein **Release** ist eine fertige Version mit Setup und Prüfsumme – das Richtige für
 fast alle. Es entsteht nur von Hand, aus `main`, und erst wenn die Tests für genau diesen Stand grün sind. Der Zweig
@@ -154,7 +169,7 @@ Ordner auf `main`.
   gespeicherter Key wird dabei übernommen (Enter im Feld speichert ihn auch).
 - **Zielsprache:** Deutsch, Englisch, Französisch, Spanisch, Italienisch, Portugiesisch, Polnisch, Russisch,
   Türkisch, Niederländisch, Chinesisch (vereinfacht), Japanisch, Koreanisch. Gelesen wird jede Sprache und Schrift.
-- **Dienst testen** prüft Key, Modell und Dienst mit einem erfundenen Beispiel-Chat und zeigt die Antwortzeit.
+- **Dienst testen** prüft Key, Modell und Dienst mit einem erfundenen Beispiel-Chat und zeigt die Antwortzeit. Am Tageslimit schickt der Test nichts.
 - **Overlay:** Schriftgröße und Anzeigedauer unter „Optionen“; **Vorschau** zeigt für ein paar Sekunden eine
   Beispiel-Übersetzung an der Stelle, an der die echten erscheinen (ohne Spiel in der Bildschirmmitte) – auch
   beim Ändern der Schriftgröße. Dafür wird nichts gelesen oder gesendet. Die Übersetzungen stehen
@@ -198,6 +213,12 @@ oben in der Statuszeile; gibt es nichts Neues, zeigt auch der Knopf kurz „Aktu
   einmal, startet das Setup und beendet das Programm; das Setup wartet darauf, installiert ohne Fragen und startet
   die neue Version. Bricht es ab, startet die alte wieder. Benutzt ein anderes Programm gerade eine
   Programmdatei, bricht das Setup ab, bevor es etwas ändert (seit 0.16).
+
+Seit 1.1 zeigt das Fenster nach einem Update, was seit der vorher benutzten Version neu ist, in der Sprache des
+Fensters – bei jedem Start, bis du auf **Schließen** klickst. Es wartet, solange Dead by Daylight läuft, ein Bereich markiert wird oder der
+Assistent offen ist. Die Texte bringt das Programm mit ([`HISTORY.de.md`](../HISTORY.de.md)), geladen wird dafür nichts.
+Nach einer Version vor 1.1 lässt sich nur erkennen, ob schon 1.0 die Einstellungen gespeichert hat: Dann steht dort „Neu
+seit 1.0“, sonst „Neu seit 0.16“, auch nach einer älteren.
 
 ## Wenn etwas nicht stimmt
 

@@ -6,6 +6,7 @@ read pictures (a vision model such as qwen2.5vl or gemma3); the user pulls it wi
 from __future__ import annotations
 
 import base64
+from typing import NamedTuple
 
 from . import http
 from .translate import SCHEMA, SYSTEM, Result, TranslateError, answer_lines, answered, instruction, png_bytes
@@ -15,6 +16,7 @@ HOST = "127.0.0.1"
 DEFAULT_PORT = 11434
 DEFAULT_MODEL = "qwen2.5vl:7b"
 SUGGESTED = ("qwen2.5vl:7b", "gemma3:12b", "qwen2.5vl:3b", "gemma3:4b")
+DOWNLOAD_GB = {"qwen2.5vl:7b": 6.0, "qwen2.5vl:3b": 3.2, "gemma3:12b": 8.2, "gemma3:4b": 3.4}      # ollama.com, 28.12.2026
 TIMEOUT_S = 180.0                 # the first request loads the model
 _MODEL_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-._:/")
 
@@ -30,23 +32,48 @@ def base_url(port: int) -> str:
     return "http://%s:%d" % (HOST, port)
 
 
-def _pulled(port: int, get) -> list[dict]:
-    """The models in the local Ollama; TranslateError("server") if it does not run. Models that Ollama passes on
-    to a server ("…-cloud") are left out: the picture must not leave the PC."""
+def _passed_on(m: dict) -> bool:
+    """Ollama only passes this model on to a server ("…-cloud"): the picture must not leave the PC."""
+    return bool(m.get("remote_host") or m.get("remote_model") or m["name"].lower().endswith("cloud"))
+
+
+def _listed(port: int, get) -> list[dict]:
+    """All models in the local Ollama; TranslateError("server") if it does not run."""
     try:
         status, data = get("GET", base_url(port) + "/api/tags", None, None, 5.0)
     except http.NetError as e:
         raise TranslateError("server", str(e)) from None
-    if status != 200:
+    if status != 200 or "models" not in data:            # … or another program answers on this port
         raise TranslateError("server", str(status))
-    return [m for m in data.get("models") or [] if isinstance(m, dict) and valid_model(str(m.get("name", "")))
-            and not (m.get("remote_host") or m.get("remote_model") or m["name"].endswith("cloud"))]
+    return [m for m in data.get("models") or [] if isinstance(m, dict) and valid_model(str(m.get("name", "")))]
+
+
+def _pulled(port: int, get) -> list[dict]:
+    """… without those it passes on."""
+    return [m for m in _listed(port, get) if not _passed_on(m)]
+
+
+def _full_name(name: str) -> str:
+    """As Ollama lists it: what is typed may leave out the tag or name the library."""
+    name = name.lower().removeprefix("registry.ollama.ai/").removeprefix("library/")
+    return name if ":" in name.rsplit("/", 1)[-1] else name + ":latest"
+
+
+def only_here(model: str, port: int, get=http.request) -> None:
+    """Before a picture goes to ``model``, however it was chosen: TranslateError("model") unless it is on this PC."""
+    found = [] if _passed_on({"name": model}) else [m for m in _listed(port, get) if _full_name(m["name"]) == _full_name(model)]
+    if not found or any(map(_passed_on, found)):
+        raise TranslateError("model", model)
 
 
 def available(port: int = DEFAULT_PORT, ask=http.request) -> list[dict]:
     """The pulled models that read pictures; TranslateError("server")."""
+    return _reading_pictures(_pulled(port, ask), port, ask)
+
+
+def _reading_pictures(pulled: list[dict], port: int, ask) -> list[dict]:
     found = []
-    for m in _pulled(port, ask):
+    for m in pulled:
         caps = m.get("capabilities")
         if not isinstance(caps, list):                   # an older Ollama says it only model by model
             try:
@@ -67,6 +94,31 @@ def rank(found: list[dict], wanted: str) -> list[tuple[str, str]]:
 
 def offline(wanted: str) -> list[tuple[str, str]]:
     return []
+
+
+class Look(NamedTuple):
+    """How far the setup is: ``kind`` "server" (no answer), "model" (none that reads pictures), "text" (``model``, the one
+    set in the program, reads none) or "ready" (``model``)."""
+    kind: str
+    model: str = ""
+
+
+def look(port: int, wanted: str, ask=http.request) -> Look:
+    """For the setup assistant: is there anything left to do before ``wanted`` (a model or automatic) can read a
+    picture? Asks Ollama for its models only; blocking – call it from a thread."""
+    try:
+        pulled = _pulled(port, ask)
+    except TranslateError:
+        return Look("server")
+    found = _reading_pictures(pulled, port, ask)
+    names = [m["id"] for m in found]
+    if wanted in names:
+        return Look("ready", wanted)
+    if wanted in [m["name"] for m in pulled]:                # it is asked first, whatever else is there
+        return Look("text", wanted)
+    if not names:
+        return Look("model")
+    return Look("ready", rank(found, wanted)[0][1])
 
 
 def installed_models(port: int = DEFAULT_PORT, get=http.request) -> list[str]:

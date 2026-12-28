@@ -166,7 +166,7 @@ class Translator:
             break
         if status != 200:
             raise _error(status, data)
-        with answered():
+        with answered(lambda: cost_usd(self.model, data.get("usage"))):
             if data.get("stop_reason") == "refusal":
                 raise TranslateError("refused")
             if data.get("stop_reason") == "schema_enforcement_failed":     # the 5.6 models say so themselves

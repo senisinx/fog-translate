@@ -28,18 +28,21 @@ Jeder dieser Dienste sieht dabei, wie bei jeder Internetverbindung, deine IP-Adr
 
 Einstellungen, Keys und Logs liegen in `%LOCALAPPDATA%\FogTranslate`:
 
-- **`settings.json`**: deine Einstellungen, der markierte Bereich und die gelernte Stelle der Chat-Eingabezeile (nur Zahlen), deine Bestätigungen, die Zahl der Anfragen je Tag (laufender Monat) und die geschätzten Kosten je Monat (höchstens zwölf Monate).
+- **`settings.json`**: deine Einstellungen, der markierte Bereich und die gelernte Stelle der Chat-Eingabezeile (nur Zahlen), deine Bestätigungen, die Version, deren Neuigkeiten du zuletzt geschlossen hast (seit 1.1), die Zahl der Anfragen je Tag (laufender Monat) und die geschätzten Kosten je Monat (höchstens zwölf Monate).
 - **API-Keys** stehen in dieser Datei nur verschlüsselt mit der Windows-Datenschutz-API (DPAPI, an dein Windows-Konto gebunden). Ist sie nicht verfügbar, gilt der Key nur bis zum Beenden und wird nicht gespeichert. Einen Key aus `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` oder `OPENAI_API_KEY` liest das Programm nur, es speichert ihn nicht.
 - **`fogtranslate.log`**: Zeiten, Programmversion, Dienst und Modell, Lage des Spielfensters, Zahl der gelesenen Nachrichten und Fehler. Keine Chat-Texte, keine Spielernamen, keine Keys. Fehlermeldungen können Dateipfade und damit deinen Windows-Benutzernamen enthalten: sieh das Log durch, bevor du es weitergibst.
 - **`crash.txt`**: nur nach einem Absturz gefüllt, mit den Stellen im Programmcode.
 - **`settings.json.broken`**: eine Kopie, falls die Einstellungen einmal nicht lesbar waren.
+- **`settings.lock`** (seit 1.1): eine leere Datei, damit nur ein Fog Translate zugleich die Einstellungen schreibt. Sie bleibt liegen.
 - **`update\`**: das geladene Setup, bis es beim nächsten Start gelöscht wird.
 
 Nur bei einer Installation mit `git clone` oder als ZIP (Start über `start.bat`) liegen dazu im Programmordner, ohne dass etwas davon gesendet wird:
 
 - **`.git\fogtranslate-update.json`** (Merker): nur während eines Updates und nach einem abgebrochenen, bis der Ordner wieder ganz ist. Darin stehen die alte und die neue Version (Commit-IDs) und die Namen von Dateien und Ordnern, die das Update neu bringt: welche davon schon da waren und welche Ordner noch fehlten. Keine Inhalte.
-- **`.git\fogtranslate.lock`** (als ZIP: `.venv\fogtranslate.lock`): eine leere Datei, damit nur ein Update oder eine Paket-Installation zugleich läuft. Sie bleibt liegen.
-- **Zwischendateien des Updates**: `.git\index.lock` (die Sperre von git, mit dem Text „Fog Translate update“), `.git\fogtranslate-git.run` (leer), `.git\fogtranslate-index` mit den Endungen `.lock`, `.mark` und `.file` (eine Kopie der Dateiliste von git und kurz eine einzelne Programmdatei) und `.git\fogtranslate-update.json.tmp`. Sie verschwinden mit dem Ende des Updates, nach einem Abbruch meist beim nächsten Start oder Update.
+- **`.git\fogtranslate.lock`** und **`.venv\fogtranslate.lock`** (als ZIP nur die zweite): leere Dateien, damit nur ein Update oder eine Paket-Installation zugleich läuft. Sie bleiben liegen.
+- **`.venv\requirements.sha256`**: die Prüfsumme der installierten Paketliste, während der Installation mit der Endung `.new`. Die Datei mit `.new` kann nach einem Abbruch oder bei gesperrter Datei liegen bleiben, bis wieder Pakete installiert werden.
+- **`.git\fogtranslate-repair.py`**: eine Kopie des Updaters, mit der `start.bat` ein abgebrochenes Update zurücknimmt. Sie verschwindet normalerweise zusammen mit dem Merker. Bricht das Update ab oder ist die Datei gerade gesperrt, kann sie bis zum nächsten Update liegen bleiben.
+- **Zwischendateien des Updates**: `.git\index.lock` (die Sperre von git, mit dem Text „Fog Translate update“), `.git\fogtranslate-git.run` (leer), `.git\fogtranslate-index` mit den Endungen `.lock`, `.mark` und `.file` (eine Kopie der Dateiliste von git und kurz eine einzelne Programmdatei) und `.git\fogtranslate-update.json.tmp`. Sie verschwinden normalerweise mit dem Ende des Updates. Nach einem Abbruch oder bei gesperrter Datei können sie liegen bleiben, meist bis zum nächsten Start oder Update.
 
 **Nie gespeichert** werden Bilder des Chats, Nachrichten, Namen und Übersetzungen. Sie sind nur im Arbeitsspeicher und mit dem Beenden weg.
 
@@ -90,18 +93,21 @@ As with every internet connection, each of these services sees your IP address. 
 
 Settings, keys and logs are in `%LOCALAPPDATA%\FogTranslate`:
 
-- **`settings.json`**: your settings, the marked area and the learnt place of the chat's entry line (numbers only), your confirmations, the number of requests per day (current month) and the estimated cost per month (twelve months at most).
+- **`settings.json`**: your settings, the marked area and the learnt place of the chat's entry line (numbers only), your confirmations, the version whose news you closed last (since 1.1), the number of requests per day (current month) and the estimated cost per month (twelve months at most).
 - **API keys** are in this file only encrypted with the Windows Data Protection API (DPAPI, bound to your Windows account). When it is not available, a key only lasts until you quit and is not stored. A key from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY` is only read, never stored.
 - **`fogtranslate.log`**: times, program version, service and model, position of the game window, number of messages read, and errors. No chat texts, no player names, no keys. Error messages can contain file paths and with them your Windows user name: look through the log before you pass it on.
 - **`crash.txt`**: filled only after a crash, with the places in the program code.
 - **`settings.json.broken`**: a copy, if the settings could not be read once.
+- **`settings.lock`** (since 1.1): an empty file, so that only one Fog Translate writes the settings at a time. It stays.
 - **`update\`**: the downloaded setup, until it is deleted at the next start.
 
 Only with an installation by `git clone` or from the ZIP (started with `start.bat`) there are also these in the program folder; nothing of them is sent:
 
 - **`.git\fogtranslate-update.json`** (note): only during an update and after one that broke off, until the folder is whole again. It holds the old and the new version (commit ids) and the names of files and folders the update brings: which of them were there already and which folders were missing. No contents.
-- **`.git\fogtranslate.lock`** (ZIP: `.venv\fogtranslate.lock`): an empty file, so that only one update or installation of packages runs at a time. It stays.
-- **Files in between of the update**: `.git\index.lock` (git's lock, with the text "Fog Translate update"), `.git\fogtranslate-git.run` (empty), `.git\fogtranslate-index` with the endings `.lock`, `.mark` and `.file` (a copy of git's list of files and, for a moment, a single program file) and `.git\fogtranslate-update.json.tmp`. They go when the update ends, after one that broke off mostly at the next start or update.
+- **`.git\fogtranslate.lock`** and **`.venv\fogtranslate.lock`** (ZIP: only the second): empty files, so that only one update or installation of packages runs at a time. They stay.
+- **`.venv\requirements.sha256`**: the checksum of the installed list of packages, with the ending `.new` during the installation. The file with `.new` can stay after an installation that broke off, or when it is locked, until packages are installed again.
+- **`.git\fogtranslate-repair.py`**: a copy of the updater, with which `start.bat` takes back an update that broke off. It normally goes together with the note. If the update breaks off or the file is locked just then, it can stay until the next update.
+- **Files in between of the update**: `.git\index.lock` (git's lock, with the text "Fog Translate update"), `.git\fogtranslate-git.run` (empty), `.git\fogtranslate-index` with the endings `.lock`, `.mark` and `.file` (a copy of git's list of files and, for a moment, a single program file) and `.git\fogtranslate-update.json.tmp`. They normally go when the update ends. After one that broke off, or when a file is locked, they can stay, mostly until the next start or update.
 
 **Never stored** are pictures of the chat, messages, names and translations. They are in memory only and gone when you quit.
 
