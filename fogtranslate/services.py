@@ -106,6 +106,16 @@ def _only_while_chosen(settings, service: str, send):
     return call
 
 
+def _only_while_confirmed(settings, service: str, send):
+    """``send`` until the user takes the confirmation back: it holds for what is already under way, too."""
+    def call(*args, **kwargs):
+        _confirmed(settings, service)
+        if service in settings.withdrawn:
+            raise TranslateError("notice")           # never sent, so never counted
+        return send(*args, **kwargs)
+    return call
+
+
 def model_choices(service: str) -> list[tuple[str, str]]:
     """(id, label) always offered in the model list; the window adds what ``list_models`` finds."""
     rest = [(m, m) for m in ollama.SUGGESTED] if service == "ollama" else list(MODULES[service].CHOICES.items())
@@ -120,6 +130,8 @@ def list_models(settings, service: str):
             return [(n, n) for n in ollama.installed_models(int(settings["ollama_port"]))]
         _confirmed(settings, service)
         get = _only_while_kept(settings, service, MODULES[service].GET)     # before the key is read
+        if service in CONFIRMED_AS:
+            get = _only_while_confirmed(settings, service, get)
         key = settings.api_key(service)
         if not key:
             return TranslateError("key")
@@ -155,7 +167,9 @@ def make(settings):
         return module.POST(*args, **kwargs)
     get, post = (_only_while_kept(settings, service, send)       # before the key is read
                  for send in (module.GET, noted if service in SERVICE_GAP_S else module.POST))
-    post = _only_while_chosen(settings, service, post)
+    post = _only_while_confirmed(settings, service, _only_while_chosen(settings, service, post))
+    if service in CONFIRMED_AS:
+        get = _only_while_confirmed(settings, service, get)
     key = settings.api_key(service)
     if not key:
         raise TranslateError("key")

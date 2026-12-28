@@ -719,6 +719,7 @@ class MainWindow(UpdateFlow, QWidget):
         """Model list, key row and notice for the chosen service."""
         s = self.settings
         service = s["service"]
+        self._shown_service = service                      # what the page says belongs to this one, whatever is chosen later
         self._filling = True
         self.model.clear()
         for mid, text in services.model_choices(service):
@@ -798,7 +799,7 @@ class MainWindow(UpdateFlow, QWidget):
         if getattr(self, "_filling", False):
             return
         s = self.settings
-        service = s["service"]
+        service = self._shown_service                      # the assistant may have chosen another one meanwhile
         s["target"] = self.target.currentData()
         model = self._model_text()
         if services.valid_model(service, model):
@@ -852,7 +853,7 @@ class MainWindow(UpdateFlow, QWidget):
 
     def _save_key(self):
         text = clean_key(self.key.text())
-        service = self.settings["service"]
+        service = self._shown_service                      # the one it was typed for
         if not text or not services.is_cloud(service):
             return
         self.settings.set_api_key(service, text)

@@ -170,6 +170,7 @@ class SetupWizard(QWidget):
         box.addWidget(self.key_help)
         row = QHBoxLayout()
         self.key = QLineEdit()
+        self._key_for = ""                            # the service whose page is shown
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.setPlaceholderText(tr("Paste your API key"))
         self.test_btn = QPushButton(tr("Test"), clicked=self.test)
@@ -236,6 +237,9 @@ class SetupWizard(QWidget):
                 "<code>ollama pull %s</code>" % (ollama.DEFAULT_MODEL if models.is_open(self.settings["ollama_model"])
                                                   else self.settings["ollama_model"])))
             self.notice.setText(tr("Nothing leaves your PC with Ollama."))
+        if self._key_for != service:                  # a key typed for one service never goes to another
+            self.key.clear()
+        self._key_for = service
         self._key_placeholder(service)
         self.key.setVisible(cloud)
         self.accept.setText(tr(services.ACCEPT.get(service, "I understand")))
