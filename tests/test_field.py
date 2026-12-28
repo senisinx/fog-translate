@@ -384,6 +384,65 @@ def test_steady_text_in_a_match_never_goes_out(card):
     assert p.look(img, 200) == 0
 
 
+def beside(rows, more=0):
+    """A match with another program's card over so many rows of the strip beside the picture (and ``more`` pixels)."""
+    img = menu(1, black=True)
+    (x0, x1), _inside = field.gap_strip(AREA, WINDOW)
+    img[:rows, x0:x1] = 28
+    img[rows, x0:x0 + more] = 28
+    return img
+
+
+def test_the_strip_must_be_lit_all_the_time():
+    """A card that grows for one look: the seconds before, when it covered little, do not count."""
+    p = Play([ELSEWHERE])
+    strips = field.gap_strip(AREA, WINDOW)
+    assert not field.gap_black(beside(100), strips) and field.gap_lit(beside(204), strips)
+    for _ in range(5):
+        assert p.look(beside(100), 20) == 0
+        assert p.look(beside(204), 1) == 0
+
+
+def test_a_strip_lit_by_exactly_half_is_not_lit():
+    img, strips = beside(203, 9), field.gap_strip(AREA, WINDOW)
+    x0, x1 = strips[0]
+    assert np.count_nonzero(img[:, x0:x1, 0]) * 2 == img.shape[0] * (x1 - x0)
+    assert not field.gap_lit(img, strips)
+    assert Play([ELSEWHERE]).look(img, 100) == 0
+
+
+@pytest.mark.parametrize("between", ["blank", "scene", "covered", "no game", "background", "window", "line", "stopped"])
+def test_the_steady_time_starts_over_after_an_interruption(between):
+    p = Play([ELSEWHERE])
+    if between == "line":
+        p = Play([ELSEWHERE, RESULT])
+    game = SimpleNamespace(client=GAME.client, minimized=False, hwnd=1)
+    p.game = game
+    img = cut_off(2)
+    assert p.look(img, 8) == 0                                  # 3.5 seconds
+    if between == "blank":
+        p.look(cut_off(0), 20)
+    elif between == "scene":
+        noise = np.random.default_rng(3).integers(0, 2, img.shape[:2] + (1,)) * np.array([230] * 3)
+        assert p.look(noise.astype(np.uint8), 20) == 0 and not p.e.gate.stats["chat"]
+    elif between == "line":
+        p.look(chat(0), 20)
+    elif between == "window":
+        p.game = SimpleNamespace(client=GAME.client, minimized=False, hwnd=2)
+    elif between == "stopped":
+        p.t += 10
+        p.e.starting(p.worker)
+    else:
+        p.s["read_background"] = between != "background"
+        for _ in range(20):
+            p.e.look(None if between == "no game" else game, between != "background", lambda box: img,
+                     lambda *a: between != "covered")
+            p.t += 0.5
+        p.s["read_background"] = True
+    assert p.look(img, 8) == 0
+    assert p.look(img, 2) == 1
+
+
 def test_a_match_that_cannot_be_told_from_a_menu_waits_as_before():
     """A dark picture beside the black strip, and a 16:9 screen without one."""
     p = Play([ELSEWHERE])

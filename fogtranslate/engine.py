@@ -119,8 +119,8 @@ class Engine:
         self._searched = -1e9        # when the entry line was last searched
         self._no_line = GONE_LOOKS   # looks in a row without an entry line at a known place
         self._lost = 0.0             # seconds with text but without an entry line since one was last seen
-        self._held = None            # text held back for want of the entry line …
-        self._held_s = 0.0           # … seconds it has been the same
+        self._held = None            # text without the entry line, beside a lit strip …
+        self._held_s = 0.0           # … seconds it has been the same at every look
         self._steady_at = -1e9       # when such text last went out
         self._looked = None          # when the last look was
         self._where = None           # (field.area_key, window height) of the last look
@@ -144,6 +144,7 @@ class Engine:
         ``read_background`` must be on as well. ``stopped``: the look thread was, so it changes nothing any more."""
         if stopped():
             return
+        held, self._held = self._held, None      # a look that does not get as far as ``_read`` ends the steady time
         if self.settings["region"] is None:
             self.status = "no_region"
             self._chat_gone()
@@ -155,6 +156,7 @@ class Engine:
         window = getattr(game, "hwnd", None)
         if self._window not in (None, window):
             self._forget()                   # started again: the chat of the session before is over
+            held = None
         self._window = window
         box = self.region_on_screen(game)
         if not in_front and not self.settings["read_background"]:
@@ -181,6 +183,7 @@ class Engine:
             self._ref = None
         if self.status in ("idle", "no_game", "background", "covered", "no_region"):
             self.status = "error" if self.error and self.clock() < self._not_before else "watching"      # it still holds
+        self._held = held
         fired, line = self._read(img, box, game)
         if fired is None:                    # a match, or text that is not the chat: nothing new is kept or sent
             self._gone += 1
@@ -284,6 +287,7 @@ class Engine:
         if place is not None:
             self._line_opened(t)
             self._spot, self._lost, self._no_line = None, 0.0, 0
+            self._held = None
             return self.gate.look(img, field.text_box(place, img.shape)), True
         self._no_line += 1
         if self._spot is not None and ((gap and field.across(self._spot, strips)) or not field.there(img, self._spot)):
@@ -299,6 +303,12 @@ class Engine:
             if fired and self._spot is None:
                 self._search(img, None, t)
             return fired, False
+        if self._spot is not None or not self.gate.stats["chat"] or not field.gap_lit(img, strips):
+            self._held = None                # steady only counts in a row, and only while the strip is lit (no match)
+        elif differs(self._held, self.gate.last_mask):
+            self._held, self._held_s = self.gate.last_mask, 0.0
+        else:
+            self._held_s += passed
         if self.gate.stats["waiting"] or fired:      # new text, but the chat is not where it was
             self._lost += passed
         if not fired:
@@ -308,11 +318,7 @@ class Engine:
             return True, False
         if t - self._searched >= SEARCH_S:
             self._search(img, known, t)
-        if differs(self._held, self.gate.last_mask):
-            self._held, self._held_s = self.gate.last_mask, 0.0
-        else:
-            self._held_s += passed
-        steady = self._held_s >= STEADY_S and t - self._steady_at >= STEADY_AGAIN_S and field.gap_lit(img, strips)
+        steady = self._held is not None and self._held_s >= STEADY_S and t - self._steady_at >= STEADY_AGAIN_S
         if self._spot is None and (steady or self._lost >= LOST_S) and self._can_send(t):
             self._steady_at = t
             self._lost = min(self._lost, LOST_S - LOST_AGAIN_S)
@@ -533,6 +539,7 @@ class Engine:
             self._blocked = self._pauses.pop(self._service, -1e9)
             self._not_before = max(self._not_before, self._blocked)
         self._waits = self._stale = False
+        self._held = None
         self.status, self.error = "starting", ""
 
     @_locked
