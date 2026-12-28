@@ -45,6 +45,8 @@ def _lock_the_network():
             address = args[-1]                             # sendto(data, [flags,] address)
             if self.family in (socket.AF_INET, socket.AF_INET6):
                 _only_this_pc(name, address[0])
+                if address[1] == 11434:                    # never the Ollama that may run on this PC: as if there were none
+                    raise ConnectionRefusedError("no Ollama in tests")
             return real(self, *args)
         setattr(socket.socket, name, call)
 

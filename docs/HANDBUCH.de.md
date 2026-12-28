@@ -88,11 +88,17 @@ Schriften am zuverlässigsten, braucht aber länger.
 | **Claude** (Anthropic) | API-Key von https://console.anthropic.com | je Anfrage grob 0,5–1 Cent (Opus), Haiku ein Bruchteil | gehen an Anthropic |
 | **Gemini** (Google) | API-Key von https://aistudio.google.com/apikey aus einem Google-Projekt mit [aktivierter Abrechnung](https://aistudio.google.com/billing); ab 18 Jahren | je Anfrage meist unter 1 Cent (Flash) | gehen an Google |
 | **ChatGPT** (OpenAI, seit 0.14) | API-Key mit Guthaben von https://platform.openai.com/api-keys – ein ChatGPT-Abo enthält die API nicht | je Anfrage ein Bruchteil eines Cents (GPT Luna) | gehen an OpenAI |
-| **Ollama** (lokal) | [Ollama](https://ollama.com) + Bildmodell, z. B. `ollama pull qwen2.5vl:7b` (≈ 6 GB, Grafikkarte ≥ 8 GB) oder `gemma3:4b` | gratis | bleiben auf dem PC |
+| **Ollama** (lokal) | [Ollama](https://ollama.com) + Bildmodell, z. B. `ollama pull qwen2.5vl:7b` (6,0 GB Download, Grafikkarte ≥ 8 GB) oder `gemma3:4b` (3,4 GB) | gratis | bleiben auf dem PC |
 
 Bei Ollama spricht das Programm nur mit `127.0.0.1` (Port einstellbar, Standard 11434), auch an einem
 eingestellten Proxy vorbei – das Bild verlässt den PC nicht. „Modelle laden“
 füllt die Liste mit den installierten Modellen; Cloud-Modelle von Ollama werden dabei ausgelassen.
+
+Der Einrichtungs-Assistent sagt, wie weit Ollama ist und was als Nächstes kommt (seit 1.1): Antwortet es nicht, den Link zu
+ollama.com; fehlt noch ein Bildmodell, den Befehl zum Kopieren (Downloads: `qwen2.5vl:7b` 6,0 GB, `gemma3:12b` 8,2 GB,
+`qwen2.5vl:3b` 3,2 GB, `gemma3:4b` 3,4 GB); danach den Namen des gefundenen Modells. „Erneut prüfen“ sieht noch einmal nach.
+Kann das eingestellte Modell keine Bilder lesen, stellt ein Klick auf „Automatisch“ um.
+Fog Translate selbst lädt, installiert und startet dabei nichts, und das Nachsehen zählt nicht als Anfrage.
 
 Seit 0.12 spricht das Programm Claude direkt an (ohne das Anthropic-SDK): 16 Pakete weniger, schnellerer Start.
 Schreiben alle gleichzeitig, gehen mehrere Chat-Bilder in einer Anfrage in Spalten nebeneinander statt in einer

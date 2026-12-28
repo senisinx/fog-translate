@@ -722,8 +722,9 @@ class MainWindow(UpdateFlow, QWidget):
         self._shown_service = service                      # what the page says belongs to this one, whatever is chosen later
         self._filling = True
         self.model.clear()
+        pulled = dict(self._listed.get(service, [])) if service == "ollama" else {}
         for mid, text in services.model_choices(service):
-            self.model.addItem(tr(text), mid)
+            self.model.addItem(pulled.get(mid) or tr(text), mid)      # already there: no size of a download
         self.model.ensurePolished()                        # its own choices are always readable (+ the margins of the edit)
         self.model.setMinimumWidth(max(px(180), self.model.sizeHint().width() + 4))
         for mid, text in self._listed.get(service, []):
@@ -779,7 +780,7 @@ class MainWindow(UpdateFlow, QWidget):
         text = self.model.currentText().strip()
         if i >= 0 and self.model.itemText(i) == text and self.model.itemData(i):
             return str(self.model.itemData(i))
-        return text
+        return name_and_note(text)[0]                      # edited beside the size of the download
 
     def _service_changed(self):
         self.settings["service"] = self.service.currentData()
@@ -846,13 +847,12 @@ class MainWindow(UpdateFlow, QWidget):
             self._say(tr(ERRORS.get(found.kind, found.kind)))
             return
         if not found:
-            self._say(tr(ERRORS["server"]) + " " + tr("Or no model pulled yet.") if service == "ollama"
-                      else tr(ERRORS["model"]))
+            self._say(tr(ERRORS["model"]))
             return
         self._listed[service] = found
         if self._shown_service == service:
             self._service_ui()
-        self._say(tr("%d models found.") % len(found))
+        self._say(tr("%d models found.") % len(found) if getattr(found, "pictures", True) else tr(ERRORS["model"]))
 
     def _model_in_use(self) -> str:
         """The model the running translator found ("" = not known yet); says so once if the user's is gone."""

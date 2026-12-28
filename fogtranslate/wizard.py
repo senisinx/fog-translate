@@ -6,16 +6,18 @@ Skipping is always possible – everything can be set later in the main window.
 """
 from __future__ import annotations
 
+import html
 import logging
 import queue
 import threading
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from . import i18n, models, ollama, services, theme, translate
 from .config import clean_key
+from .errlog import where
 from .i18n import N_, tr
 from .statusview import STATUS
 from .theme import px
@@ -56,6 +58,8 @@ class SetupWizard(QWidget):
         self._under_way = under_way                   # requests of the main window that are not counted yet
         self._open: set = set()                       # tests sent, not counted yet
         self._results: queue.Queue = queue.Queue()
+        self._looks: queue.Queue = queue.Queue()      # what was found out about Ollama
+        self._looking = None                          # the look under way; an older one says nothing any more
         self._timer = QTimer(self, interval=150, timeout=self._pump)
         self._build()
         self.resize(px(580), px(600))
@@ -168,6 +172,7 @@ class SetupWizard(QWidget):
         self.key_help.setOpenExternalLinks(True)
         self.key_help.setTextFormat(Qt.TextFormat.RichText)
         box.addWidget(self.key_help)
+        box.addWidget(self._ollama_steps())
         row = QHBoxLayout()
         self.key = QLineEdit()
         self._key_for = ""                            # the service whose page is shown
@@ -188,6 +193,39 @@ class SetupWizard(QWidget):
         box.addWidget(self.result)
         box.addStretch(1)
         return page
+
+    def _ollama_steps(self):
+        """The command to copy and "Check again", for the page of Ollama."""
+        self.steps = QWidget()
+        col = margins(QVBoxLayout(self.steps), 0, 0, 0, 0, 8)
+        self.pull = QWidget()
+        rows = margins(QVBoxLayout(self.pull), 0, 0, 0, 0, 8)
+        self.pull_model = Combo()
+        self.pull_model.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        wanted = self.settings["ollama_model"]
+        own = [] if models.is_open(wanted) or not ollama.valid_model(wanted) else [wanted]
+        for name in own + [m for m in ollama.SUGGESTED if m not in own]:
+            self.pull_model.addItem(services.ollama_label(name), name)
+        self.pull_model.currentIndexChanged.connect(self._pull_command)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("Model:")))
+        row.addWidget(self.pull_model)
+        row.addStretch(1)
+        rows.addLayout(row)
+        self.command = QLineEdit()
+        self.command.setReadOnly(True)
+        self.copy_btn = QPushButton(tr("Copy"), clicked=self._copy_command)
+        row = QHBoxLayout()
+        row.addWidget(self.command, 1)
+        row.addWidget(self.copy_btn)
+        rows.addLayout(row)
+        self._pull_command()
+        col.addWidget(self.pull)
+        self.again_btn = QPushButton(tr("Check again"), clicked=self._check_again)
+        col.addWidget(self.again_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.auto_btn = QPushButton(tr("Choose the model automatically"), clicked=self._automatic_model)
+        col.addWidget(self.auto_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        return self.steps
 
     def _page_finish(self):
         page = QWidget()
@@ -232,10 +270,6 @@ class SetupWizard(QWidget):
                 "<br><b>%s</b>" % tr("A key is already saved – leave the field empty to keep it.") if stored else ""))
             self.notice.setText(tr(services.NOTICES[service]))
         else:
-            self.key_help.setText(tr("Install Ollama from %s, then run %s in a command prompt. No key is needed.") % (
-                '<a href="https://ollama.com">ollama.com</a>',
-                "<code>ollama pull %s</code>" % (ollama.DEFAULT_MODEL if models.is_open(self.settings["ollama_model"])
-                                                  else self.settings["ollama_model"])))
             self.notice.setText(tr("Nothing leaves your PC with Ollama."))
         if self._key_for != service:                  # a key typed for one service never goes to another
             self.key.clear()
@@ -246,6 +280,83 @@ class SetupWizard(QWidget):
         self.accept.setVisible(cloud)
         self.accept.setChecked(self.settings.accepted(service) if cloud else True)
         self.result.setText("")
+        self._looking = None
+        if cloud:
+            self.steps.hide()
+            self.test_btn.show()
+        else:
+            self._look_at_ollama()
+
+    # ---------------------------------------------------------------- Ollama: how far is it, what is next
+    def _look_at_ollama(self):
+        """Ask Ollama on this PC once, in a thread. Nothing is sent to it but the question for its models."""
+        look = self._looking = object()
+        port, wanted, put = int(self.settings["ollama_port"]), self.settings["ollama_model"], self._looks.put
+        self.key_help.setText(tr("Looking for Ollama …"))
+        self.pull.hide()
+        self.test_btn.hide()                           # one next step at a time
+        self.steps.show()
+        self.auto_btn.hide()
+        self.again_btn.show()
+        self.again_btn.setEnabled(False)
+
+        def work():
+            try:
+                put((look, ollama.look(port, wanted)))
+            except Exception as e:                     # never "looking" for ever
+                log.error("Ollama: %s", where(e))
+                put((look, ollama.Look("server")))
+        try:
+            threading.Thread(target=work, name="ollama", daemon=True).start()
+        except RuntimeError:                           # no more threads: "Check again" works
+            put((look, ollama.Look("server")))
+        self._timer.start()
+
+    def _looked(self, look, found):
+        if look is not self._looking:                  # another service, or asked again meanwhile
+            return
+        self._looking = None
+        if found.kind == "ready":
+            text = "<b>%s</b>" % (tr("Ready. Model: %s") % html.escape(found.model))
+        elif found.kind == "text":
+            text = "<b>%s</b>" % (tr("The model set in the program, %s, cannot read pictures.") % html.escape(found.model))
+        elif found.kind == "model":
+            text = "<b>%s</b><br>%s" % (
+                tr("Ollama is running, but has no model yet that can read pictures."),
+                tr("Next step: open a command prompt and run this command. When the download is done, click “Check again”."))
+        else:
+            text = "<b>%s</b><br>%s" % (
+                tr("Ollama does not answer on this PC (port %d).") % int(self.settings["ollama_port"]),
+                tr("Next step: install Ollama from %s and start it, then click “Check again”. No key is needed.")
+                % '<a href="https://ollama.com">ollama.com</a>')
+        self.key_help.setText(text)
+        self.pull.setVisible(found.kind == "model")
+        self.again_btn.setEnabled(True)
+        self.again_btn.setVisible(found.kind != "text")
+        self.auto_btn.setVisible(found.kind == "text")
+        self.steps.setVisible(found.kind != "ready")
+        self.test_btn.setVisible(found.kind == "ready")
+
+    def _check_again(self):
+        self.result.setText("")
+        self._look_at_ollama()
+
+    def _automatic_model(self):
+        """Only on this click: a model the user has set stays otherwise."""
+        old = self.pull_model.findData(self.settings["ollama_model"])
+        if self.settings["ollama_model"] not in ollama.SUGGESTED and old >= 0:
+            self.pull_model.removeItem(old)            # it is there, and no help
+        self.settings["ollama_model"] = models.AUTO
+        self.settings.save()
+        self._check_again()
+
+    def _pull_command(self, _index=None):
+        self.command.setText("ollama pull " + self.pull_model.currentData())
+        self.copy_btn.setText(tr("Copy"))
+
+    def _copy_command(self):
+        QApplication.clipboard().setText(self.command.text())
+        self.copy_btn.setText(tr("Copied"))
 
     def _key_placeholder(self, service: str):
         kept = self.settings.key_saved(service)
@@ -363,6 +474,12 @@ class SetupWizard(QWidget):
 
     def _pump(self):
         try:
+            self._looked(*self._looks.get_nowait())
+        except queue.Empty:
+            pass
+        if not self._open and self._looking is None:
+            self._timer.stop()
+        try:
             self._tested(*self._results.get_nowait())
         except queue.Empty:
             return
@@ -371,13 +488,15 @@ class SetupWizard(QWidget):
         if test in self._open:                         # else ``count_the_rest`` has counted it
             self._open.remove(test)
             services.count_test(self.settings, outcome)
-        if not self._open:
+        if not self._open and self._looking is None:
             self._timer.stop()
         if getattr(outcome, "kind", "") == "changed":  # another service was chosen meanwhile: nothing to say about this one
             self.result.setText("")
         elif isinstance(outcome, translate.TranslateError):
             self.result.setText("<b>%s</b>" % (tr("Test failed: %s")
                                                % tr(services.ERRORS.get(outcome.kind, outcome.kind))))
+            if outcome.kind in ("server", "model") and self._key_for == "ollama" and not self._finished:
+                self._look_at_ollama()                 # what the page says is no longer true: what is next now?
         else:
             self.result.setText("<b>%s</b> %s" % (tr("It works."), tr("%d of 3 sample messages read in %.1f s.")
                                                   % (min(3, len(outcome.lines)), outcome.seconds)))
