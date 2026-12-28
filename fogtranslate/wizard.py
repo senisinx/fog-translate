@@ -52,7 +52,6 @@ class SetupWizard(QWidget):
         self._relang = relang or (lambda: None)       # the language was changed here: the main window follows
         self._make = make or services.make            # injectable for tests
         self._finished = False
-        self._kept: dict = {}                          # service → what set_api_key answered here (True = saved)
         self._results: queue.Queue = queue.Queue()
         self._timer = QTimer(self, interval=150, timeout=self._pump)
         self._build()
@@ -220,7 +219,7 @@ class SetupWizard(QWidget):
         self.key_title.setText(self._big("%s · %s" % (tr("2 of 3"), tr("API key for %s") % name if cloud else name)))
         if cloud:
             url = services.KEY_URL[service]
-            stored = self._key_kept(service) is True
+            stored = self.settings.key_saved(service) is True
             pay = services.BILLING_URL.get(service)
             self.key_help.setText('%s <a href="%s">%s</a>%s<br>%s%s' % (
                 tr("Get a key here:"), url, url,
@@ -241,18 +240,8 @@ class SetupWizard(QWidget):
         self.accept.setChecked(self.settings.accepted(service) if cloud else True)
         self.result.setText("")
 
-    def _key_kept(self, service: str):
-        """True = the key is saved, False = kept for this session only, None = no key – as the last set_api_key
-        answered (a locked file or a full disk keeps it in memory only), else as the settings hold it."""
-        if service in self._kept:
-            return self._kept[service]
-        s = self.settings
-        if s.session_keys.get(service):
-            return False
-        return True if s.values.get(services.KEY_SETTING.get(service, ""), "") else None
-
     def _key_placeholder(self, service: str):
-        kept = self._key_kept(service)
+        kept = self.settings.key_saved(service)
         self.key.setPlaceholderText(tr("Paste your API key") if kept is None
                                     else tr("saved") if kept else tr("for this session only"))
 
@@ -276,7 +265,7 @@ class SetupWizard(QWidget):
             s.set_accepted(service, self.accept.isChecked())
             text = clean_key(self.key.text())
             if text:
-                self._kept[service] = s.set_api_key(service, text)
+                s.set_api_key(service, text)
                 self.key.clear()
                 self._key_placeholder(service)
         s.save()

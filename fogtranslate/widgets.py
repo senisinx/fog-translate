@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap, QTextDocument
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton,
+from PySide6.QtWidgets import (QBoxLayout, QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton,
                                QRadioButton, QScrollArea, QSpinBox, QStyle, QStyleOptionButton, QTextBrowser,
                                QVBoxLayout, QWidget)
 
 from . import theme
-from .i18n import tr
+from .i18n import current, tr
 from .theme import px
 
 
@@ -55,9 +55,9 @@ def margins(layout, left, top, right, bottom, gap):
     return layout
 
 
-def column_page() -> tuple[QScrollArea, QVBoxLayout]:
-    """A scrolling page with one centred column, as wide as a form should be."""
-    area = QScrollArea()
+def column_page(whole: bool = False) -> tuple[QScrollArea, QVBoxLayout]:
+    """A scrolling page with one centred column, as wide as a form should be. ``whole``: see ``WholePage``."""
+    area = WholePage() if whole else QScrollArea()
     area.setWidgetResizable(True)
     area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)     # narrow window: nothing cut off
     page = QWidget()
@@ -70,6 +70,49 @@ def column_page() -> tuple[QScrollArea, QVBoxLayout]:
     outer.addStretch(1)
     area.setWidget(page)
     return area, margins(QVBoxLayout(column), 0, 0, 0, 0, 10)
+
+
+class WholePage(QScrollArea):
+    """A page the window is never too narrow for: it is only scrolled up and down."""
+
+    def event(self, event) -> bool:
+        done = super().event(event)
+        if event.type() in (QEvent.Type.LayoutRequest, QEvent.Type.Show) and self.widget() is not None:
+            self.setMinimumWidth(self.widget().minimumSizeHint().width() + self.verticalScrollBar().sizeHint().width())
+        return done
+
+
+class FieldRow(QWidget):
+    """Fields side by side – one below the other where the window is too narrow for that."""
+
+    def __init__(self, *fields):
+        """``fields`` = (widget, its share of the width)"""
+        super().__init__()
+        self._row = margins(QBoxLayout(QBoxLayout.Direction.LeftToRight, self), 0, 0, 0, 0, 14)
+        for field, share in fields:
+            self._row.addWidget(field, share)
+
+    def _widths(self) -> list:
+        return [self._row.itemAt(n).minimumSize().width() for n in range(self._row.count())]
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(max(self._widths()), super().minimumSizeHint().height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._arrange()
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.LayoutRequest:
+            self._arrange()                            # a field needs more or less room than before
+        return super().event(event)
+
+    def _arrange(self):
+        widths = self._widths()
+        beside = sum(widths) + self._row.spacing() * (len(widths) - 1) <= self.width()
+        way = QBoxLayout.Direction.LeftToRight if beside else QBoxLayout.Direction.TopToBottom
+        if self._row.direction() != way:
+            self._row.setDirection(way)
 
 
 class TextArea(QScrollArea):
@@ -366,19 +409,27 @@ class MessageList(QTextBrowser):
         return None
 
 
-def message_html(lines) -> str:
-    """The message list as HTML – every text from the service escaped, so it can only ever be plain text."""
+def _font_style(language: str) -> str:
+    """For a text whose language needs other fonts than the window's."""
+    fonts = theme.fonts(language)
+    return "" if fonts == theme.fonts(current()) else "; font-family:" + ",".join("'%s'" % f for f in fonts)
+
+
+def message_html(lines, target: str = "") -> str:
+    """The message list as HTML – every text from the service escaped, so it can only ever be plain text. ``target`` is
+    the language of the translations."""
     from html import escape
     c = theme.colours()
     out = []
     for ln in lines:
         code = language_code(ln.language) if ln.translate else ""
         badge = '<img src="lang:%s" width="%d" height="%d">' % (code, px(24), px(24)) if code else ""
-        text = ('<span style="font-size:%dpx; font-weight:600">%s</span><br><span style="font-size:%dpx">%s</span>'
-                % (px(14), escape(ln.sender) if ln.sender else tr("System"), px(15),
-                   escape(ln.translation if ln.translate else ln.text)))
+        own = _font_style(ln.language)
+        text = ('<span style="font-size:%dpx; font-weight:600%s">%s</span><br><span style="font-size:%dpx%s">%s</span>'
+                % (px(14), own if ln.sender else "", escape(ln.sender) if ln.sender else tr("System"), px(15),
+                   _font_style(target) if ln.translate else own, escape(ln.translation if ln.translate else ln.text)))
         if ln.translate and ln.translation != ln.text:
-            text += '<br><span style="color:%s; font-size:%dpx">%s</span>' % (c["muted"], px(12.5), escape(ln.text))
+            text += '<br><span style="color:%s; font-size:%dpx%s">%s</span>' % (c["muted"], px(12.5), own, escape(ln.text))
         out.append('<table width="100%%" cellspacing="0" cellpadding="0" style="margin-bottom:%dpx"><tr>'
                    '<td width="%d">%s</td><td>%s</td><td width="%d" align="right" style="color:%s; font-size:%dpx">%s'
                    '</td></tr></table>' % (px(16), px(36), badge, text, px(48), c["muted"], px(12.5), escape(ln.at)))

@@ -13,7 +13,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from . import qtgeom, theme
-from .i18n import tr
+from .i18n import current, tr
 from .lines import ChatLine
 from .widgets import language_code, paint_badge
 
@@ -50,6 +50,7 @@ class TranslationOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.show_original = show_original
+        self.language = ""                   # of the translations: their font follows it
         self.lines: list[ChatLine] = []
         self.set_font_px(font_px)
         self.hide_in_captures = False
@@ -71,12 +72,21 @@ class TranslationOverlay(QWidget):
         side = round(self.font_main.pixelSize() * 1.35)
         return side, side + max(6, round(self.font_main.pixelSize() * 0.55))
 
+    @staticmethod
+    def _font(font: QFont, language: str) -> QFont:
+        if sys.platform == "win32":
+            font = QFont(font)
+            font.setFamilies(list(theme.fonts(language)))
+        return font
+
     def rows(self, line: ChatLine):
         """[(text, colour, font)]: the name, the translation, the original (small). The badge stands beside them."""
-        out = [(line.sender or tr("System"), SENDER, self.font_small),
-               (line.translation if line.translate else line.text, TEXT, self.font_main)]
+        out = [(line.sender or tr("System"), SENDER,
+                self._font(self.font_small, line.language if line.sender else current())),
+               (line.translation if line.translate else line.text, TEXT,
+                self._font(self.font_main, self.language if line.translate else line.language))]
         if self.show_original and line.translate and line.translation != line.text:
-            out.append((line.text, ORIGINAL, self.font_small))
+            out.append((line.text, ORIGINAL, self._font(self.font_small, line.language)))
         return out
 
     def _height(self, text: str, font, width: int) -> int:
@@ -98,7 +108,7 @@ class TranslationOverlay(QWidget):
 
     def _content(self):
         return (tuple((x.sender, x.text, x.language, x.translation, x.translate) for x in self.lines),
-                self.font_main.pixelSize(), self.show_original)
+                self.font_main.pixelSize(), self.show_original, self.language)
 
     def show_lines(self, lines, spot_for_size):
         """``spot_for_size((w, h)) → (x, y)`` in physical screen pixels; hidden when there is nothing to show.

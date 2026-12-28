@@ -101,7 +101,7 @@ langen Reihe – so bleibt die Schrift lesbar groß. „Dienst testen“ zählt 
 Seit 0.16 (aus Fog Scout übernommen): Ein zweiter Start – etwa ein Klick auf die Verknüpfung, während das Programm im
 Infobereich läuft – zeigt das vorhandene Fenster, statt ein zweites Programm zu öffnen. Ist `settings.json` gerade
 von einem anderen Programm gesperrt, wird sie nicht mehr mit Standardwerten überschrieben; eine beschädigte bleibt
-als `settings.json.broken` erhalten. In schmalen Fenstern lassen sich „Dienst“ und „Optionen“ seitlich scrollen.
+als `settings.json.broken` erhalten. In schmalen Fenstern stehen auf „Dienst“ Modell und Zielsprache untereinander; „Optionen“ lässt sich seitlich scrollen.
 
 Seit 1.0 sendet das Programm nur noch, wenn der Chat wirklich offen ist. Vorher hielt es in der Runde oft Perk-Symbole
 für Schrift, verbrauchte damit Anfragen und machte danach Pause, gerade wenn der Chat aufging. Jetzt erkennt es die

@@ -100,6 +100,7 @@ class Settings:
         self.path = os.path.join(self.folder, "settings.json")
         self.values = dict(DEFAULTS)
         self.session_keys: dict[str, str] = {}      # keys kept only for this run (no DPAPI)
+        self._in_file: dict = {}                    # setting → the stored text the file holds – see key_saved
         self.key_deletions: dict[str, int] = {}     # service → how often its key was deleted in this run
         self._key_there: dict[str, tuple] = {}      # service → (stored text, env set, answer) – see has_key
         self.locked = False          # the file could not be read or kept: nothing is written over it in this run
@@ -174,6 +175,7 @@ class Settings:
             self.values["daily_cap"] = DEFAULTS["daily_cap"]
         if not 1 <= int(self.values["ollama_port"]) <= 65535:
             self.values["ollama_port"] = 11434
+        self._keys_in_file()
 
     def __getitem__(self, key):
         return self.values[key]
@@ -196,7 +198,11 @@ class Settings:
             self._save_failed = True
             return False
         self._save_failed = False
+        self._keys_in_file()
         return True
+
+    def _keys_in_file(self):
+        self._in_file = {k: self.values[k] for k in services.KEY_SETTING.values()}
 
     def _write(self):
         os.makedirs(self.folder, exist_ok=True)
@@ -244,6 +250,14 @@ class Settings:
     def has_stored_key(self, service: str) -> bool:
         setting = services.KEY_SETTING.get(service)
         return bool(setting and (self.values[setting] or self.session_keys.get(service)))
+
+    def key_saved(self, service: str) -> bool | None:
+        """Only for what the windows say: True = the key is in the file, False = kept for this session only (no DPAPI, a
+        locked file, a full disk), None = no key."""
+        if not self.has_stored_key(service):
+            return None
+        setting = services.KEY_SETTING[service]
+        return not self.session_keys.get(service) and self.values[setting] == self._in_file.get(setting)
 
     def set_api_key(self, service: str, key: str) -> bool:
         """True = stored encrypted; False = kept for this session only."""
