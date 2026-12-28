@@ -127,7 +127,7 @@ def shell(tmp_path):
         script = textwrap.dedent(step.split("run: |\n", 1)[1])
         # the runner's own way for "run:" without a shell named
         return subprocess.run([bash, "--noprofile", "--norc", "-e", "-c", script], cwd=tmp_path, capture_output=True,
-                              text=True, encoding="utf-8", timeout=60, env={**keep, **env, "PATH": str(bin_)})
+                              text=True, encoding="utf-8", timeout=60, env={**keep, "PYTHONUTF8": "1", **env, "PATH": str(bin_)})      # the runner is UTF-8
     return go
 
 
