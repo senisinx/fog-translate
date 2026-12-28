@@ -10,7 +10,7 @@ import tempfile
 import time
 import unicodedata
 
-from . import __version__, geometry, i18n, models, services, theme, translate
+from . import __version__, geometry, i18n, models, services, single, theme, translate
 
 log = logging.getLogger(__name__)
 APP_DIR = "FogTranslate"
@@ -101,7 +101,7 @@ class Settings:
         self.values = dict(DEFAULTS)
         self.session_keys: dict[str, str] = {}      # keys kept only for this run (no DPAPI)
         self._in_file: dict = {}                    # setting → the stored text the file holds – see key_saved
-        self.key_deletions: dict[str, int] = {}     # service → how often its key was deleted in this run
+        self.key_changes: dict[str, int] = {}       # service → how often its key was replaced or deleted in this run
         self.withdrawn: set[str] = set()            # services whose confirmation was taken back in this run
         self._key_there: dict[str, tuple] = {}      # service → (stored text, env set, answer) – see has_key
         self.locked = False          # the file could not be read or kept: nothing is written over it in this run
@@ -188,8 +188,8 @@ class Settings:
 
     def save(self) -> bool:
         """True when the file holds the values now. Locked or a full disk: said once in the log, the next save tries
-        again – never an error in the middle of a click or an answer."""
-        if self.locked:
+        again – never an error in the middle of a click or an answer. After ``single.release`` the file is the next copy's."""
+        if self.locked or single.let_go:
             return False
         try:
             self._write()
@@ -260,29 +260,37 @@ class Settings:
         setting = services.KEY_SETTING[service]
         return not self.session_keys.get(service) and self.values[setting] == self._in_file.get(setting)
 
+    def _key_changed(self, service: str):
+        self.key_changes[service] = self.key_changes.get(service, 0) + 1
+
     def set_api_key(self, service: str, key: str) -> bool:
-        """True = stored encrypted; False = kept for this session only."""
+        """True = stored encrypted; False = kept for this session only. With another key than before nothing built so far
+        sends any more (``services._only_while_kept``)."""
         from . import secret
         setting = services.KEY_SETTING[service]
         key = clean_key(key)
+        stored = self.values[setting]        # one that cannot be read now is another one, whatever the environment holds
+        before = self.session_keys.get(service) or (clean_key(secret.unprotect(stored)) if stored else self.api_key(service))
+        another = key != before or bool(stored and not before)
         try:
             self._key_there.pop(service, None)
             self.values[setting] = secret.protect(key)
             self.session_keys.pop(service, None)
-            return self.save()
         except secret.CannotProtect:
             self.values[setting] = ""
             self.session_keys[service] = key
-            return False
+        if another:                          # after the new one is there: what is built from now on has it
+            self._key_changed(service)
+        return service not in self.session_keys and self.save()
 
     def delete_api_key(self, service: str) -> bool:
         """Delete the key of this service, stored and kept for this session. False = the file could not be written: the
         key is still there. Either way nothing built with it so far sends any more (``services._only_while_kept``)."""
         setting = services.KEY_SETTING[service]
         stored, session = self.values[setting], self.session_keys.pop(service, None)
-        self.key_deletions[service] = self.key_deletions.get(service, 0) + 1
         self._key_there.pop(service, None)
         self.values[setting] = ""
+        self._key_changed(service)
         if self.save():
             return True
         self.values[setting] = stored

@@ -82,12 +82,12 @@ def _confirmed(settings, service: str):
 
 
 def _only_while_kept(settings, service: str, send):
-    """``send`` until the service's key is deleted, then TranslateError("key"). Asked before every single request: a
-    test, a list of models or a second try may be under way in a thread while the user deletes the key (FTR-0008)."""
-    before = settings.key_deletions.get(service, 0)
+    """``send`` until the service's key is replaced or deleted, then TranslateError("key"). Asked before every single
+    request: a test, a list of models or a second try may be under way in a thread meanwhile (FTR-0008)."""
+    before = settings.key_changes.get(service, 0)
 
     def call(*args, **kwargs):
-        if settings.key_deletions.get(service, 0) != before:
+        if settings.key_changes.get(service, 0) != before:
             raise TranslateError("key")
         try:
             return send(*args, **kwargs)
@@ -181,18 +181,27 @@ def make(settings, service: str = ""):
     model = settings[MODEL_SETTING[service]]
     target = settings["target"]
     module = MODULES[service]
+
+    def watched(send, *args, **kwargs):
+        try:
+            return send(*args, **kwargs)
+        except ollama.http.NoAnswer:
+            chooser.unanswered = True        # also when the next try is answered with an error, or does not go out
+            raise
     if service == "ollama":
         port = int(settings["ollama_port"])
-        post = _only_while_chosen(settings, service, ollama.http.request)
-        return models.Chooser(model, lambda m: ollama.Translator(m, target, port, post), lambda: ollama.available(port),
-                              ollama.rank, ollama.offline, ollama.STAND_IN)
+        post = _only_while_chosen(settings, service, lambda *a, **kw: watched(ollama.http.request, *a, **kw))
+        chooser = models.Chooser(model, lambda m: ollama.Translator(m, target, port, post), lambda: ollama.available(port),
+                                 ollama.rank, ollama.offline, ollama.STAND_IN)
+        return chooser
     _confirmed(settings, service)
 
     def noted(*args, **kwargs):              # the last step before it goes out
-        chooser.sent_at = time.monotonic()
-        return module.POST(*args, **kwargs)
+        if service in SERVICE_GAP_S:
+            chooser.sent_at = time.monotonic()
+        return watched(module.POST, *args, **kwargs)
     get, post = (_only_while_kept(settings, service, send)       # before the key is read
-                 for send in (module.GET, noted if service in SERVICE_GAP_S else module.POST))
+                 for send in (module.GET, noted))
     post = _only_while_confirmed(settings, service, _only_while_chosen(settings, service, post))
     if service in CONFIRMED_AS:
         get = _only_while_confirmed(settings, service, get)
@@ -221,26 +230,28 @@ def test_request(settings, make_translator=None, service: str = ""):
     test was clicked for."""
     import logging
     from . import translate
-    t0 = time.monotonic()
+    t0, translator = time.monotonic(), None
     try:
         translator = (make_translator(settings) if make_translator
                       else _make_for_test(settings, service or settings["service"]))
-        result = translator.request(translate.sample_picture())
-        result.seconds = time.monotonic() - t0
-        return result
+        outcome = translator.request(translate.sample_picture())
+        outcome.seconds = time.monotonic() - t0
     except translate.TranslateError as e:
-        return e
+        outcome = e
     except Exception as e:
         logging.getLogger(__name__).error("Test failed: %s", where(e))
-        return translate.TranslateError("other", type(e).__name__)
+        outcome = translate.TranslateError("other", type(e).__name__)
+    outcome.sent_at = getattr(translator, "sent_at", -1e9)       # the next translation keeps its distance (``SERVICE_GAP_S``)
+    return outcome
 
 
 def count_test(settings, outcome, now=None) -> None:
     """A test is a request (CLAUDE.md): counted like one – an answer with its cost, and an error the service
-    charged for (``engine.BILLED_ERRORS``) – and saved. ``outcome`` None: the window closes before the answer came;
-    nobody will tell whether it was charged, so it counts, without a cost."""
+    charged for (``engine.BILLED_ERRORS``) or may have charged for (``unanswered``) – and saved. ``outcome``
+    None: the window closes before the answer came; nobody will tell whether it was charged, so it counts, without a
+    cost."""
     from datetime import datetime
-    if isinstance(outcome, TranslateError) and outcome.kind not in BILLED_ERRORS:
+    if isinstance(outcome, TranslateError) and outcome.kind not in BILLED_ERRORS and not outcome.unanswered:
         return
     now = now or datetime.now()
     settings.count_request(now.strftime("%Y-%m-%d"), now.strftime("%Y-%m"), outcome.cost_usd if outcome else 0.0)

@@ -33,6 +33,7 @@ Einstellungen, Keys und Logs liegen in `%LOCALAPPDATA%\FogTranslate`:
 - **`fogtranslate.log`**: Zeiten, Programmversion, Dienst und Modell, Lage des Spielfensters, Zahl der gelesenen Nachrichten und Fehler. Keine Chat-Texte, keine Spielernamen, keine Keys. Fehlermeldungen können Dateipfade und damit deinen Windows-Benutzernamen enthalten: sieh das Log durch, bevor du es weitergibst.
 - **`crash.txt`**: nur nach einem Absturz gefüllt, mit den Stellen im Programmcode.
 - **`settings.json.broken`**: eine Kopie, falls die Einstellungen einmal nicht lesbar waren.
+- **`settings.lock`** (seit 1.1): eine leere Datei, damit nur ein Fog Translate zugleich die Einstellungen schreibt. Sie bleibt liegen.
 - **`update\`**: das geladene Setup, bis es beim nächsten Start gelöscht wird.
 
 Nur bei einer Installation mit `git clone` oder als ZIP (Start über `start.bat`) liegen dazu im Programmordner, ohne dass etwas davon gesendet wird:
@@ -97,6 +98,7 @@ Settings, keys and logs are in `%LOCALAPPDATA%\FogTranslate`:
 - **`fogtranslate.log`**: times, program version, service and model, position of the game window, number of messages read, and errors. No chat texts, no player names, no keys. Error messages can contain file paths and with them your Windows user name: look through the log before you pass it on.
 - **`crash.txt`**: filled only after a crash, with the places in the program code.
 - **`settings.json.broken`**: a copy, if the settings could not be read once.
+- **`settings.lock`** (since 1.1): an empty file, so that only one Fog Translate writes the settings at a time. It stays.
 - **`update\`**: the downloaded setup, until it is deleted at the next start.
 
 Only with an installation by `git clone` or from the ZIP (started with `start.bat`) there are also these in the program folder; nothing of them is sent:

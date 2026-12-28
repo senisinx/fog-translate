@@ -344,7 +344,7 @@ def test_the_box_of_the_window_stops_what_is_under_way(win, net, service):
     assert worker._busy.acquire(timeout=10)
     win._pump()
     assert net.asked == [("GET", service)] and not win.running and win.engine.status == "unconfirmed"
-    assert win._under_way() == 0 and sum(win.settings["requests"].values()) == 0
+    assert win.engine.open_requests() == 0 and sum(win.settings["requests"].values()) == 0
 
 
 @pytest.mark.parametrize("service", CLOUD)
@@ -424,7 +424,7 @@ def test_a_test_never_goes_to_a_service_chosen_after_the_click(win, net, late, w
     assert s["service"] == after
     late()
     ends(win)
-    assert net.asked == [] and sum(s["requests"].values()) == 0 and win._under_way() == 0
+    assert net.asked == [] and sum(s["requests"].values()) == 0 and win.engine.open_requests() == 0
     assert "failed" not in (win.status.text() if where == "window" else wiz.result.text())
 
 

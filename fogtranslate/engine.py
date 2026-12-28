@@ -13,7 +13,7 @@ from dataclasses import replace
 from datetime import datetime
 
 from . import field, geometry
-from .change import MIN_TEXT_PX, ChangeGate, differs, scroll_shift
+from .change import MIN_TEXT_PX, ChangeGate, differs, first_new_row, scroll_shift
 from .lines import ChatLine, Transcript
 from .translate import Result, TranslateError
 
@@ -27,6 +27,7 @@ LARGEST = 3.0                    # … to the size it has there, at most this ma
 AGAIN_SCALE = 2.0                # text nothing was read in goes out once more, this much larger
 SEAM = 6                         # dark rows between stacked pictures
 ERROR_WAIT_S = 10.0              # after any other failed request
+SILENT_MAX_S = 120.0             # … doubled up to this while requests go out and no answer comes: each may be charged
 QUOTA_WAIT_S = 60.0              # after a "limit reached" answer, wait at least this long
 SERVICE_GAP_S = {"gemini": 6.5}  # Google's limits depend on the account; about 9 requests a minute stay below them
 EMPTY_WAIT_S = 15.0              # after an answer without any message: wait, doubled each time in a row …
@@ -69,6 +70,7 @@ class Engine:
         self._sent_at = -1e9         # when a service with ``SERVICE_GAP_S`` was last really sent a picture (``Worker``)
         self._not_before = -1e9      # after a limit answer
         self._pauses: dict[str, float] = {}      # … of the services chosen before
+        self._silent = 0             # requests without any answer since the last one (``TranslateError.unanswered``)
         self._capped = ""            # the day something was not sent because of the daily limit
         self._pending = None
         self._backlog: list = []     # earlier pictures whose lines may have scrolled out of the current one
@@ -90,9 +92,11 @@ class Engine:
         self._waits = False          # the answer of the last request to this worker is not handled yet
         self._stale = False          # … and that request was about the area marked before
         self._size = None            # shape of the last picture of the area, size of the game window
+        self._window = None          # the game's window at the last look: another one is another session
         self._open = 0               # requests sent, answer not yet counted (counted in the window's thread)
         self._asked_by: list = []    # … the worker of each (it has one request at a time)
         self._counted = 0            # … counted before their answer came (``count_open``)
+        self._places: dict = {}      # tests of a service not counted yet → which service (``take_place``)
         self.last_counts = {}       # numbers of the last answer, for the log (never text)
         self.last_seconds = 0.0     # how long the last answer took
         self.last_sent = None        # the last picture sent (in memory only) – "Letzten Ausschnitt zeigen"
@@ -138,11 +142,13 @@ class Engine:
             self._chat_gone()
             return
         if game is None or game.minimized or min(game.client[2:]) <= 0:
-            self.status = "no_game"
-            self.gate.reset()
-            self._ref = None
+            self.status = "no_game"          # what was read and what waits stays: the window mostly comes back as it was
             self._chat_gone()
             return
+        window = getattr(game, "hwnd", None)
+        if self._window not in (None, window):
+            self._forget()                   # started again: the chat of the session before is over
+        self._window = window
         box = self.region_on_screen(game)
         if not in_front and not self.settings["read_background"]:
             self.status = "background"
@@ -206,12 +212,14 @@ class Engine:
             return
         if fired:
             top = self.gate.crop_top
-            if self._still_in(mask):     # lines nothing was read in: the whole area, that is their second look
+            again = self._still_in(mask)
+            if again:                    # lines nothing was read in: the whole area, that is their second look
                 top = 0
-                self._look_again(sure)
             self._pending = img[top:] if 0 < top < img.shape[0] - 8 else img     # only the new lines
             self._ref, self._text, self._whole = mask, mask, img
             self._seen_now, self._fresh = (sure, 1), top
+            if again:
+                self._look_again(sure)
         elif far:
             large = self._still_in(mask)
             self._keep(img, mask, sure)      # a request is under way or the text never settles
@@ -225,9 +233,9 @@ class Engine:
         self._try_send()
 
     def _loses(self, mask) -> bool:
-        """Whether a line not sent yet has left the area since the first picture that waits. (The later ones overlap,
-        ``KEEP_AT``; what waits for its second look was sent before.)"""
-        return not self._backlog and not self._second and (scroll_shift(self._text, mask) or 0) > self._fresh
+        """Whether a line that is in no other picture and was never sent has left the area since the newest one that waits
+        was kept."""
+        return (scroll_shift(self._ref, mask) or 0) > self._fresh
 
     def _still_in(self, mask) -> bool:
         """Whether the text an answer found no message in is (partly) in this one too."""
@@ -244,6 +252,8 @@ class Engine:
         it may be a picture of the game, which is mostly gone by then."""
         self._second, self._large, self._hurry = True, True, self._may_hurry(sure)
         self._first, self._unread = self._unread, None
+        if not self._backlog and self._ref is self._text:        # what was sent once may go, a line that joined it may not
+            self._fresh = first_new_row(self._first, self._text)
 
     def _read(self, img, box, game) -> tuple[bool | None, bool]:
         """(fired, line): whether the picture should be sent – None when it does not show the chat – and whether the
@@ -378,13 +388,31 @@ class Engine:
             self._forget()
         else:
             self._pending = self._whole
+            self._fresh = scroll_shift(self._ref, self._text) or 0       # every line of it waits, not only the new ones
             self.gate.reset()
         self._again = again
 
     @_locked
     def open_requests(self) -> int:
-        """Requests sent whose answer is not counted yet."""
-        return self._open
+        """Requests and tests sent that are not counted yet."""
+        return self._open + len(self._places)
+
+    @_locked
+    def take_place(self, service: str):
+        """A test of ``service`` wants to go out: its place below the daily limit until ``give_back``, None without one.
+        The window and the assistant ask here, so that together with the translation nobody goes beyond the limit."""
+        day = self.now().strftime("%Y-%m-%d")
+        if self.settings.requests_today(day) + self.open_requests() >= int(self.settings["daily_cap"]):
+            return None
+        place = object()
+        self._places[place] = service
+        return place
+
+    @_locked
+    def give_back(self, place, outcome=None):
+        """That test is counted, or cost nothing. ``SERVICE_GAP_S`` holds after it as after a translation."""
+        self._places.pop(place, None)
+        self._sent_at = max(self._sent_at, getattr(outcome, "sent_at", -1e9))
 
     @_locked
     def count_open(self):
@@ -427,7 +455,10 @@ class Engine:
         """The daily limit was raised above today's count: go on and read the chat again."""
         if self.status == "cap":
             self.status = "watching"
+        if self._capped:                     # also while the chat is covered or the game away: something was not sent
+            self._capped = ""
             self.gate.reset()
+            self._ref = None
 
     @_locked
     def install(self, worker, stopped) -> bool:
@@ -457,6 +488,7 @@ class Engine:
                 self._pauses[self._service] = self._not_before
                 self._not_before = -1e9
             self._service = self.settings["service"]
+            self._silent = 0
             self._not_before = max(self._not_before, self._pauses.pop(self._service, -1e9))
         self._waits = self._stale = False
         self.status, self.error = "starting", ""
@@ -480,6 +512,7 @@ class Engine:
             if len(self._backlog) > BACKLOG_MAX + SAVED_MAX:
                 n = min(range(SAVED_MAX + 1), key=lambda i: (self._seen[i], -i))
                 del self._backlog[n], self._seen[n]
+        self._fresh = first_new_row(self._text, mask) if self._pending is not None else 0    # above: in the one before, too
         self._pending = self._whole = img
         self._seen_now = (sure, 1)
         self._ref = self._text = mask
@@ -504,6 +537,7 @@ class Engine:
             return False                     # the user has just chosen another one: nothing more to the one before
         gap = SERVICE_GAP_S.get(self._service, 0.0)
         soon = t - self._last_request < max(float(self.settings["min_gap_s"]), gap) or t - self._sent_at < gap
+        soon = soon or (gap > 0 and self._service in self._places.values())      # a test of it is out: when is not known yet
         paused = t < self._not_before and not (hurry and self._empty_at is not None)
         return not (self._waits or self.worker.busy or soon or paused)
 
@@ -515,7 +549,7 @@ class Engine:
             return
         day = self.now().strftime("%Y-%m-%d")
         used, cap = self.settings.requests_today(day), int(self.settings["daily_cap"])
-        if used + self._open >= cap:
+        if used + self.open_requests() >= cap:
             self.status = "cap"
             if used >= cap:                  # else the last one is still open: if it costs nothing, this one goes
                 self._capped = day
@@ -527,6 +561,7 @@ class Engine:
         if self.worker.submit(picture):
             self._open += 1
             self._asked_by.append(self.worker)
+            self.worker.asks = self._service
             self._waits = True
             self.gate.went_out(self._text)
             self.last_sent = picture
@@ -547,7 +582,8 @@ class Engine:
     @_locked
     def answer(self, outcome) -> bool:
         """A finished request (in the Qt thread). True when the transcript changed. Every answer is counted; one from the
-        worker before does nothing else, and one about the area before only makes the program wait after an error."""
+        worker before does nothing else (a reached limit is kept for its service), and one about the area before only
+        makes the program wait after an error."""
         n = self.now()
         worker = getattr(outcome, "worker", self.worker)
         early = self._counted > 0 and worker not in self._asked_by       # this very request was counted before (``count_open``)
@@ -563,10 +599,15 @@ class Engine:
             self._waits = self._stale = False
         failed = isinstance(outcome, TranslateError)
         billed = not failed or outcome.kind in BILLED_ERRORS
-        if billed and not early:
+        if (billed or outcome.unanswered) and not early:
             self.settings.count_request(n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), outcome.cost_usd)
         self.last_counts = {}
+        if current and billed:
+            self._silent = 0
         if not current:
+            of = getattr(worker, "asks", self._service)
+            if failed and outcome.kind in ("quota", "credit"):         # for when that service is chosen again
+                self._pauses[of] = max(self._pauses.get(of, -1e9), self.clock() + QUOTA_WAIT_S)
             return False
         if stale and billed:
             self.status, self.error = "watching", ""
@@ -588,6 +629,9 @@ class Engine:
             # again – after a pause, so a lasting error (no key, no network) is not hammered every 2 s
             self._not_arrived()
             wait = QUOTA_WAIT_S if outcome.kind in ("quota", "credit") else ERROR_WAIT_S
+            if outcome.unanswered:
+                self._silent += 1
+                wait = max(wait, min(ERROR_WAIT_S * 2 ** min(self._silent - 1, 10), SILENT_MAX_S))
             self._not_before = self.clock() + wait
             return False
         assert isinstance(outcome, Result)

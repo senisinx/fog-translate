@@ -210,7 +210,7 @@ def test_a_test_whose_thread_does_not_start_is_not_counted(win, monkeypatch, whe
     monkeypatch.setattr(threading.Thread, "start", full)
     click()
     pump()
-    assert button.isEnabled() and "failed" in says.text() and win._under_way() == 0
+    assert button.isEnabled() and "failed" in says.text() and win.engine.open_requests() == 0
     win.close()
     assert today() == 0
 
@@ -291,10 +291,11 @@ def test_no_test_at_the_daily_limit(win, tests):
 def test_no_test_in_the_assistant_at_the_daily_limit(win, tests):
     s = win.settings
     s["daily_cap"] = 1
-    wiz = assistant(s, under_way=lambda: 1)
+    win.engine._open = 1
+    wiz = assistant(s, engine=win.engine)
     wiz.test()
     assert tests.asked == [] and "limit" in wiz.result.text() and wiz.test_btn.isEnabled()
-    wiz._under_way = lambda: 0
+    win.engine._open = 0
     wiz.test()
     tests.ended()
     wiz._pump()

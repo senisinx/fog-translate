@@ -100,6 +100,14 @@ def _no_game(monkeypatch):
     monkeypatch.setattr(window, "find_game", lambda: None)
 
 
+@pytest.fixture(autouse=True)
+def _own_name(monkeypatch):
+    """Fog Translate may be running on this PC: no test takes its name or calls its window."""
+    from fogtranslate import single
+    monkeypatch.setattr(single, "EVENT_NAME", "Local\\FogTranslate.Test.%d" % os.getpid())
+    monkeypatch.setattr(single, "let_go", False)
+
+
 @pytest.fixture
 def windows_fonts():
     """The real fonts for this test (→ their names; a server has not all): Qt's offscreen platform finds none on Windows

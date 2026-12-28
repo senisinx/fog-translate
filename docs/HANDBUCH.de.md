@@ -138,7 +138,9 @@ Sprache (Übersetzungen zur Orientierung; maßgeblich ist der englische Text in 
    den ganzen Chat ziehen (etwas breiter als die längste Zeile), **Speichern** – danach startet es von selbst (sonst **Start**).
 
 Test ohne Spiel: `.venv\Scripts\python -m fogtranslate --test chat.png [--service gemini]` übersetzt einen
-Bildausschnitt einmal. Keys gehen auch über `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` bzw. `OPENAI_API_KEY`.
+Bildausschnitt einmal. Dafür
+gelten dieselben Regeln wie für „Dienst testen“: Der Hinweis muss im Programm bestätigt sein, der Test zählt zum Tageslimit,
+und Fog Translate darf dabei nicht laufen. Keys gehen auch über `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` bzw. `OPENAI_API_KEY`.
 
 **Welchen Stand du bekommst:** Ein **Release** ist eine fertige Version mit Setup und Prüfsumme – das Richtige für
 fast alle. Es entsteht nur von Hand, aus `main`, und erst wenn die Tests für genau diesen Stand grün sind. Der Zweig

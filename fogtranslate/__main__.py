@@ -1,4 +1,6 @@
-"""``python -m fogtranslate`` – start the program. ``--test PICTURE.png`` translates one screenshot crop once."""
+"""``python -m fogtranslate`` – start the program. ``--test PICTURE.png`` translates one screenshot crop once, by the rules
+of "Test service": confirmed in the window, below the daily limit, counted – and not while Fog Translate runs, which would
+write its own numbers over it."""
 from __future__ import annotations
 
 import argparse
@@ -36,6 +38,51 @@ def _log_setup():
         faulthandler.enable(_CRASH, all_threads=True)
     except OSError:
         pass
+
+
+def _translate_picture(path: str, service: str) -> int:
+    import numpy as np
+    from PIL import Image
+    from . import services, single
+    from .config import Settings
+    from .translate import TranslateError
+    if not single.claim(show=False, sure=True):
+        print("Fog Translate is running, or its settings are in use – close it first, or use \"Test service\" in "
+              "its window.")
+        return 1
+    try:
+        s = Settings()
+        chosen = s["service"]
+        service = service or chosen
+        img = np.asarray(Image.open(path).convert("RGB"))[..., ::-1]
+        if s.locked:
+            print("The settings could not be read, so nothing is sent.")
+            return 1
+        if not s.accepted(service):
+            print("Error: notice – " + services.ERRORS["notice"])
+            return 1
+        if services.at_cap(s):
+            print("The daily limit is reached, so nothing is sent.")
+            return 1
+        outcome = None                       # stays so when it is broken off: it may have been charged, so it counts
+        s["service"] = service
+        try:
+            outcome = services.make(s, service).request(img)
+        except TranslateError as e:
+            outcome = e
+        finally:
+            s["service"] = chosen            # only for this picture
+            services.count_test(s, outcome)
+    finally:
+        single.release()
+    if isinstance(outcome, TranslateError):
+        print("Error:", outcome.kind, "– " + services.ERRORS[outcome.kind] if outcome.kind == "notice" else "")
+        return 1
+    for ln in outcome.lines:
+        print(("✓ " if not ln.translate else "→ ") + "[%s] %s: %s  |  %s"
+              % (ln.language, ln.sender, ln.text, ln.translation))
+    print("Cost about $%.4f" % outcome.cost_usd)
+    return 0
 
 
 def _show(text: str) -> None:
@@ -90,25 +137,7 @@ def main(argv=None) -> int:
         return 1
     _log_setup()
     if args.test:
-        import numpy as np
-        from PIL import Image
-        from .config import Settings
-        from . import services
-        from .translate import TranslateError
-        s = Settings()
-        if args.service:
-            s["service"] = args.service
-        img = np.asarray(Image.open(args.test).convert("RGB"))[..., ::-1]
-        try:
-            res = services.make(s).request(img)
-        except TranslateError as e:
-            print("Error:", e.kind, "– " + services.ERRORS[e.kind] if e.kind == "notice" else "")
-            return 1
-        for ln in res.lines:
-            print(("✓ " if not ln.translate else "→ ") + "[%s] %s: %s  |  %s"
-                  % (ln.language, ln.sender, ln.text, ln.translation))
-        print("Cost about $%.4f" % res.cost_usd)
-        return 0
+        return _translate_picture(args.test, args.service)
     from .app import run
     return run()
 
