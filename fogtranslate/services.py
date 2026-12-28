@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import time
 
-from . import claude, gemini, models, ollama, openai
+from . import claude, gemini, i18n, models, ollama, openai
 from .engine import BILLED_ERRORS, SERVICE_GAP_S
 from .errlog import where
-from .i18n import N_
+from .i18n import N_, tr
 from .translate import NotSent, TranslateError
 
 SERVICES = {                     # id → (label, sends to the internet)
@@ -61,8 +61,8 @@ NOTICES = {
     "openai": N_("The picture of the marked area (it can show player names and other players' messages) is sent to "
                "OpenAI for translation – with your own API key, at your own cost."),
     "ollama": N_("Ollama runs on your PC – the picture never leaves it. Install Ollama (ollama.com) and pull a vision "
-               "model, e.g. \"ollama pull qwen2.5vl:7b\" (about 6 GB, needs a GPU with 8 GB or more) or "
-               "\"gemma3:4b\" for smaller cards."),
+               "model, e.g. \"ollama pull qwen2.5vl:7b\" (6.0 GB download, needs a GPU with 8 GB or more) or "
+               "\"gemma3:4b\" (3.4 GB download) for smaller cards."),
 }
 
 
@@ -118,8 +118,33 @@ def _only_while_confirmed(settings, service: str, send):
 
 def model_choices(service: str) -> list[tuple[str, str]]:
     """(id, label) always offered in the model list; the window adds what ``list_models`` finds."""
-    rest = [(m, m) for m in ollama.SUGGESTED] if service == "ollama" else list(MODULES[service].CHOICES.items())
+    rest = ([(m, ollama_label(m)) for m in ollama.SUGGESTED] if service == "ollama"
+            else list(MODULES[service].CHOICES.items()))
     return [(models.AUTO, N_("Automatic (recommended)"))] + rest
+
+
+def ollama_label(model: str) -> str:
+    """A model to pull, with the size of its download where it is known."""
+    size = ollama.DOWNLOAD_GB.get(model)
+    if not size:
+        return model
+    number = "%.1f" % size
+    return tr("%s (%s GB download)") % (model, number.replace(".", ",") if i18n.current() in ("de", "it", "ru") else number)
+
+
+class Pulled(list):
+    """The models in Ollama. ``pictures``: at least one of them reads pictures."""
+    pictures = True
+
+
+def _pulled_models(port: int) -> Pulled:
+    found = Pulled((n, n) for n in ollama.installed_models(port))
+    try:
+        found.pictures = bool(ollama.available(port))
+    except TranslateError:
+        if not found:
+            raise                                    # Ollama does not answer – not the same as "no model yet"
+    return found
 
 
 def list_models(settings, service: str):
@@ -127,7 +152,7 @@ def list_models(settings, service: str):
     only, never a picture."""
     try:
         if service == "ollama":
-            return [(n, n) for n in ollama.installed_models(int(settings["ollama_port"]))]
+            return _pulled_models(int(settings["ollama_port"]))
         _confirmed(settings, service)
         get = _only_while_kept(settings, service, MODULES[service].GET)     # before the key is read
         if service in CONFIRMED_AS:

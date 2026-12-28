@@ -386,9 +386,10 @@ def test_the_box_of_the_assistant_stops_its_test(win, net, service, while_):
 # ------------------------------------------------------------- a test is one of the service it was clicked for
 @pytest.fixture
 def late(monkeypatch):
-    """Threads get their turn only with ``late()``."""
+    """Threads get their turn only with ``late()`` – the look at Ollama (it sends no picture) never does."""
     waiting = []
-    monkeypatch.setattr(threading, "Thread", lambda target, **kw: SimpleNamespace(start=lambda: waiting.append(target)))
+    monkeypatch.setattr(threading, "Thread", lambda target, name="", **kw: SimpleNamespace(
+        start=lambda: name != "ollama" and waiting.append(target)))
 
     def run():
         assert len(waiting) == 1
