@@ -4,7 +4,7 @@
 
 Le novità di ogni versione per gli utenti, dalla più recente; delle versioni più vecchie solo una selezione.
 
-- **Novità dopo un aggiornamento 1.1** – Dopo un aggiornamento la finestra mostra le novità rispetto alla versione usata prima. Richieste e costi vengono contati fino alla fine, anche quelli di una prova. Per Ollama l'assistente mostra il prossimo passo. I messaggi non restano più in attesa per minuti se la riga di immissione è al bordo dell'area selezionata.
+- **Novità dopo un aggiornamento 1.1** – Dopo un aggiornamento la finestra mostra le novità rispetto alla versione usata prima. Richieste e costi vengono contati fino alla fine, anche quelli di una prova. Per Ollama l'assistente mostra il prossimo passo. I messaggi restano meno spesso in attesa per minuti se la riga di immissione è al bordo dell'area selezionata.
 - **Sa quando la chat è aperta 1.0** – Il programma riconosce dalla riga di immissione se la chat è aperta, parla anche tedesco, non passa mai da solo a un modello più caro, usa Gemini solo con la fatturazione attiva e dai 18 anni e ripulisce le chiavi incollate.
 - **Una sola finestra 0.16** – Un secondo avvio porta in primo piano la finestra aperta, e il setup comincia solo quando nessun file del programma è in uso.
 - **Aggiornamenti dopo l'avvio 0.15** – Il programma installato cerca una nuova versione poco dopo l'avvio e poi chiede, la installa da solo oppure non cerca affatto, come preferisci.
