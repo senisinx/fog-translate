@@ -51,7 +51,7 @@ class SetupWizard(QWidget):
         self.settings = settings
         self._done = done or (lambda: None)
         self._relang = relang or (lambda: None)       # the language was changed here: the main window follows
-        self._make = make or services.make            # injectable for tests
+        self._make = make                             # injectable for tests
         self._finished = False
         self._under_way = under_way                   # requests of the main window that are not counted yet
         self._open: set = set()                       # tests sent, not counted yet
@@ -181,7 +181,7 @@ class SetupWizard(QWidget):
         self.notice.setWordWrap(True)
         box.addWidget(self.notice)
         self.accept = Check(tr("I understand"))
-        self.accept.toggled.connect(lambda _on: self._buttons())
+        self.accept.toggled.connect(self._accept_changed)
         box.addWidget(self.accept)
         self.result = QLabel()
         self.result.setWordWrap(True)
@@ -252,6 +252,18 @@ class SetupWizard(QWidget):
         self.key.setPlaceholderText(tr("Paste your API key") if kept is None
                                     else tr("saved") if kept else tr("for this session only"))
 
+    def _accept_changed(self, on: bool):
+        """A click on the box holds at once, also for a test under way. (Filled from the settings it changes nothing.)"""
+        if on != self.settings.accepted(self._key_for):
+            self.settings.set_accepted(self._key_for, on)
+            self.settings.save()
+        self._buttons()
+
+    def show_confirmed(self):
+        """The main window beside this one has the same box: this one says what is stored."""
+        if self._key_for:
+            self.accept.setChecked(self.settings.accepted(self._key_for))
+
     def _buttons(self):
         index = self.pages.currentIndex()
         self.back_btn.setEnabled(index > 0)
@@ -263,13 +275,13 @@ class SetupWizard(QWidget):
         self.test_btn.setEnabled(ok)
 
     def _store(self) -> bool:
-        """Take what the pages show into the settings. True unless a cloud service still has no key."""
+        """Take what the pages show into the settings (the box: ``_accept_changed``). True unless a cloud service still
+        has no key."""
         s = self.settings
         service = self.service()
         s["service"] = service
         s["target"] = self.target.currentData()
         if services.is_cloud(service):
-            s.set_accepted(service, self.accept.isChecked())
             text = clean_key(self.key.text())
             if text:
                 s.set_api_key(service, text)
@@ -341,10 +353,10 @@ class SetupWizard(QWidget):
         test = object()
         self._open.add(test)
         self.result.setText(tr("Testing …"))
-        settings, make, put = self.settings, self._make, self._results.put
+        settings, make, service, put = self.settings, self._make, self.service(), self._results.put
         try:
-            threading.Thread(target=lambda: put((test, services.test_request(settings, make))), name="setup-test",
-                             daemon=True).start()
+            threading.Thread(target=lambda: put((test, services.test_request(settings, make, service))),
+                             name="setup-test", daemon=True).start()
         except Exception as e:                         # not sent, so not counted; the button works again
             put((test, translate.TranslateError("other", type(e).__name__)))
         self._timer.start()

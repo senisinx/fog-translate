@@ -39,7 +39,7 @@ def tests(monkeypatch):
     """Every test of the service waits in here until ``go``."""
     t = SimpleNamespace(asked=[], go=threading.Event(), outcome=Result([], 0.25))
 
-    def request(settings, make=None):
+    def request(settings, make=None, service=None):
         t.asked.append(settings["service"])
         assert t.go.wait(LIMIT)
         return t.outcome
@@ -149,7 +149,7 @@ def each(monkeypatch):
     """Tests of the service that end one by one: ``each.start(click)`` → its end, called with the outcome."""
     asked = queue.Queue()
 
-    def request(settings, make=None):
+    def request(settings, make=None, service=None):
         mine = queue.Queue()
         asked.put((threading.current_thread(), mine))
         return mine.get(timeout=LIMIT)

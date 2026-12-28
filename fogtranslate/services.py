@@ -148,10 +148,11 @@ def valid_model(service: str, model: str) -> bool:
     return model == models.AUTO or MODULES[service].valid_model(model)
 
 
-def make(settings):
+def make(settings, service: str = ""):
     """The translator for the chosen service (raises TranslateError("key") without a key); it finds its model
-    itself, the same way for every service (``models.Chooser``)."""
-    service = settings["service"]
+    itself, the same way for every service (``models.Chooser``). ``service``: the one chosen at the click – a thread
+    begins later, and another one may be chosen by then."""
+    service = service or settings["service"]
     model = settings[MODEL_SETTING[service]]
     target = settings["target"]
     module = MODULES[service]
@@ -179,15 +180,27 @@ def make(settings):
     return chooser
 
 
-def test_request(settings, make_translator=None):
+def _make_for_test(settings, service: str):
+    """Only while the service of the click is still the chosen one, and only with its confirmation."""
+    if settings["service"] != service:
+        raise TranslateError("changed")
+    if not settings.accepted(service):
+        raise TranslateError("notice")
+    return make(settings, service)
+
+
+def test_request(settings, make_translator=None, service: str = ""):
     """"Test service": one request with the made-up ``translate.sample_picture`` (never the screen) → ``Result``
     with ``seconds`` set, or ``TranslateError``. Blocking – call it from a thread. One implementation for the
-    window and the setup assistant (0.12: the assistant's copy did not count the request)."""
+    window and the setup assistant (0.12: the assistant's copy did not count the request). ``service``: the one the
+    test was clicked for."""
     import logging
     from . import translate
     t0 = time.monotonic()
     try:
-        result = (make_translator or make)(settings).request(translate.sample_picture())
+        translator = (make_translator(settings) if make_translator
+                      else _make_for_test(settings, service or settings["service"]))
+        result = translator.request(translate.sample_picture())
         result.seconds = time.monotonic() - t0
         return result
     except translate.TranslateError as e:

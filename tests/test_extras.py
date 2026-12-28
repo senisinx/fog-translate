@@ -106,12 +106,12 @@ def test_the_test_button_reports_success_and_failure(app, monkeypatch):
 
     win = MainWindow(Settings())
     win.service.setCurrentIndex(win.service.findData("ollama"))      # needs no notice
-    monkeypatch.setattr(services, "make", lambda settings: Fake())
+    monkeypatch.setattr(services, "make", lambda settings, service: Fake())
     win.test_service()
     _wait(win, lambda: win.test_btn.isEnabled())
     assert "Test OK – 3 of 3 messages" in win.status.text()
 
-    def broken(settings):
+    def broken(settings, service):
         raise TranslateError("key")
 
     monkeypatch.setattr(services, "make", broken)

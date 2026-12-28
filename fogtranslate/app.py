@@ -350,7 +350,7 @@ class MainWindow(UpdateFlow, QWidget):
         self.notice = label("", "muted", wrap=True)
         col.addWidget(self.notice)
         self.accept = Check(tr("I understand"))
-        self.accept.toggled.connect(self._settings_changed)
+        self.accept.toggled.connect(self._accept_changed)
         col.addWidget(self.accept)
         col.addWidget(rule())
         self.daily_cap = NoWheelSpinBox()
@@ -610,8 +610,8 @@ class MainWindow(UpdateFlow, QWidget):
         settings, put = self.settings, self.results.put
         import threading
         try:
-            threading.Thread(target=lambda: put(("test", (test, services.test_request(settings)))), name="test",
-                             daemon=True).start()
+            threading.Thread(target=lambda: put(("test", (test, services.test_request(settings, None, service)))),
+                             name="test", daemon=True).start()
         except Exception as e:                         # not sent, so not counted; the button works again
             put(("test", (test, translate.TranslateError("other", type(e).__name__))))
 
@@ -716,9 +716,9 @@ class MainWindow(UpdateFlow, QWidget):
         self._refresh()
 
     def _service_ui(self):
-        """Model list, key row and notice for the chosen service."""
+        """Model list, key row and notice for the service marked here (the assistant may have chosen another one)."""
         s = self.settings
-        service = s["service"]
+        service = self.service.currentData()
         self._shown_service = service                      # what the page says belongs to this one, whatever is chosen later
         self._filling = True
         self.model.clear()
@@ -811,13 +811,25 @@ class MainWindow(UpdateFlow, QWidget):
         s["hide_in_captures"] = self.hide_caps.isChecked()
         s["close_to_tray"] = self.to_tray.isChecked()
         self.overlay.hide_in_captures = s["hide_in_captures"]
-        if services.is_cloud(service):
-            s.set_accepted(service, self.accept.isChecked())
         s.save()
         self._confirmed_now()
         if self.running:
             self._start_worker()
         self._refresh()
+
+    def _accept_changed(self, on: bool):
+        """Only a click on the box confirms or takes back. The assistant beside the window has the same box."""
+        if not self._filling:
+            self.settings.set_accepted(self._shown_service, on)
+            if self.wizard is not None:
+                self.wizard.show_confirmed()
+            self._settings_changed()
+
+    def _show_confirmed(self):
+        """The box says what is stored, also when the assistant has just changed it."""
+        self._filling = True
+        self.accept.setChecked(self.settings.accepted(self._shown_service))
+        self._filling = False
 
     def _load_models(self):
         """Ask the chosen service for its models – in a thread (up to 10 s without an answer)."""
@@ -838,7 +850,7 @@ class MainWindow(UpdateFlow, QWidget):
                       else tr(ERRORS["model"]))
             return
         self._listed[service] = found
-        if self.settings["service"] == service:
+        if self._shown_service == service:
             self._service_ui()
         self._say(tr("%d models found.") % len(found))
 
@@ -1033,12 +1045,12 @@ class MainWindow(UpdateFlow, QWidget):
         """(Re)start the look thread; it builds the translator itself, so the window never waits."""
         self._stop_looper()                      # first: a look thread still starting may set its worker until it is stopped
         self.engine.starting(NoWorker())         # … and this takes back what it set before
-        settings = self.settings
+        settings, service = self.settings, self.settings["service"]
         game = window.find_game()
-        log.info("Start: service %s, scale %.2f, game window %s, chat area %s", settings["service"], qtgeom.ratio(),
+        log.info("Start: service %s, scale %.2f, game window %s, chat area %s", service, qtgeom.ratio(),
                  game.client if game else None, self.engine.region_on_screen(game))
         overlay = self.overlay
-        self.looper = Looper(self.engine, lambda: services.make(settings), self.results.put, settings["look_s"],
+        self.looper = Looper(self.engine, lambda: services.make(settings, service), self.results.put, settings["look_s"],
                              own_rects=lambda: [r for r in (overlay.rect_on_screen,) if r])
         self.looper.start()
 
@@ -1163,6 +1175,7 @@ class MainWindow(UpdateFlow, QWidget):
             self.overlay.show_lines(lines, lambda size: geometry.overlay_spot(box, size, area))
 
     def _refresh(self):
+        self._show_confirmed()
         e = self.engine
         from .change import MIN_TEXT_PX
         no_text = (e.gate.stats.get("text_px", MIN_TEXT_PX) < MIN_TEXT_PX or not e.gate.stats.get("chat", True))

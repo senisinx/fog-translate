@@ -359,7 +359,7 @@ def test_switching_to_an_unconfirmed_service_while_running_stops(app, monkeypatc
     class Quiet:
         def request(self, img):
             raise AssertionError("nothing may be sent")
-    monkeypatch.setattr(services, "make", lambda settings: Quiet())
+    monkeypatch.setattr(services, "make", lambda settings, service: Quiet())
     settings = Settings()
     settings["region"] = [0.8, 0.5, 0.15, 0.2]
     settings.session_keys["gemini"] = "k"
