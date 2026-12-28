@@ -1,7 +1,10 @@
 """The translation services the user can choose, and building the chosen one from the settings."""
 from __future__ import annotations
 
+import time
+
 from . import claude, gemini, models, ollama, openai
+from .engine import BILLED_ERRORS, SERVICE_GAP_S
 from .errlog import where
 from .i18n import N_
 from .translate import NotSent, TranslateError
@@ -98,7 +101,17 @@ def _only_while_chosen(settings, service: str, send):
     picture must not go to the one before then."""
     def call(*args, **kwargs):
         if settings["service"] != service:
-            raise TranslateError("net", "service changed")       # never sent, so never counted
+            raise TranslateError("changed")          # never sent, so never counted
+        return send(*args, **kwargs)
+    return call
+
+
+def _only_while_confirmed(settings, service: str, send):
+    """``send`` until the user takes the confirmation back: it holds for what is already under way, too."""
+    def call(*args, **kwargs):
+        _confirmed(settings, service)
+        if service in settings.withdrawn:
+            raise TranslateError("notice")           # never sent, so never counted
         return send(*args, **kwargs)
     return call
 
@@ -117,6 +130,8 @@ def list_models(settings, service: str):
             return [(n, n) for n in ollama.installed_models(int(settings["ollama_port"]))]
         _confirmed(settings, service)
         get = _only_while_kept(settings, service, MODULES[service].GET)     # before the key is read
+        if service in CONFIRMED_AS:
+            get = _only_while_confirmed(settings, service, get)
         key = settings.api_key(service)
         if not key:
             return TranslateError("key")
@@ -133,10 +148,11 @@ def valid_model(service: str, model: str) -> bool:
     return model == models.AUTO or MODULES[service].valid_model(model)
 
 
-def make(settings):
+def make(settings, service: str = ""):
     """The translator for the chosen service (raises TranslateError("key") without a key); it finds its model
-    itself, the same way for every service (``models.Chooser``)."""
-    service = settings["service"]
+    itself, the same way for every service (``models.Chooser``). ``service``: the one chosen at the click – a thread
+    begins later, and another one may be chosen by then."""
+    service = service or settings["service"]
     model = settings[MODEL_SETTING[service]]
     target = settings["target"]
     module = MODULES[service]
@@ -146,26 +162,45 @@ def make(settings):
         return models.Chooser(model, lambda m: ollama.Translator(m, target, port, post), lambda: ollama.available(port),
                               ollama.rank, ollama.offline, ollama.STAND_IN)
     _confirmed(settings, service)
-    get, post = (_only_while_kept(settings, service, send) for send in (module.GET, module.POST))    # before the key is read
-    post = _only_while_chosen(settings, service, post)
+
+    def noted(*args, **kwargs):              # the last step before it goes out
+        chooser.sent_at = time.monotonic()
+        return module.POST(*args, **kwargs)
+    get, post = (_only_while_kept(settings, service, send)       # before the key is read
+                 for send in (module.GET, noted if service in SERVICE_GAP_S else module.POST))
+    post = _only_while_confirmed(settings, service, _only_while_chosen(settings, service, post))
+    if service in CONFIRMED_AS:
+        get = _only_while_confirmed(settings, service, get)
     key = settings.api_key(service)
     if not key:
         raise TranslateError("key")
-    return models.Chooser(model, lambda m: module.Translator(key, m, target, post=post), lambda: module.available(key, get),
-                          module.rank, module.offline, module.STAND_IN,
-                          none_left=getattr(module, "NONE_LEFT", "model"))
+    chooser = models.Chooser(model, lambda m: module.Translator(key, m, target, post=post),
+                             lambda: module.available(key, get), module.rank, module.offline, module.STAND_IN,
+                             none_left=getattr(module, "NONE_LEFT", "model"))
+    return chooser
 
 
-def test_request(settings, make_translator=None):
+def _make_for_test(settings, service: str):
+    """Only while the service of the click is still the chosen one, and only with its confirmation."""
+    if settings["service"] != service:
+        raise TranslateError("changed")
+    if not settings.accepted(service):
+        raise TranslateError("notice")
+    return make(settings, service)
+
+
+def test_request(settings, make_translator=None, service: str = ""):
     """"Test service": one request with the made-up ``translate.sample_picture`` (never the screen) → ``Result``
     with ``seconds`` set, or ``TranslateError``. Blocking – call it from a thread. One implementation for the
-    window and the setup assistant (0.12: the assistant's copy did not count the request)."""
+    window and the setup assistant (0.12: the assistant's copy did not count the request). ``service``: the one the
+    test was clicked for."""
     import logging
-    import time
     from . import translate
     t0 = time.monotonic()
     try:
-        result = (make_translator or make)(settings).request(translate.sample_picture())
+        translator = (make_translator(settings) if make_translator
+                      else _make_for_test(settings, service or settings["service"]))
+        result = translator.request(translate.sample_picture())
         result.seconds = time.monotonic() - t0
         return result
     except translate.TranslateError as e:
@@ -177,16 +212,17 @@ def test_request(settings, make_translator=None):
 
 def count_test(settings, outcome, now=None) -> None:
     """A test is a request (CLAUDE.md): counted like one – an answer with its cost, and an error the service
-    charged for (``engine.BILLED_ERRORS``) – and saved."""
+    charged for (``engine.BILLED_ERRORS``) – and saved. ``outcome`` None: the window closes before the answer came;
+    nobody will tell whether it was charged, so it counts, without a cost."""
     from datetime import datetime
-    from .engine import BILLED_ERRORS
-    from .translate import TranslateError
-    if isinstance(outcome, TranslateError):
-        if outcome.kind not in BILLED_ERRORS:
-            return
-        usd = 0.0
-    else:
-        usd = outcome.cost_usd
+    if isinstance(outcome, TranslateError) and outcome.kind not in BILLED_ERRORS:
+        return
     now = now or datetime.now()
-    settings.count_request(now.strftime("%Y-%m-%d"), now.strftime("%Y-%m"), usd)
+    settings.count_request(now.strftime("%Y-%m-%d"), now.strftime("%Y-%m"), outcome.cost_usd if outcome else 0.0)
     settings.save()
+
+
+def at_cap(settings, under_way: int = 0) -> bool:
+    """The daily limit is reached: a test is not sent either. ``under_way``: requests not counted yet."""
+    from datetime import datetime
+    return settings.requests_today(datetime.now().strftime("%Y-%m-%d")) + under_way >= int(settings["daily_cap"])

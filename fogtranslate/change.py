@@ -158,6 +158,12 @@ class ChangeGate:
         self._sent = mask
         self._waiting = 0
 
+    def went_out(self, mask):
+        """The request with this text really goes out. After ``reset`` nothing else says so, and it would be new again at
+        the next look."""
+        if self._sent is None:
+            self.mark_sent(mask)
+
     def take_back(self):
         """The picture ``look`` just handed out is not sent after all: its text stays new."""
         self._sent, self._waiting = self._before

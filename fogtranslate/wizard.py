@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPu
 from . import i18n, models, ollama, services, theme, translate
 from .config import clean_key
 from .i18n import N_, tr
+from .statusview import STATUS
 from .theme import px
 from .widgets import Check, ChoiceRow, Combo, box as surface, margins, rule
 
@@ -44,14 +45,16 @@ def wanted(settings) -> bool:
 
 
 class SetupWizard(QWidget):
-    def __init__(self, settings, done=None, make=None, relang=None):
+    def __init__(self, settings, done=None, make=None, relang=None, under_way=lambda: 0):
         super().__init__(None, Qt.WindowType.Window)
         self.setWindowTitle(tr("Fog Translate – setup"))
         self.settings = settings
         self._done = done or (lambda: None)
         self._relang = relang or (lambda: None)       # the language was changed here: the main window follows
-        self._make = make or services.make            # injectable for tests
+        self._make = make                             # injectable for tests
         self._finished = False
+        self._under_way = under_way                   # requests of the main window that are not counted yet
+        self._open: set = set()                       # tests sent, not counted yet
         self._results: queue.Queue = queue.Queue()
         self._timer = QTimer(self, interval=150, timeout=self._pump)
         self._build()
@@ -167,6 +170,7 @@ class SetupWizard(QWidget):
         box.addWidget(self.key_help)
         row = QHBoxLayout()
         self.key = QLineEdit()
+        self._key_for = ""                            # the service whose page is shown
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.setPlaceholderText(tr("Paste your API key"))
         self.test_btn = QPushButton(tr("Test"), clicked=self.test)
@@ -177,7 +181,7 @@ class SetupWizard(QWidget):
         self.notice.setWordWrap(True)
         box.addWidget(self.notice)
         self.accept = Check(tr("I understand"))
-        self.accept.toggled.connect(lambda _on: self._buttons())
+        self.accept.toggled.connect(self._accept_changed)
         box.addWidget(self.accept)
         self.result = QLabel()
         self.result.setWordWrap(True)
@@ -233,6 +237,9 @@ class SetupWizard(QWidget):
                 "<code>ollama pull %s</code>" % (ollama.DEFAULT_MODEL if models.is_open(self.settings["ollama_model"])
                                                   else self.settings["ollama_model"])))
             self.notice.setText(tr("Nothing leaves your PC with Ollama."))
+        if self._key_for != service:                  # a key typed for one service never goes to another
+            self.key.clear()
+        self._key_for = service
         self._key_placeholder(service)
         self.key.setVisible(cloud)
         self.accept.setText(tr(services.ACCEPT.get(service, "I understand")))
@@ -245,6 +252,18 @@ class SetupWizard(QWidget):
         self.key.setPlaceholderText(tr("Paste your API key") if kept is None
                                     else tr("saved") if kept else tr("for this session only"))
 
+    def _accept_changed(self, on: bool):
+        """A click on the box holds at once, also for a test under way. (Filled from the settings it changes nothing.)"""
+        if on != self.settings.accepted(self._key_for):
+            self.settings.set_accepted(self._key_for, on)
+            self.settings.save()
+        self._buttons()
+
+    def show_confirmed(self):
+        """The main window beside this one has the same box: this one says what is stored."""
+        if self._key_for:
+            self.accept.setChecked(self.settings.accepted(self._key_for))
+
     def _buttons(self):
         index = self.pages.currentIndex()
         self.back_btn.setEnabled(index > 0)
@@ -256,13 +275,13 @@ class SetupWizard(QWidget):
         self.test_btn.setEnabled(ok)
 
     def _store(self) -> bool:
-        """Take what the pages show into the settings. True unless a cloud service still has no key."""
+        """Take what the pages show into the settings (the box: ``_accept_changed``). True unless a cloud service still
+        has no key."""
         s = self.settings
         service = self.service()
         s["service"] = service
         s["target"] = self.target.currentData()
         if services.is_cloud(service):
-            s.set_accepted(service, self.accept.isChecked())
             text = clean_key(self.key.text())
             if text:
                 s.set_api_key(service, text)
@@ -295,15 +314,28 @@ class SetupWizard(QWidget):
             return
         self._finished = True
         self._timer.stop()
+        self.count_the_rest()
         self.settings["setup_done"] = True
         self.settings.save()
         self.close()
         self._done()
 
+    def count_the_rest(self):
+        """Closed before the answer to the test came, or before it was looked at: it counts all the same, once."""
+        while True:
+            try:
+                self._tested(*self._results.get_nowait())
+            except queue.Empty:
+                break
+        for _ in self._open:
+            services.count_test(self.settings, None)
+        self._open.clear()
+
     def closeEvent(self, event):
         if not self._finished:                         # closed with ×: like "Skip setup"
             self._finished = True
             self._timer.stop()
+            self.count_the_rest()
             self.settings["setup_done"] = True
             self.settings.save()
             self._done()
@@ -314,21 +346,36 @@ class SetupWizard(QWidget):
         if not self._store():
             self.result.setText(tr("Please paste an API key first."))
             return
+        if services.at_cap(self.settings, len(self._open) + self._under_way()):
+            self.result.setText(tr(STATUS["cap"]))
+            return
         self.test_btn.setEnabled(False)
+        test = object()
+        self._open.add(test)
         self.result.setText(tr("Testing …"))
-        settings, make, put = self.settings, self._make, self._results.put
-        threading.Thread(target=lambda: put(services.test_request(settings, make)), name="setup-test",
-                         daemon=True).start()
+        settings, make, service, put = self.settings, self._make, self.service(), self._results.put
+        try:
+            threading.Thread(target=lambda: put((test, services.test_request(settings, make, service))),
+                             name="setup-test", daemon=True).start()
+        except Exception as e:                         # not sent, so not counted; the button works again
+            put((test, translate.TranslateError("other", type(e).__name__)))
         self._timer.start()
 
     def _pump(self):
         try:
-            outcome = self._results.get_nowait()
+            self._tested(*self._results.get_nowait())
         except queue.Empty:
             return
-        self._timer.stop()
-        services.count_test(self.settings, outcome)
-        if isinstance(outcome, translate.TranslateError):
+
+    def _tested(self, test, outcome):
+        if test in self._open:                         # else ``count_the_rest`` has counted it
+            self._open.remove(test)
+            services.count_test(self.settings, outcome)
+        if not self._open:
+            self._timer.stop()
+        if getattr(outcome, "kind", "") == "changed":  # another service was chosen meanwhile: nothing to say about this one
+            self.result.setText("")
+        elif isinstance(outcome, translate.TranslateError):
             self.result.setText("<b>%s</b>" % (tr("Test failed: %s")
                                                % tr(services.ERRORS.get(outcome.kind, outcome.kind))))
         else:

@@ -842,7 +842,8 @@ def test_a_request_under_way_sends_no_picture_once_another_service_is_chosen(mon
     built = services.make(s)
     with pytest.raises(TranslateError) as e:
         built.request(np.zeros((40, 80, 3), np.uint8))
-    assert len(posts) == (0 if while_ == "the list of models" else 1) and e.value.kind in ("net", "server")
+    assert len(posts) == (0 if while_ == "the list of models" else 1)
+    assert e.value.kind == ("server" if service == "ollama" and posts else "changed")      # (Ollama never tries twice)
 
 
 @pytest.mark.parametrize("to", ["claude", "openai"])                    # confirmed, not confirmed

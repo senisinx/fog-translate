@@ -85,7 +85,8 @@ class Looper(threading.Thread):
                     game, game_at = self._find_game(), now
                 try:
                     self.engine.look(game, self._in_front(game), self._grab_without_us(grabber),
-                                     lambda *a: not self.stop_event.is_set() and self._region_free(*a))
+                                     lambda *a: not self.stop_event.is_set() and self._region_free(*a),
+                                     self.stop_event.is_set)
                 except Exception as e:
                     log.error("Blick fehlgeschlagen: %s", where(e))
                 self.post(("tick", game))

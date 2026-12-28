@@ -117,7 +117,7 @@ class Chooser:
                 # a 400 can mean that a new model takes no such request: only its own family is tried then
                 odd = e.kind == "other" and e.detail == "400" and choosing
                 if e.kind != "model" and not odd:
-                    if e.kind not in ("key", "net", "server"):
+                    if e.kind not in ("key", "net", "server", "changed", "notice"):
                         self._use(model, translator)         # the model is there, only this request failed
                     raise
                 log.info("Model %s refused: %s (%s)", model, e.kind, e.detail or "-")

@@ -102,6 +102,7 @@ class Settings:
         self.session_keys: dict[str, str] = {}      # keys kept only for this run (no DPAPI)
         self._in_file: dict = {}                    # setting → the stored text the file holds – see key_saved
         self.key_deletions: dict[str, int] = {}     # service → how often its key was deleted in this run
+        self.withdrawn: set[str] = set()            # services whose confirmation was taken back in this run
         self._key_there: dict[str, tuple] = {}      # service → (stored text, env set, answer) – see has_key
         self.locked = False          # the file could not be read or kept: nothing is written over it in this run
         self._save_failed = False
@@ -294,6 +295,10 @@ class Settings:
 
     def set_accepted(self, service: str, yes: bool):
         name = services.confirmation(service)
+        if yes:
+            self.withdrawn.discard(service)
+        elif self.accepted(service):
+            self.withdrawn.add(service)
         rest = [x for x in self.values["accepted"] if x != name]
         self.values["accepted"] = rest + ([name] if yes else [])
 
