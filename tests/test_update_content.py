@@ -57,9 +57,25 @@ def test_a_file_of_zeros_is_written_again(folder, monkeypatch, names, own):
     assert (folder / "own.py").read_bytes() == (b"MINE\r\n" if own else b"o = 1\r\n")
 
 
-@pytest.mark.parametrize("what", ["an own text", "zeros, but shorter", "zeros, but longer"])
+@pytest.mark.parametrize("size", [1, 3, 99])
+@pytest.mark.parametrize("came", [True, False])
+def test_zeros_of_any_length_are_nobodys_work(folder, monkeypatch, size, came):
+    """Whichever version HEAD is by then – and in the old one the file git was ended in behind them is git's, too."""
+    before = state(folder)
+    if came:
+        came_through(folder, monkeypatch, lambda: zeros(folder / "zzz.py", size))
+    else:
+        cut_off(folder, monkeypatch, lambda: (put_new(folder, "aaa.py", "new/deep.py", "requirements.txt"),
+                                              (folder / "gone.py").unlink(), put_new(folder, "fogtranslate/__init__.py"),
+                                              [zeros(folder / n, size) for n in ("aaa.py", "new/deep.py")],
+                                              put_new(folder, "start.bat"), put(folder, "zzz.py", b"z =")))
+    assert up.repair(str(folder)) == "" and not left(folder)
+    assert is_new(folder) if came else state(folder) == before
+
+
+@pytest.mark.parametrize("what", ["an own text", "empty"])
 def test_any_other_content_is_left_and_nothing_starts(folder, monkeypatch, what):
-    mine = {"an own text": b"MINE\r\n", "zeros, but shorter": bytes(3), "zeros, but longer": bytes(99)}[what]
+    mine = {"an own text": b"MINE\r\n", "empty": b""}[what]
     came_through(folder, monkeypatch, lambda: (zeros(folder / "zzz.py"), put(folder, "aaa.py", mine)))
     for _ in range(2):
         assert up.repair(str(folder)) == "broken" and (folder / "aaa.py").read_bytes() == mine
@@ -129,6 +145,67 @@ def test_an_own_content_git_was_told_not_to_look_at_says_nothing_against_the_upd
     assert up.repair(str(folder)) == "" and (folder / "aaa.py").read_bytes() == b"MINE\r\n" and not left(folder)
 
 
+@pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
+@pytest.mark.parametrize("what", ["gone", "begun", "empty", "the old one", "zeros"])
+def test_a_file_that_did_not_arrive_is_seen_whatever_git_was_told(folder, monkeypatch, flag, what):
+    old = (folder / "aaa.py").read_bytes()
+    came_through(folder, monkeypatch, lambda: None)
+    os.replace(folder / ".git" / "fogtranslate-index", folder / ".git" / "index")
+    (folder / ".git" / "index.lock").unlink()
+    git(folder, "update-index", flag, "aaa.py")
+    if what == "gone":
+        (folder / "aaa.py").unlink()
+    else:
+        put(folder, "aaa.py", {"begun": b"a =", "empty": b"", "the old one": old, "zeros": bytes(7)}[what])
+    if what != "zeros":
+        assert up.repair(str(folder)) == "broken" and (folder / ".git" / NOTE).exists()
+        git(folder, "stash")                                           # the way out in the message
+    assert up.repair(str(folder)) == "" and is_new(folder) and not left(folder)
+
+
+def test_a_file_a_sparse_checkout_leaves_out_is_not_missing(folder):
+    dev = folder.parent / "dev"
+    release(dev, {"docs/a.txt": "1\n"}, "3")
+    assert update(folder)[0] == "done"
+    git(folder, "sparse-checkout", "set", "fogtranslate", "new")
+    release(dev, {"docs/a.txt": "2\n", "docs/b.txt": "2\n", "aaa.py": "a = 4\n"}, "4")
+    assert update(folder)[0] == "done" and is_new(folder, "aaa.py") and not left(folder)
+    assert not (folder / "docs").exists()
+
+
+def test_the_index_has_to_know_what_the_update_deletes(folder, monkeypatch):
+    dev = folder.parent / "dev"
+    assert update(folder)[0] == "done"
+    (dev / "zzz.py").unlink()
+    release(dev, {}, "3")
+    before = (folder / ".git" / "index").read_bytes()
+    with monkeypatch.context() as m:                                   # the index stays the old one, and so does the file
+        m.setattr(up, "_take_index", lambda root: False)
+        m.setattr(up, "_drop_note", lambda root: False)
+        just_before(m, lambda: None)
+        assert update(folder)[0] == "broken"
+    assert (folder / ".git" / "index").read_bytes() == before
+    put(folder, "zzz.py", b"MINE\r\n")
+    note = up._read_note(str(folder))
+    assert not up._arrived(str(folder), note, False)
+    assert up.repair(str(folder)) == "" and git(folder, "ls-files", "zzz.py").stdout == ""
+    assert (folder / "zzz.py").read_bytes() == b"MINE\r\n" and not left(folder)
+
+
+def test_the_content_is_looked_at_before_the_note_goes_whatever_git_says(folder, monkeypatch):
+    """git's own update, whole by its status – and a file of zeros."""
+    real = up._take_index
+
+    def then(root):
+        done = real(root)
+        monkeypatch.setattr(up, "_take_index", real)
+        zeros(folder / "aaa.py")
+        return done
+    monkeypatch.setattr(up, "_take_index", then)
+    monkeypatch.setattr(up, "_clean", lambda root: True)
+    assert update(folder)[0] == "done" and is_new(folder) and not left(folder)
+
+
 def test_another_file_saved_during_the_update_does_not_stop_it(folder, monkeypatch):
     just_before(monkeypatch, lambda: put(folder, "own.py", b"MINE\r\n"))
     assert update(folder)[0] == "done" and is_new(folder) and not left(folder)
@@ -137,7 +214,7 @@ def test_another_file_saved_during_the_update_does_not_stop_it(folder, monkeypat
 
 
 def test_a_file_nobody_can_read_right_now_is_no_damage(folder, monkeypatch):
-    """A virus scanner has it: a whole update is done all the same, and after a power cut it is only looked at again."""
+    """A virus scanner has it: it is only looked at again, a moment later or at the next start."""
     real = up._read
 
     def held(root, path, most):
@@ -157,8 +234,15 @@ def test_a_file_nobody_can_read_right_now_is_no_damage(folder, monkeypatch):
     assert up.repair(str(folder)) == "" and is_new(folder) and not left(folder)
     git(folder, "update-index", "--no-skip-worktree", "aaa.py")
     release(folder.parent / "dev", {"aaa.py": "a = 3\n"}, "3")
+    tries = []
+    monkeypatch.setattr(up, "_read", lambda root, path, most:
+                        (held if path == "aaa.py" and tries.append(1) is None and len(tries) < 3 else real)(root, path, most))
+    assert update(folder)[0] == "done" and len(tries) >= 3 and not left(folder)
+    release(folder.parent / "dev", {"aaa.py": "a = 4\n"}, "4")
     monkeypatch.setattr(up, "_read", held)
-    assert update(folder)[0] == "done"
+    assert update(folder)[0] == "broken"
+    monkeypatch.setattr(up, "_read", real)
+    assert up.repair(str(folder)) == "" and is_new(folder, "aaa.py") and not left(folder)
 
 
 def test_without_a_list_of_its_files_nothing_is_whole(folder, monkeypatch):
@@ -353,6 +437,104 @@ def test_the_note_about_the_packages_is_always_a_new_file(place):
     assert len((place / ".venv" / "requirements.sha256").read_text()) == 64
 
 
+@pytest.mark.parametrize("what", ["the new note", "the old note"])
+def test_where_the_note_about_the_packages_has_no_place_no_pip_runs(place, what):
+    blocked = place / ".venv" / ("requirements.sha256" + (".new" if what == "the new note" else ""))
+    blocked.mkdir()
+    p = _deps(place)
+    out = p.communicate(timeout=60)[0]
+    assert p.returncode == 1 and not (place / "pip.txt").exists() and "Traceback" not in out
+    assert "keine Pakete installiert" in out and "No packages were installed" in out
+    blocked.rmdir()
+    assert _deps(place).wait(60) == 0 and (place / "pip.txt").read_text() == "+-"
+
+
+def test_after_a_pip_that_failed_the_next_start_tries_again(place):
+    pip = next((place / ".venv").rglob("site-packages")) / "pip" / "__main__.py"
+    works = pip.read_text()
+    pip.write_text("raise SystemExit(3)")
+    assert _deps(place).wait(60) == 3 and not list((place / ".venv").glob("requirements*"))
+    pip.write_text(works)
+    assert _deps(place).wait(60) == 0 and (place / "pip.txt").read_text() == "+-"
+
+
+# ------------------------------------------------------------------ the repair does not need the program
+@windows
+@pytest.mark.parametrize("came", [True, False])
+@pytest.mark.parametrize("damaged", [("fogtranslate/__init__.py",), ("fogtranslate/update.py",),
+                                     ("fogtranslate/__init__.py", "fogtranslate/update.py", "fogtranslate/deps.py")])
+def test_start_bat_repairs_a_folder_whose_own_updater_is_damaged(place, monkeypatch, damaged, came):
+    """start.bat is one of the files that change with it: it must not be read on in, at the old place."""
+    parts = {n: test_update_git.read(n) + "# new\n" for n in ("fogtranslate/update.py", "fogtranslate/deps.py")}
+    release(place.parent / "dev", parts, "3")
+    new = ("aaa.py", "start.bat", "fogtranslate/__init__.py", *parts)
+    cut_off(place, monkeypatch, lambda: (as_the_merge(place, "merge", "--ff-only", "origin/main") if came
+                                         else put_new(place, *new), [zeros(place / n) for n in damaged]))
+    before = time.time() - 60
+    for name in new:
+        os.utime(place / name, (before, before))
+    code, started, out = _start(place)
+    assert (code, started) == (0, "2.0 " if came else "1.0 "), out
+    assert git(place, "status", "--porcelain").stdout == "" and left(place) == set()
+
+
+@windows
+@pytest.mark.parametrize("lost", ["fogtranslate-repair.py", "fogtranslate-update.json"])
+def test_start_bat_goes_by_the_note_not_by_the_copy(place, monkeypatch, lost):
+    cut_off(place, monkeypatch, lambda: put_new(place, "aaa.py") if lost.endswith("py") else None)
+    (place / ".git" / lost).unlink()
+    (place / ".git" / "index.lock").unlink()
+    assert _start(place)[:2] == (0, "1.0 ") and git(place, "status", "--porcelain").stdout == ""
+
+
+def test_without_the_copy_no_update_begins(folder, monkeypatch):
+    before, asked, real = state(folder), [], up._run
+    (folder / ".git" / up.REPAIR_FILE).mkdir()
+    monkeypatch.setattr(up, "_run", lambda root, *a, **kw: asked.append(a[0]) or real(root, *a, **kw))
+    assert update(folder) == ("kept", "error") and "merge" not in asked
+    assert state(folder) == before and not (folder / ".git" / NOTE).exists()
+
+
+V1 = "v1.0"
+
+
+def _of_v1(name):
+    p = subprocess.run(["git", "show", "%s:%s" % (V1, name)], cwd=test_update_git.ROOT, capture_output=True)
+    if p.returncode:
+        pytest.skip("this clone has no tag " + V1)
+    return p.stdout.decode("utf-8").replace("\r\n", "\n")
+
+
+@windows
+def test_the_updater_of_1_0_brings_this_version(place):
+    """The old one updates, the new one starts – with the real files of that version."""
+    dev, names = place.parent / "dev", ("start.bat", "fogtranslate/update.py", "fogtranslate/deps.py")
+    release(dev, {n: _of_v1(n) for n in names}, "3")
+    git(place, "pull", "--ff-only", "origin", "main")
+    release(dev, {**{n: test_update_git.read(n) for n in names}, "aaa.py": "a = 5\n", "requirements.txt": "x==5\n",
+                  "fogtranslate/__init__.py": '__version__ = "5.0"\n'}, "5")
+    p = subprocess.run([str(place / ".venv" / "Scripts" / "python.exe"), "-c",
+                        "from fogtranslate import update as u\nassert not hasattr(u, 'REPAIR_FILE')\n"
+                        "print(u.apply(u.ROOT, u.check().commit).state)"], cwd=place, capture_output=True, text=True, timeout=100)
+    assert p.stdout.strip() == "done", p.stderr
+    code, started, out = _start(place)
+    assert (code, started) == (0, "5.0 "), out
+    assert (place / "pip.txt").read_text() == "+-" and left(place) == set()
+    assert git(place, "status", "--porcelain").stdout == "" and up.check(str(place)).state == "current"
+
+
+@pytest.mark.parametrize("other", [V1, "one lock only"])
+def test_packages_are_not_installed_with_an_updater_of_another_version(place, other):
+    now = test_update_git.read("fogtranslate/update.py")
+    assert now.count(', place: str = "")') == 1
+    write(place / "fogtranslate" / "update.py",
+          _of_v1("fogtranslate/update.py") if other == V1 else now.replace(', place: str = "")', ")"))
+    p = _deps(place)
+    out = p.communicate(timeout=60)[0]
+    assert p.returncode == 1 and not (place / "pip.txt").exists()
+    assert "passen gerade nicht zusammen" in out and "do not fit together" in out
+
+
 # ------------------------------------------------------------------ a start in the middle of an update
 @pytest.fixture
 def start(folder, monkeypatch):
@@ -405,6 +587,17 @@ def test_a_start_ends_and_says_so_while_the_update_is_not_through(folder, start,
         if lock:
             lock.close()
     assert len(start) == 1 and ("right now" if held else "not complete") in start[0] and (folder / ".git" / NOTE).exists()
+
+
+@pytest.mark.parametrize("wrong", [AttributeError("start_waits"), SyntaxError("null bytes"), ImportError("x")])
+def test_a_start_with_an_updater_of_another_version_says_so_without_any_other_file(folder, start, monkeypatch, wrong):
+    def fails():
+        raise wrong
+    monkeypatch.setattr(up, "start_waits", fails)
+    monkeypatch.setitem(sys.modules, "fogtranslate.config", None)
+    monkeypatch.setitem(sys.modules, "fogtranslate.i18n", None)
+    assert program._updating() and len(start) == 1
+    assert "passen gerade nicht zusammen" in start[0] and "do not fit together" in start[0]
 
 
 def test_the_message_comes_in_english_when_the_languages_are_half_written(folder, start, monkeypatch):

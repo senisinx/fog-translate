@@ -14,6 +14,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REQ = os.path.join(ROOT, "requirements.txt")
 STAMP = os.path.join(ROOT, ".venv", "requirements.sha256")
 WAIT_S = 900                             # for the packages of another start: a first installation loads some 100 MB
+NO_PLACE = ("Es wurden keine Pakete installiert: In diesem Ordner kann nichts geschrieben werden.\n"
+            "No packages were installed: nothing can be written in this folder.")
 
 
 def digest(path: str = REQ) -> str:
@@ -43,8 +45,7 @@ def main() -> int:
             except OSError:
                 if place == ".git":
                     continue
-                print("Es wurden keine Pakete installiert: In diesem Ordner kann nichts geschrieben werden.\n"
-                      "No packages were installed: nothing can be written in this folder.")
+                print(NO_PLACE)
                 return 1
             if lock is None:
                 print("Another start is still at it. Please try again later.")
@@ -58,15 +59,26 @@ def main() -> int:
 
 def install() -> int:
     from . import update
+    new = STAMP + ".new"
+    try:                                 # first of all: without it every start would install them again
+        with update._fresh(new) as fh:
+            fh.write(digest().encode("ascii"))
+        if os.path.lexists(STAMP):
+            os.remove(STAMP)
+    except OSError:
+        print(NO_PLACE)
+        return 1
     print("Updating packages ...", flush=True)
     code = subprocess.call([sys.executable, "-m", "pip", "install", "--isolated", "--index-url",
                             "https://pypi.org/simple", "--require-hashes", "--only-binary=:all:", "-r", REQ])
-    if code == 0:
-        with update._fresh(STAMP + ".new") as fh:
-            fh.write(digest().encode("ascii"))
-        os.replace(STAMP + ".new", STAMP)
+    update._patiently(lambda: os.replace(new, STAMP) if code == 0 else os.remove(new))
     return code
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (AttributeError, ImportError, SyntaxError, TypeError) as e:   # update.py is of another version
+        print("Die Programmdateien passen gerade nicht zusammen. Bitte gleich noch einmal starten.\n"
+              "The program files do not fit together right now. Please start again in a moment. (%s)" % type(e).__name__)
+        sys.exit(1)

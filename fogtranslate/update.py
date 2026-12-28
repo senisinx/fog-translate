@@ -20,7 +20,10 @@ import sys
 import time
 from dataclasses import dataclass
 
-from . import __version__
+try:
+    from . import __version__
+except ImportError:                                      # run as REPAIR_FILE, without the package
+    __version__ = ""
 
 REPO_URL = "https://github.com/senisinx/fog-translate"
 RELEASES_URL = REPO_URL + "/releases/latest"
@@ -41,6 +44,7 @@ END_WAIT_S = 5                                         # for a git that was ende
 GIT_WAIT_S = 10                                        # for a git that outlived its updater to come to its end
 # all in .git: deleting .venv, the usual first aid, does not lose them
 NOTE_FILE = "fogtranslate-update.json"                 # start.bat looks for this name too
+REPAIR_FILE = "fogtranslate-repair.py"                 # this file, for start.bat: the one in the folder may be damaged
 LOCK_FILE = "fogtranslate.lock"                        # one update, repair or pip at a time (deps.py; ZIP: in .venv)
 OWN_INDEX = "fogtranslate-index"                       # the index git's merge works on meanwhile
 RUN_FILE = "fogtranslate-git.run"                      # held open by the git of the merge for as long as it runs
@@ -310,6 +314,14 @@ def _fresh(path: str):
     return open(path, "xb")
 
 
+def _on_disk(path: str, data: bytes) -> None:
+    """A file of ours with this content, on the disk before anything that follows."""
+    with _fresh(path) as fh:
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
 def _patiently(act, still=None) -> bool:
     """``act()``, a few times: a virus scanner holds a file just written for a moment. ``still()`` is asked before every
     try whether it is the thing to act on: somebody may have saved it, or taken the lock, during the pause."""
@@ -327,8 +339,12 @@ def _patiently(act, still=None) -> bool:
 
 
 def _write_note(root: str, note: dict) -> bool:
+    """The note – and before it this very file beside it: it loads nothing of the program, so it can put back a damaged
+    __init__.py or update.py too (start.bat takes it when there is a note)."""
     path = _in_git(root, NOTE_FILE)
     try:
+        with open(os.path.abspath(__file__), "rb") as fh:
+            _on_disk(_in_git(root, REPAIR_FILE), fh.read())
         with open(path + ".tmp", "w", encoding="utf-8") as fh:
             json.dump(note, fh)
             fh.flush()
@@ -355,7 +371,10 @@ def _read_note(root: str):
 
 
 def _drop_note(root: str) -> bool:
-    return _patiently(lambda: os.remove(_in_git(root, NOTE_FILE))) or not pending(root)
+    gone = _patiently(lambda: os.remove(_in_git(root, NOTE_FILE))) or not pending(root)
+    if gone:
+        _patiently(lambda: os.remove(_in_git(root, REPAIR_FILE)))
+    return gone
 
 
 def _clean(root: str) -> bool:
@@ -492,8 +511,8 @@ def _content(root: str, note: dict, what: str, path: str, known: dict):
 def _look(root: str, note: dict, path: str, old_id: str, new_id: str, known: dict):
     """(what is there, its bytes when it may be the update's) – all from one reading of the file: "old" | "new" (whole, by
     what git would write or, with other line ends, by its id) | "same" (whole, but it is the same in both) | "begun" (the
-    first bytes of the new one, or none yet) | "gone" | "other" | "?" (nobody can say). Each version is compared by its own
-    .gitattributes, whatever lies in the folder by now."""
+    first bytes of the new one, or none yet) | "zeros" (nothing else, as after a power cut: nobody's work) | "gone" |
+    "other" | "?" (nobody can say). Each version is compared by its own .gitattributes, whatever lies in the folder by now."""
     if not old_id and path in note["had"]:
         return "old", None                                   # there before the update: nobody reads it
     if "?" in (old_id, new_id) or not _ours(root, path):
@@ -524,6 +543,8 @@ def _look(root: str, note: dict, path: str, old_id: str, new_id: str, known: dic
             fits.append(what)
     if fits:
         return ("same", None) if len(fits) == 2 or whole.get("old") == whole.get("new") else (fits[0], data)
+    if data and not data.strip(b"\0") and other == "other":
+        return "zeros", data
     return ("begun", data) if "new" in whole and whole["new"].startswith(data) else (other, None)
 
 
@@ -532,7 +553,8 @@ def _half_written(files, looks):
     other: all before that one is through, at least one file, and nothing behind it has begun. A file that is the "same" in
     both versions says nothing. Anything else leaves a doubt – also when git could not write one before it (held open) and
     was ended later: then it stays."""
-    through = [what == ("new" if new_id else "gone") for (_path, _old, new_id), (what, _data) in zip(files, looks)]
+    through = [what in ("new", "zeros") if new_id else what == "gone"
+               for (_path, _old, new_id), (what, _data) in zip(files, looks)]
     waiting = [what in ("old", "same") or what == "gone" and not old_id
                for (_path, old_id, _new), (what, _data) in zip(files, looks)]
     for i, (what, _data) in enumerate(looks):
@@ -546,10 +568,7 @@ def _set(root: str, path: str, data: bytes, still, missing: bool = False) -> boo
     """The file gets this content in one step, while ``still()``; ``missing``: only where there is none."""
     full, new_file = os.path.join(root, path), _in_git(root, OWN_INDEX + ".file")
     try:
-        with _fresh(new_file) as fh:
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())                            # the note goes after it: it has to be on the disk by then
+        _on_disk(new_file, data)                             # the note goes after it
         os.makedirs(os.path.dirname(full), exist_ok=True)
     except OSError:
         return False
@@ -718,47 +737,49 @@ def _untouched(root: str, note: dict) -> bool:
             and all(_look(root, note, *f, known)[0] in ("old", "same", "other") for f in files if f[1]))
 
 
-def _overlooked(root: str):
-    """The files git was told not to look at; None: it does not say."""
+def _overlooked(root: str) -> dict:
+    """{file git was told not to look at: "S" (skip-worktree) or a small letter (assume-unchanged)}"""
     code, out = _run(root, "ls-files", "-v", "-z", raw=True)
     lines = out.decode("utf-8", "surrogateescape").split("\0") if code == 0 else []
-    return {x[2:] for x in lines if x[:1] == "S" or x[:1].islower()} if code == 0 else None
+    return {x[2:]: x[:1] for x in lines if x[:1] == "S" or x[:1].islower()}
 
 
 def _arrived(root: str, note: dict, held: bool) -> bool:
     """HEAD is the new version: are the files of the update as it has them? By their content – after a power cut a file may
-    be nothing but zeros, with the size and time git remembers. Such a one, if it is as long as the new one, is written again;
-    any other content may be somebody's. Files the update has nothing to do with do not count."""
-    files = _changed_files(root, note["old"], note["new"])
-    if files is None:
+    be nothing but zeros, with the size and time git remembers. Such a one is written again; any other content may be
+    somebody's. Files the update has nothing to do with do not count."""
+    every = _changed_files(root, note["old"], note["new"])
+    if every is None:
         return False
-    files = [f for f in files if f[2]]                       # one it deletes may stay
-    known, again, note = _known(root, note, files), False, {**note, "had": []}     # what was there before is written by now
-    for path, _old, _new in files:
-        data = _content(root, note, "new", path, known) if _ours(root, path) else None
-
-        def zeros():
-            return _read(root, path, len(data)) == bytes(len(data))
-        try:
-            if data and data.strip(b"\0") and zeros():
-                if not held or not _set(root, path, data, zeros):
-                    return False
-                again = True
-        except OSError:
+    files = [f for f in every if f[2]]                       # one it deletes may stay – but not in the index
+    known, note = _known(root, note, files), {**note, "had": []}               # what was there before is written by now
+    for pause in (0.1, 0.3, 0.6, 1, 0):
+        looks = {f[0]: _look(root, note, *f, known) for f in files}
+        if "?" not in (what for what, _data in looks.values()):
+            break
+        time.sleep(pause)                                    # perhaps only held open right now
+    else:
+        return False                                         # the next time
+    zeros = {path: seen for path, (what, seen) in looks.items() if what == "zeros"}
+    for path, seen in zeros.items():
+        data = _content(root, note, "new", path, known)
+        if not held or data is None or not _set(root, path, data, lambda: _read(root, path, len(seen)) == seen):
             return False
-    if again:
+    if zeros:
         _index(root, "update-index", "-q", "--refresh")
-    looks = {f[0]: _look(root, note, *f, known)[0] for f in files}
-    if "?" in looks.values():                                # perhaps only held open right now: the next time
-        return False
-    strange = {path for path, what in looks.items() if what not in ("new", "same")}
-    if strange and not strange <= (_overlooked(root) or set()):
+    strange = {path: what for path, (what, _data) in looks.items() if what not in ("new", "same", "zeros")}
+    if strange:                                              # an own content git was told not to look at may stay, and in a
+        told = _overlooked(root)                             # sparse checkout a file git leaves out may be missing
+        sparse = "gone" if _run(root, "config", "--type=bool", "--get", "core.sparseCheckout") == (0, "true") else ""
+        strange = {p for p, what in strange.items()
+                   if not (p in told and what == "other" or told.get(p) == "S" and what == sparse)}
+    if strange:
         if held and _clean(root):                            # else git, and the way out in the message, would never see it
             _index(root, "read-tree", "HEAD")
             _index(root, "update-index", "-q", "--refresh")
         return False
     code, out = _run(root, "diff-index", "--cached", "--name-only", "-z", "HEAD", raw=True)
-    return code == 0 and not (out and {f[0] for f in files} & set(out.decode("utf-8", "surrogateescape").split("\0")))
+    return code == 0 and not (out and {f[0] for f in every} & set(out.decode("utf-8", "surrogateescape").split("\0")))
 
 
 def _finish_earlier(root: str) -> bool:
@@ -767,6 +788,7 @@ def _finish_earlier(root: str) -> bool:
     note = _read_note(root)
     if note is None:
         if _marked(root) and _git_ended(root):               # it ended between its last two steps
+            _drop_note(root)                                 # what lay beside it
             _let_go(root)
         return True
     if not _git_ended(root):                                 # nothing is touched under its hands, its lock least of all
@@ -840,6 +862,7 @@ def _merge(root: str, commit: str) -> Applied:
             "had": [p for p, old_id, _new in files if not old_id and os.path.lexists(os.path.join(root, p))],
             "no_dirs": sorted(d for d in _new_dirs(files) if not os.path.lexists(os.path.join(root, d)))}
     if not _write_note(root, note):
+        _drop_note(root)
         return Applied("kept", "error", NOTE_FILE)
     if not _hold(root):
         return Applied("kept" if _drop_note(root) else "broken", "git", other_git(root) or LOCKS[0])
@@ -868,7 +891,7 @@ def _merge_held(root: str, note: dict) -> Applied:
         return Applied("broken", "running", out)
     if _run(root, "rev-parse", "HEAD") == (0, new):          # whatever the branch: the index belongs to this commit
         _take_index(root)
-        if _at(root, new) and (_clean(root) or _arrived(root, note, True)):
+        if _at(root, new) and _arrived(root, note, True):
             return Applied("done" if _drop_note(root) else "broken")
     _drop_index(root)
     whole = _restore(root, note) or _untouched(root, note)

@@ -49,8 +49,15 @@ def _show(text: str) -> None:
 def _updating() -> bool:
     """An update of the folder is under way: nothing of it is loaded then. True = this start ends here. After the wait it
     starts anew, once: the word about it goes only to that start, and ends with it."""
-    from . import update
-    waited, state = os.environ.pop(AGAIN, ""), update.start_waits()
+    waited = os.environ.pop(AGAIN, "")
+    try:
+        from . import update
+        state = update.start_waits()
+    except Exception:                                    # noqa: BLE001 – of another version than this file, or half written
+        _show("Die Programmdateien passen gerade nicht zusammen, vermutlich läuft ein Update. Bitte gleich noch einmal "
+              "mit start.bat starten.\n\nThe program files do not fit together right now, probably because of an "
+              "update. Please start again with start.bat in a moment.")
+        return True
     if not state:
         return False
     if state == "again" and not waited:
