@@ -149,3 +149,14 @@ def test_old_setups_are_cleared_and_nothing_else(tmp_path):
     assert r.clean_update_folder(str(tmp_path)) == 2
     assert sorted(os.listdir(folder)) == ["notes.txt", "other.exe"]
     assert r.clean_update_folder(str(tmp_path / "missing")) == 0
+
+
+def test_a_checksum_in_capital_letters_counts_as_well(tmp_path):
+    """GitHub's own one was not looked at then, as if it had listed none."""
+    data = _release()
+    data["assets"][0]["digest"] = "sha256:" + SHA.upper()
+    assert r.parse_release(data).digest == SHA
+    assert r.expected_sha(r.parse_release(data), FakeGitHub(sha=SHA.upper())) == SHA
+    data["assets"][0]["digest"] = "sha256:" + "AB" * 32
+    with pytest.raises(ValueError):
+        r.expected_sha(r.parse_release(data), FakeGitHub())

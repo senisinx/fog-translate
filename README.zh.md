@@ -85,7 +85,7 @@ Fog Translate 没有自己的服务器，没有账号、遥测或广告。它不
 
 ## 从源代码运行
 
-面向开发者；其他人请使用安装程序。准备好 Python 3.12 至 3.14，克隆本仓库并运行 `start.bat`。它会建立自己的环境。`main` 分支是已发布的状态。测试：`python -m pytest tests`。
+面向开发者；其他人请使用安装程序。准备好 Python 3.12 至 3.14，克隆本仓库并运行 `start.bat`。它会建立自己的环境。`main` 分支是已发布的状态。如果更新中断且 `start.bat` 本身已损坏（没有任何反应或以错误结束），请在程序文件夹中运行 `.venv\Scripts\python.exe -I .git\fogtranslate-repair.py --repair`。如果仍无法解决或没有该文件，请重新克隆仓库；您的设置保存在别处，不会丢失。测试：`python -m pytest tests`。
 
 ## 许可
 

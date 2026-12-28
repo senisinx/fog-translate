@@ -224,4 +224,7 @@ T = {
     "Another Fog Translate is updating this folder right now – please try again in a moment.": "Ein anderes Fog Translate aktualisiert diesen Ordner gerade – bitte versuch es gleich noch einmal.",
     "Cannot update: the update brings \"%s\", and something of that name is in the program folder already. Please move it away or rename it, then check for updates again.": "Update nicht möglich: Das Update bringt \"%s\", und etwas mit diesem Namen liegt schon im Programmordner. Bitte verschieb es oder benenne es um und such dann noch einmal nach Updates.",
     "Update incomplete": "Update unvollständig",
+    "The update cannot be installed in this folder (see log). The installed version stays as it is.": "Das Update lässt sich in diesem Ordner nicht installieren (siehe Log). Die installierte Version bleibt, wie sie ist.",
+    "Fog Translate is being updated right now. Please start it again in a moment.": "Fog Translate wird gerade aktualisiert. Bitte starte es gleich noch einmal.",
+    "An update of Fog Translate is not complete. Please start the program with start.bat in its folder.": "Ein Update von Fog Translate ist nicht vollständig. Bitte starte das Programm mit start.bat in seinem Ordner.",
 }

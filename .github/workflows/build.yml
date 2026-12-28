@@ -186,6 +186,7 @@ jobs:
             tools/release_notes.py
             tools/release_downloads.py
             tools/release_checks.py
+            tools/release_out.py
             tools/release_answers.jq
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
@@ -317,10 +318,21 @@ jobs:
           fi
           gh release create "$tag" "$setup" "$setup.sha256" --target "$GITHUB_SHA" \
             --title "Fog Translate $VERSION" --notes-file notes.md --latest
+          # Before an older one goes, once more: is this one out, its tag at this commit, with the two files made here? GitHub
+          # may need a moment to list it.
+          for wait in 5 15 0; do
+            checked "releases?per_page=100" releases > ../out.json
+            checked "git/matching-refs/tags/$tag" refs > ../refs.json
+            if python3 ../tools/release_out.py "$tag" "$GITHUB_SHA" ../out.json ../refs.json "$setup" "$setup.sha256"; then break; fi
+            if [ "$wait" = 0 ]; then
+              echo "::error::$tag ist nicht so erschienen, wie es sollte (siehe oben) – kein älteres Release gelöscht; von Hand: auf der Release-Seite ansehen"
+              exit 1
+            fi
+            sleep "$wait"
+          done
           # Only the newest release stays, as in Fog Scout (the owner, 28.12.2026); the tags of the others stay as well. The
           # list first into a variable: "for t in $(…)" goes on with nothing when the command fails.
-          releases=$(checked "releases?per_page=100" releases)
-          tags=$(jq -r '.[].tag_name' <<< "$releases")
+          tags=$(jq -r '.[].tag_name' ../out.json)
           for t in $tags; do
             if older "$t"; then
               gh release delete "$t" --yes || echo "Konnte $t nicht entfernen"
