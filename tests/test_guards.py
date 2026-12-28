@@ -294,7 +294,7 @@ def test_the_files_of_the_updater_are_in_the_privacy_text():
     from fogtranslate import update as up
     with open(os.path.join(os.path.dirname(ROOT), "PRIVACY.md"), encoding="utf-8") as fh:
         german, english = fh.read().split("\n# Privacy Policy", 1)
-    for name in (up.NOTE_FILE, up.LOCK_FILE, up.OWN_INDEX, up.RUN_FILE, "index.lock"):
+    for name in (up.NOTE_FILE, up.REPAIR_FILE, ".git\\" + up.LOCK_FILE, ".venv\\" + up.LOCK_FILE, up.OWN_INDEX, up.RUN_FILE, "index.lock"):
         assert name in german and name in english, name
 
 

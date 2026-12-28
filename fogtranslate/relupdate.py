@@ -76,7 +76,7 @@ def parse_release(data) -> Release:
     size = int(setup.get("size") or 0)
     if not 0 < size <= MAX_BYTES:
         raise ValueError("unexpected size")
-    digest = str(setup.get("digest") or "")
+    digest = str(setup.get("digest") or "").lower()
     digest = digest[len("sha256:"):] if re.fullmatch(r"sha256:[0-9a-f]{64}", digest) else ""
     return Release(version, tag, name, base + name, size, base + name + ".sha256", digest)
 

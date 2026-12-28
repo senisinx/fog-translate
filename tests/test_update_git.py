@@ -98,6 +98,13 @@ def looked(folder):
     return c
 
 
+def not_offered(folder, state):
+    """The look says why there is no offer; the click that still came with that commit has to change nothing either."""
+    c = up.check(str(folder))
+    assert (c.state, c.commit) == (state, ""), c
+    return up.Check("behind", commit=git(folder, "rev-parse", "refs/remotes/origin/main").stdout.strip(), detail=c.detail)
+
+
 def apply(folder, c):
     return up.apply(str(folder), c.commit)
 
@@ -217,8 +224,9 @@ def test_an_ignored_file_in_the_way_is_kept_and_said(folder, what):
     write(folder / ".git" / "info" / "exclude", "*.log\n")
     write(folder / mine, "MINE\n")
     before = state(folder)
-    r = apply(folder, looked(folder))
-    assert (folder / mine).read_text() == "MINE\n" and state(folder) == before
+    c = not_offered(folder, "in the way")
+    r = apply(folder, c)
+    assert c.detail == "notes.log" and (folder / mine).read_text() == "MINE\n" and state(folder) == before
     assert (r.state, r.reason, r.detail) == ("kept", "in the way", "notes.log")
     assert not (folder / ".git" / up.NOTE_FILE).exists() and not (folder / ".git" / "index.lock").exists()
     (folder / "notes.log").rename(folder.parent / "away")
@@ -235,7 +243,7 @@ def test_with_a_file_in_the_way_the_update_is_not_begun_at_all(folder, monkeypat
     (folder / "new" / "deep.py").write_bytes(text)
     before, asked, real = state(folder), [], up._run
     monkeypatch.setattr(up, "_run", lambda root, *a, **kw: asked.append(a[0]) or real(root, *a, **kw))
-    r = apply(folder, looked(folder))
+    r = apply(folder, not_offered(folder, "in the way"))
     assert (r.state, r.reason, r.detail) == ("kept", "in the way", "new/deep.py") and state(folder) == before
     assert not {"merge", "cat-file", "hash-object"} & set(asked) and not (folder / ".git" / up.NOTE_FILE).exists()
 
@@ -335,7 +343,7 @@ def test_an_update_with_a_file_that_cannot_be_here_is_not_begun(folder, what):
     """In a process of its own: the look at the folders of „x:foo.py“ never came to its end."""
     mode = {"a link": "120000", "a submodule": "160000"}.get(what, "100644")
     arrive(folder.parent / "dev", ODD.get(what, b"odd/entry"), mode)
-    c, before = looked(folder), state(folder)
+    c, before = not_offered(folder, "unfit"), state(folder)
     out = subprocess.run([sys.executable, "-c", APART, str(folder), c.commit], cwd=ROOT, capture_output=True, text=True,
                          timeout=60)
     assert out.stdout.strip() == "kept", out.stdout + out.stderr
@@ -368,7 +376,7 @@ def test_an_update_with_names_that_are_one_here_is_not_begun(folder, what):
     lists(dev, SAME[what])
     before = state(folder)
     for _ in range(2):
-        r = apply(folder, looked(folder))
+        r = apply(folder, not_offered(folder, "unfit"))
         assert (r.state, r.reason) == ("kept", "error") and state(folder) == before
         assert any(name in r.detail for path in SAME[what] for name in (path, path.split("/")[0])), r.detail
         assert not (folder / ".git" / up.NOTE_FILE).exists()

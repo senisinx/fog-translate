@@ -224,4 +224,7 @@ T = {
     "Another Fog Translate is updating this folder right now – please try again in a moment.": "另一个 Fog Translate 正在更新此文件夹，请稍后再试。",
     "Cannot update: the update brings \"%s\", and something of that name is in the program folder already. Please move it away or rename it, then check for updates again.": "无法更新：更新包含“%s”，但程序文件夹中已有同名的文件或文件夹。请将其移走或重命名，然后重新检查更新。",
     "Update incomplete": "更新未完成",
+    "The update cannot be installed in this folder (see log). The installed version stays as it is.": "无法在此文件夹中安装更新（请查看日志）。已安装的版本保持不变。",
+    "Fog Translate is being updated right now. Please start it again in a moment.": "Fog Translate 正在更新。请稍后再启动。",
+    "An update of Fog Translate is not complete. Please start the program with start.bat in its folder.": "Fog Translate 的更新未完成。请通过程序文件夹中的 start.bat 启动程序。",
 }
