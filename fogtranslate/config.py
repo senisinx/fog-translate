@@ -10,7 +10,7 @@ import tempfile
 import time
 import unicodedata
 
-from . import __version__, geometry, i18n, models, services, theme, translate
+from . import __version__, geometry, i18n, models, services, single, theme, translate
 
 log = logging.getLogger(__name__)
 APP_DIR = "FogTranslate"
@@ -188,8 +188,8 @@ class Settings:
 
     def save(self) -> bool:
         """True when the file holds the values now. Locked or a full disk: said once in the log, the next save tries
-        again – never an error in the middle of a click or an answer."""
-        if self.locked:
+        again – never an error in the middle of a click or an answer. After ``single.release`` the file is the next copy's."""
+        if self.locked or single.let_go:
             return False
         try:
             self._write()
@@ -269,7 +269,9 @@ class Settings:
         from . import secret
         setting = services.KEY_SETTING[service]
         key = clean_key(key)
-        another = key != self.api_key(service)
+        stored = self.values[setting]        # one that cannot be read now is another one, whatever the environment holds
+        before = self.session_keys.get(service) or (clean_key(secret.unprotect(stored)) if stored else self.api_key(service))
+        another = key != before or bool(stored and not before)
         try:
             self._key_there.pop(service, None)
             self.values[setting] = secret.protect(key)

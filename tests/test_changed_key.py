@@ -80,6 +80,36 @@ def test_a_key_kept_for_this_run_only_counts_as_well(sent, monkeypatch):
     assert kind(built) != "key" and set(sent.keys) == {NEW}
 
 
+@pytest.mark.parametrize("key", [NEW, ""], ids=["another", "none"])
+@pytest.mark.parametrize("service", oc.CLOUD)
+def test_a_stored_key_that_cannot_be_read_is_never_the_same(sent, monkeypatch, service, key):
+    from fogtranslate import secret
+    s = oc.ready(Settings(), service)
+    built = services.make(s)
+    monkeypatch.setenv(Settings.ENV_KEYS[service], NEW)
+    read = secret.unprotect
+    monkeypatch.setattr(secret, "unprotect", lambda text: "")   # for a moment
+    s.set_api_key(service, key)
+    monkeypatch.setattr(secret, "unprotect", read)
+    assert kind(built) == "key" and sent.keys == []
+
+
+def test_no_key_where_there_was_none_changes_nothing():
+    s = Settings()
+    s.set_api_key("claude", "")
+    assert not s.key_changes.get("claude")
+
+
+def test_the_key_of_the_environment_saved_as_well_is_the_same(sent, monkeypatch):
+    s = Settings()
+    s["service"] = "claude"
+    s.set_accepted("claude", True)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", NEW)
+    built = services.make(s)
+    s.set_api_key("claude", NEW)
+    assert kind(built) != "key" and set(sent.keys) == {NEW}
+
+
 # ------------------------------------------------------------- the window
 @pytest.fixture
 def running(win, monkeypatch):

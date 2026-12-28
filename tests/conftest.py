@@ -105,6 +105,7 @@ def _own_name(monkeypatch):
     """Fog Translate may be running on this PC: no test takes its name or calls its window."""
     from fogtranslate import single
     monkeypatch.setattr(single, "EVENT_NAME", "Local\\FogTranslate.Test.%d" % os.getpid())
+    monkeypatch.setattr(single, "let_go", False)
 
 
 @pytest.fixture
