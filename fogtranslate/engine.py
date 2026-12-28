@@ -13,7 +13,7 @@ from dataclasses import replace
 from datetime import datetime
 
 from . import field, geometry
-from .change import MIN_TEXT_PX, ChangeGate, differs, first_new_row, scroll_shift
+from .change import MIN_TEXT_PX, ChangeGate, appeared_px, differs, first_new_row, scroll_shift, text_mask
 from .lines import ChatLine, Transcript
 from .translate import Result, TranslateError
 
@@ -34,6 +34,8 @@ EMPTY_WAIT_S = 15.0              # after an answer without any message: wait, do
 EMPTY_MAX_S = 300.0              # … up to this (the area shows something that is not chat)
 EMPTY_SOON_S = 30.0              # but no longer than this while few requests were wasted today, or once the chat
 #                                  opens again – a real message must not wait for minutes (Saru, 12.12.2026)
+EARLY_S = 5.0                    # what goes before the end of such a pause goes this long before it: the next is not late
+LETTER_PX = 8                    # new text in the entry line from here on: somebody types (less than one letter)
 EMPTY_SHARE = 0.25               # "few": up to this share of the daily limit went to answers without a message
 REOPEN_S = 5.0                   # the chat counts as opened again when the area was without it for this long
 GONE_LOOKS = 2                   # looks in a row without chat text before the chat counts as gone
@@ -108,8 +110,12 @@ class Engine:
         self._gone = 0               # looks in a row without chat text
         self._empty = 0              # answers in a row that read no message at all, refused ones (``BILLED_ERRORS``) too
         self._empty_at = None        # when the last of them came, while its pause runs
-        self._early_px = 0           # text of the last picture that did not wait for the end of it (``_may_go_early``) …
-        self._early_end = -1e9       # … and when that pause would have ended: the next one starts there
+        self._early_ok = False       # … and began with an answer that was empty, not with a refused one
+        self._early_used = False     # one picture went out before the end of such a pause (``_go_early``)
+        self._early = False          # … that is the request under way
+        self._waited_out = False     # the last request came after the end of such a pause
+        self._sent_whole = None      # the whole area as the last request showed it
+        self._line = None            # the learnt place the entry line is at in this look (``_spot``: one not learnt)
         self._wasted = ("", 0)       # (day, answers without a message that day, since the program started)
         self._no_chat_since = None   # since when the area shows no chat
         self._spot = None            # where a search met the entry line, not (yet) learnt
@@ -260,10 +266,20 @@ class Engine:
         return sure and not self._hurried
 
     def _may_go_early(self) -> bool:
-        """FTR-0030: new text beside the visible entry line does not wait for the end of the pause after an empty answer
-        either: it may be a message. Until one was read only text twice as much as the last time goes early again."""
-        new = not self._second or differs(self._first, self._text)         # a line may have joined text that waits for its second look
-        return new and self._seen_now[0] and int(self._text.sum()) >= 2 * self._early_px
+        """FTR-0030: new text above the entry line may be a message: once per pause after an empty answer it does not wait
+        for the end. Only what is on screen right now with the line, and only while the line shows nothing the last
+        request did not show: what somebody types there never goes early."""
+        line = self._line or self._spot      # both hold for this very look
+        if (line is None or self._empty_at is None or not self._early_ok or self._early_used or self._second
+                or (self._unread is not None and self._may_hurry(True)) or self._sent_whole is None or self._sent_whole.shape != self._whole.shape
+                or differs(self._text, self.gate.last_mask) or not field.there(self._whole, line)):
+            return False
+        before, now = text_mask(self._sent_whole), text_mask(self._whole)
+        x0, x1, top, _ = line
+        if appeared_px(before[top:, x0:x1], now[top:, x0:x1]) >= LETTER_PX:
+            return False
+        x0, x1, y0, y1 = field.text_box(line, self._whole.shape)
+        return appeared_px(before[y0:y1, x0:x1], now[y0:y1, x0:x1]) >= MIN_TEXT_PX
 
     def _look_again(self, sure: bool):
         """FTR-0018: the pending picture shows text an answer found no message in. It goes out once more – the whole area,
@@ -287,7 +303,7 @@ class Engine:
         self._where = (key, ch)
         t = self.clock()
         passed = min(2.0, max(0.0, t - self._looked)) if self._looked is not None else 0.0
-        self._looked = t
+        self._looked, self._line = t, None
         known = field.places(self.settings["chat_field"], key)
         strips = field.gap_strip((box[0] - cx, box[1] - cy, box[2], box[3]), (cw, ch))
         gap = field.gap_black(img, strips)
@@ -295,7 +311,7 @@ class Engine:
         if place is not None:
             self._line_opened(t)
             self._spot, self._lost, self._no_line = None, 0.0, 0
-            self._held = None
+            self._held, self._line = None, place
             return self.gate.look(img, field.text_box(place, img.shape)), True
         self._no_line += 1
         if self._spot is not None and ((gap and field.across(self._spot, strips)) or not field.there(img, self._spot)):
@@ -310,11 +326,6 @@ class Engine:
         if not known:                        # as before 1.0; where the line is counts once a message was read there
             if fired and self._spot is None:
                 self._search(img, None, t)
-            if self._spot is not None and self._only_line():
-                if fired:
-                    self.gate.take_back()    # nothing is written yet: this is no chat text, and stays new
-                self.gate.stats["chat"] = False
-                return False, True
             return fired, False
         if self._spot is not None or not self.gate.stats["chat"] or not field.gap_lit(img, strips):
             self._held = None                # steady only counts in a row, and only while the strip is lit (no match)
@@ -339,13 +350,6 @@ class Engine:
             return True, False
         self.gate.take_back()                # the chat may be fading in: this text is still new at the next look
         return None, False
-
-    def _only_line(self) -> bool:
-        """Whether all text is in the entry line itself (its grey words, what the user types). Everything outside counts,
-        not only the panel above it: a wrong place must not hide messages."""
-        x0, x1, top, bottom = self._spot
-        mask = self.gate.last_mask
-        return int(mask.sum()) - int(mask[top:bottom, x0:x1].sum()) < MIN_TEXT_PX
 
     def _gap(self, img, known, t, strips) -> bool | None:
         """A match, by the black strip beside its picture. Should the chat be there all the same (a screen whose menus
@@ -515,7 +519,6 @@ class Engine:
         if self._empty_at is not None:
             self._not_before = min(self._not_before, self.clock())
         self._empty, self._empty_at = 0, None
-        self._early_px, self._early_end = 0, -1e9
 
     @_locked
     def cap_raised(self):
@@ -615,11 +618,13 @@ class Engine:
         if self._pending is None:
             return
         t = self.clock()
-        early = not self._hurry and self._may_go_early()
-        if not self._can_send(t, self._hurry or early):
-            return
         day = self.now().strftime("%Y-%m-%d")
         used, cap = self.settings.requests_today(day), int(self.settings["daily_cap"])
+        if not self._can_send(t, self._hurry):       # the last request of the day is not for one that goes early
+            soon = self._not_before - t < max(EARLY_S, SERVICE_GAP_S.get(self._service, 0.0))
+            if not soon and used + self.open_requests() < cap - 1 and self._can_send(t, True) and self._may_go_early():
+                self._go_early(t)
+            return
         if used + self.open_requests() >= cap:
             self.status = "cap"
             if used >= cap:                  # else the last one is still open: if it costs nothing, this one goes
@@ -639,8 +644,9 @@ class Engine:
             self.last_sent = picture
             self._last_request, self._capped = t, ""
             again, large, self._under_way = self._second, self._large, self._text
-            if early and t < self._not_before:
-                self._early_px, self._early_end = int(self._text.sum()), self._not_before
+            self._early = False
+            self._waited_out = self._empty_at is not None and t >= self._not_before
+            self._sent_whole = self._whole
             if again:                        # a line that joined it is seen for the first time: it has its second look yet
                 self._again = self._first if differs(self._first, self._text) else self._text
                 self._hurried = self._hurried or self._hurry
@@ -652,6 +658,22 @@ class Engine:
                      picture.shape[1], picture.shape[0], self.gate.stats.get("text_px", 0), waited,
                      "yes" if self._no_line == 0 or self._spot is not None else "no", "yes" if known else "no",
                      "yes" if large else "no")                   # numbers only, never text
+
+    def _go_early(self, t: float):
+        """One request more than without it, and nothing else: the picture still waits for the end of the pause, and what
+        goes out then is what would go out anyway. Only an answer with a message changes that (``answer``)."""
+        scale = text_scale(self._where[1]) * (AGAIN_SCALE if self._large else 1.0)
+        picture = enlarge(self._pending, scale)
+        if self.worker.submit(picture):
+            self._open += 1
+            self._asked_by.append(self.worker)
+            self.worker.asks = self._service
+            self._waits = self._early = self._early_used = True
+            self.last_sent, self._sent_whole, self._under_way = picture, self._whole, self._text
+            self._last_request = t
+            self.status, self.error = "asking", ""
+            self._asked, self._probe, self._single = self._spot, False, True
+            log.info("Request before the end of the pause: %d×%d", picture.shape[1], picture.shape[0])
 
     @_locked
     def answer(self, outcome) -> bool:
@@ -684,7 +706,17 @@ class Engine:
         if stale and billed:
             self.status, self.error = "watching", ""
             return False
-        asked, self._under_way, self._unread = self._under_way, None, None
+        asked, self._under_way = self._under_way, None
+        extra, self._early = self._early, False
+        if extra and (failed or not outcome.lines):      # everything stays as it was without this request
+            self.status, self.error = ("error", outcome.kind) if failed and outcome.kind != "changed" else ("watching", "")
+            if failed and not billed and outcome.kind != "changed":
+                self._empty_at = None        # but this pause is another one
+                self._not_before = max(self._not_before, self.clock() + self._wait_after(outcome, self._service))
+            return False
+        if extra and self._text is not None and not self._backlog and not differs(self._text, asked):
+            self._drop_waiting()             # read by now
+        self._unread = None
         if failed and outcome.kind == "changed":         # not sent, and no error either
             self._not_arrived()
             if self.status == "asking":
@@ -694,7 +726,7 @@ class Engine:
             self.status = "error"
             self.error = outcome.kind
             if billed:                       # it arrived and was charged: the same picture again would be, too
-                self._nothing_read(asked, n)
+                self._nothing_read(asked, n, refused=True)
                 return False
             self._empty_at = None            # this pause is another one
             # the picture of that request never arrived: forget what counts as sent, so the whole chat goes out
@@ -707,6 +739,7 @@ class Engine:
         self.error = ""
         if outcome.lines:
             self._end_empty_pause()          # the second look may have come long before its end
+            self._early_used = False
             self._hurried = self._mute = False
             self._learn()
         else:
@@ -726,12 +759,15 @@ class Engine:
             self.shown[line.key()] = t
         return bool(added or replaced)
 
-    def _nothing_read(self, asked, n):
+    def _nothing_read(self, asked, n, refused: bool = False):
         """A charged answer without a message: wait, longer each time in a row, and show the service the same text only
-        once more."""
+        once more. Only a pause that was waited out allows another early one, not marking anew or another service."""
         self._empty += 1
         self._mute = True
         self._empty_at = self.clock()
+        self._early_ok = not refused
+        if self._waited_out:
+            self._early_used = False
         if asked is not None and (self._again is None or differs(self._again, asked)):
             self._unread = asked
             if self._probe:                  # a try without an entry line: the same text may go out with the next one
@@ -739,7 +775,7 @@ class Engine:
             if self._pending is not None and self._still_in(self._text):
                 self._pending = self._whole          # came meanwhile: the whole area, not only its new line
                 self._look_again(self._seen_now[0])
-        self._not_before = max(self._empty_at, self._early_end) + self._empty_wait(n.strftime("%Y-%m-%d"))
+        self._not_before = self._empty_at + self._empty_wait(n.strftime("%Y-%m-%d"))
 
     def wanted(self, line: ChatLine) -> bool:
         return line.translate or bool(self.settings["show_all"])

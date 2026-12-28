@@ -103,6 +103,11 @@ def changed_px(a: np.ndarray | None, b: np.ndarray | None) -> int:
     return int(np.count_nonzero(a & ~_grow(b)) + np.count_nonzero(b & ~_grow(a)))
 
 
+def appeared_px(before: np.ndarray, now: np.ndarray) -> int:
+    """Text pixels that were not there before."""
+    return int(np.count_nonzero(now & ~_grow(before)))
+
+
 def differs(a, b) -> bool:
     if a is None or b is None or a.shape != b.shape:
         return True

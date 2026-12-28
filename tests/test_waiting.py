@@ -203,11 +203,12 @@ def test_a_new_picture_does_not_use_up_its_second_look_with_the_one_of_an_older_
 
 
 def test_the_pause_is_skipped_once_until_a_message_was_read():
-    """The entry line is there, nothing is ever read, and new text keeps coming: as many requests as before FTR-0018."""
+    """The entry line is there, nothing is ever read, and new text keeps coming: as many requests as before FTR-0018 (8 to 11),
+    and at most one more in each pause since FTR-0030."""
     p = Play([RESULT])
     for k in range(200):
         p.look(chat(2 + k % 7, seed=k), 3)
-    assert 8 <= len(p.worker.sent) <= 11
+    assert 8 <= len(p.worker.sent) <= 2 * 11
 
 
 def test_a_new_message_takes_the_unread_one_along():
@@ -345,7 +346,8 @@ def test_a_chat_that_goes_on_costs_no_more_than_with_empty_answers(every):
             waits.append(p.e._not_before)
             p.t += every                             # 7.5 minutes in all
         sent.append(len(p.worker.sent))
-    assert sent[0] == sent[1] < 40 and waits[:len(waits) // 2] == waits[len(waits) // 2:]
+    # in each pause after an empty answer one picture may go early (FTR-0030), not after a refused one
+    assert sent[1] <= sent[0] <= 2 * sent[1] and sent[0] < 40 and waits[:len(waits) // 2] == waits[len(waits) // 2:]
 
 
 @pytest.mark.parametrize("outcome", REFUSED, ids=KINDS)
@@ -497,63 +499,149 @@ def test_a_message_beside_the_entry_line_does_not_wait_for_the_pause(learnt):
     assert p.e._empty == 0 and p.look(chat(4), 6, reads=True) == 1
 
 
-def test_after_one_that_went_early_in_vain_a_much_longer_text_still_does():
-    p = Play()
-    assert p.look(few(), 10) == 2
-    assert p.look(few(2), 6) == 1                    # another little text: early, and in vain
-    assert p.look(few(3), 6) == 0                    # … the next one of that size waits
-    assert p.look(chat(4), 4, reads=True) == 1
+def paused_beside_the_line(learnt=(), **kw):
+    """The text beside the line had its two looks: the pause after the second empty answer runs."""
+    p = Play(learnt)
+    for key, value in kw.items():
+        p.s[key] = value
+    assert p.look(few(), 10) == 2 and p.e._not_before - p.t > 10
+    return p
 
 
-def test_a_message_that_joins_unread_text_goes_early_too():
-    """That text waits for its second look at the end of the pause; the message below it takes it along."""
-    p = Play()
-    assert p.look(few(), 10) == 2
-    img = few(2)
-    assert p.look(img, 6) == 1 and p.e._unread is not None
-    for n in range(4):
-        write(img, 94 + 30 * n, 105, 6, 800 + n)
-    assert p.look(img, 4, reads=True) == 1 and p.worker.sent[-1].shape[0] == 814
+def until_the_end(p, img, before=0.0):
+    """How many requests went out before the pause that runs now is over."""
+    end, n = p.e._not_before, 0
+    while p.t < end - before:
+        n += p.look(img)
+    return n
+
+
+def test_one_picture_per_pause_goes_early_and_the_pause_stays_as_it_is():
+    p = paused_beside_the_line()
+    end = p.e._not_before
+    assert p.look(few(2), 6) == 1 and p.e._not_before == end         # in vain: no second look at once either
+    assert until_the_end(p, chat(4)) == 0
+    assert p.look(chat(4), 2) == 1 and p.e._not_before > end + 10    # the next one, as without the early one …
+    p.look(chat(4), 6)
+    assert p.look(few(3), 6) == 1                                    # … and in its pause one may go early again
+
+
+def test_what_waits_for_the_end_goes_out_then_as_without_the_early_one():
+    p, second = paused_beside_the_line(), chat(4)
+    end = p.e._not_before
+    assert p.look(few(2), 6) == 1
+    p.look(second, 4)
+    assert until_the_end(p, chat(0)) == 0 and p.look(chat(0), 2) == 1
+    assert end <= p.e._empty_at <= end + 1.5 and shown_in(p.worker.sent[-1], second, (90, 120))
+
+
+@pytest.mark.parametrize("kind,wait", [("quota", en.QUOTA_WAIT_S), ("net", en.ERROR_WAIT_S)])
+def test_an_error_after_an_early_one_waits_as_always_and_nothing_is_lost(kind, wait):
+    p, img = paused_beside_the_line(), chat(3)
+    p.answer = lambda reads: p.e.answer(TranslateError(kind))
+    end = p.e._not_before
+    assert p.look(img, 4) == 1 and p.e.error == kind
+    assert p.e._not_before >= max(end, p.t - 2 + wait) and p.s.requests_today("2026-12-26") == 2
+    del p.answer
+    assert until_the_end(p, chat(0)) == 0 and p.look(chat(0), 2, reads=True) == 1
+    assert shown_in(p.worker.sent[-1], img, (30, 120))
 
 
 def test_only_a_message_beside_the_line_goes_early():
     p = Play()
     p.look(round_picture(1), 3)
     assert p.look(no_line(4), 20) == 0               # without the line it may be a picture of the game
-    p = Play()
-    p.look(few(), 10)
+    p = paused_beside_the_line()
     p.e.answer(TranslateError("quota"))              # a reached limit is another pause
     assert p.look(chat(3), 20) == 0
 
 
-def test_what_went_early_is_made_up_for_by_a_longer_pause():
-    p = Play()
-    p.look(few(), 10)
-    end = p.e._not_before
-    assert p.look(few(2), 3) == 1
-    assert p.e._not_before == end + en.EMPTY_SOON_S
+@pytest.mark.parametrize("outcome", REFUSED, ids=KINDS)
+def test_nothing_goes_early_after_a_refused_picture(outcome):
+    p = answering(outcome)
+    assert p.look(few(), 10) == 2 and until_the_end(p, chat(3)) == 0
 
 
-def test_the_words_in_the_entry_line_alone_are_not_sent():
+def test_a_line_that_was_there_a_look_before_does_not_count():
+    """What replaces it may be a picture of the game."""
+    img = few(2)
+    write(img, 94, 105, 6, 801)
+    img[RESULT[2] - 4:] = 40
     p = Play()
+    p.look(few(), 6)
+    p.look(few(2), 1)
+    assert until_the_end(p, img) == 0
+
+
+def test_what_is_gone_again_or_only_became_less_waits_for_the_end():
+    p = Play()
+    assert p.look(few(), 6) == 2                     # the usual distance after the second one runs while the message is there
+    p.look(chat(3), 2)
+    assert p.e._pending is not None and until_the_end(p, chat(0)) == 0
+    p = Play()
+    assert p.look(chat(7), 10) == 2
+    assert p.look(chat(2), 3) == 0 and p.e._pending is not None and not p.e._second and until_the_end(p, chat(2)) == 0
+
+
+def test_nothing_goes_early_while_a_second_look_is_still_to_come():
+    p = Play((RESULT,))
+    assert p.look(few(), 4) == 1 and p.e._unread is not None and not p.e._hurried
+    assert until_the_end(p, few(2)) == 0 and p.look(few(2), 2) == 1
+
+
+@pytest.mark.parametrize("learnt", [(), (RESULT,)], ids=["never learnt", "learnt"])
+def test_what_somebody_types_never_goes_early(learnt):
+    p = paused_beside_the_line(learnt)
+    for n in range(3):                               # nothing new but the words in the line
+        assert p.look(words(few(), 1 + n, n), 3) == 0
+    assert until_the_end(p, words(chat(3), 3)) == 0  # a message came, and something is written in the line
+
+
+def test_a_message_goes_early_once_the_line_is_empty_again():
+    p, img = paused_beside_the_line(), chat(3)
+    assert p.look(words(img, 3), 4) == 0 and p.look(img, 4, reads=True) == 1
+    assert np.array_equal(p.worker.sent[-1][-60:], img[-60:])
+
+
+def test_words_in_the_line_that_were_sent_before_hold_nothing_back():
+    p = Play()
+    assert p.look(words(few(), 2), 10) == 2
+    assert p.look(words(chat(3), 2), 4, reads=True) == 1
+
+
+def test_marking_anew_or_another_service_allows_no_other_early_one():
+    for service in (False, True):
+        p, n = Play(), 0
+        for _ in range(4):
+            n += p.look(few(), 10) + p.look(few(2), 6)
+            if service:
+                p.s["service"] = "openai" if p.s["service"] == "claude" else "claude"
+                p.e.starting(p.worker)
+            else:
+                p.e.new_area()
+        assert n == (6 if service else 9)            # one more than without any
+
+
+def test_after_a_message_was_read_one_may_go_early_again():
+    p = paused_beside_the_line()
+    assert p.look(few(2), 6) == 1
     p.e.new_area()
-    for n in range(4):                               # somebody types
-        assert p.look(words(chat(0), 1 + n, n), 5) == 0
-    assert p.e.chat_seen and p.e._empty == 0
-    assert p.look(words(chat(2), 4, 9), 4, reads=True) == 1 and p.places
+    assert p.look(chat(2), 6, reads=True) >= 1
+    assert p.look(few(), 10) == 2 and p.look(chat(3), 4, reads=True) == 1
 
 
-def test_a_message_below_a_wrong_line_is_sent():
-    """Something dark above the messages looks like the line: what stands outside it counts wherever it is."""
-    p = Play()
-    img = scene(1)
-    img[60:114, 81:535] *= 0.1
-    for n in range(3):
-        write(img, 170 + 30 * n, 105, 6, 1000 + n)
-    img = img.astype(np.uint8)
-    p.look(img, 1)
-    p.e._spot = (81, 535, 60, 114)
-    assert p.look(img, 4, reads=True) == 1
+def test_the_last_request_of_the_day_is_kept_for_the_end_of_the_pause():
+    p = paused_beside_the_line(daily_cap=3)
+    img, end = chat(3), p.e._not_before
+    assert p.look(img, 6) == 0 and p.e.status != "cap"
+    assert until_the_end(p, chat(0)) == 0 and p.look(chat(0), 2) == 1 and p.t <= end + 1.5
+    assert shown_in(p.worker.sent[-1], img, (30, 120))
+
+
+def test_nothing_goes_early_right_before_the_end():
+    p = paused_beside_the_line()
+    assert until_the_end(p, few(), before=4) == 0 and until_the_end(p, chat(3)) == 0
+    assert p.look(chat(3), 2, reads=True) == 1
 
 
 def test_what_is_no_chat_costs_as_much_as_before(monkeypatch):
@@ -564,9 +652,9 @@ def test_what_is_no_chat_costs_as_much_as_before(monkeypatch):
 
 
 @pytest.mark.parametrize("learnt", [(), (RESULT,)], ids=["never learnt", "learnt"])
-def test_text_beside_a_line_that_is_never_a_message_costs_no_more(learnt):
-    """Something looks like the line for good, and the text beside it changes all the time: 11 requests, as before."""
+def test_text_beside_a_line_that_is_never_a_message_costs_one_more_per_pause(learnt):
+    """Something looks like the line for good, and the text beside it changes all the time: 11 requests before FTR-0030."""
     p = Play(learnt)
     p.look(chat(3, seed=99), 2)
     n = sum(p.look(chat(1 + k % 7, seed=k), 4) for k in range(150))
-    assert n == 11, n
+    assert 11 < n <= 22, n
