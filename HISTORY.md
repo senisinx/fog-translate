@@ -4,7 +4,7 @@
 
 What is new for users in each version, the newest first; of the older versions only a selection.
 
-- **News after an update 1.1** – After an update the window shows what is new since the version you used before. Requests and their costs are counted to the end, also those of a test. For Ollama the setup assistant shows the next step. Messages are held back for minutes less often when the input line lies at the edge of the marked area.
+- **News after an update 1.1** – After an update the window shows what is new since the version you used before. Requests and their costs are counted to the end, also those of a test. For Ollama the setup assistant shows the next step. Messages are held back for minutes less often, also right after the chat showed nothing to read.
 - **Knows when the chat is open 1.0** – The program tells by the chat's entry line whether the chat is open, speaks German too, never changes to a dearer model by itself, uses Gemini only with billing and from the age of 18, and cleans up pasted keys.
 - **One window 0.16** – A second start brings the open window to the front, and the setup begins only when no program file is in use.
 - **Updates after the start 0.15** – The installed program looks for a new version shortly after the start and then asks you, installs it by itself or does not look at all, as you choose.

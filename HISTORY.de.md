@@ -4,7 +4,7 @@
 
 Was in jeder Version für Nutzer neu ist, das Neueste zuerst; von den älteren Versionen nur eine Auswahl.
 
-- **Neuigkeiten nach einem Update 1.1** – Nach einem Update zeigt das Fenster, was seit deiner vorherigen Version neu ist. Anfragen und ihre Kosten werden bis zum Ende gezählt, auch die eines Tests. Für Ollama zeigt der Assistent den nächsten Schritt. Nachrichten warten seltener minutenlang, wenn die Eingabezeile am Rand des markierten Bereichs liegt.
+- **Neuigkeiten nach einem Update 1.1** – Nach einem Update zeigt das Fenster, was seit deiner vorherigen Version neu ist. Anfragen und ihre Kosten werden bis zum Ende gezählt, auch die eines Tests. Für Ollama zeigt der Assistent den nächsten Schritt. Nachrichten warten seltener minutenlang, auch gleich nachdem im Chat nichts zu lesen war.
 - **Weiß, wann der Chat offen ist 1.0** – Das Programm erkennt an der Eingabezeile, ob der Chat offen ist, spricht auch Deutsch, wechselt nie von selbst zu einem teureren Modell, nutzt Gemini nur mit Abrechnung und ab 18 Jahren und bereinigt eingefügte Schlüssel.
 - **Ein Fenster 0.16** – Ein zweiter Start holt das offene Fenster nach vorn, und das Setup beginnt erst, wenn keine Programmdatei benutzt wird.
 - **Updates nach dem Start 0.15** – Das installierte Programm sucht kurz nach dem Start nach einer neuen Version und fragt dich dann, installiert sie von selbst oder sucht gar nicht – wie du es einstellst.
