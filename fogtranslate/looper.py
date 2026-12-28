@@ -61,6 +61,8 @@ class Looper(threading.Thread):
             log.error("Übersetzer nicht gestartet: %s", where(e))
             self._failed(TranslateError("other", type(e).__name__))
             return
+        if hasattr(translator, "stopped"):
+            translator.stopped = self.stop_event         # from "Stop" on it sends no picture any more, also none under way
         if self.stop_event.is_set():
             return
         if not self.engine.install(Worker(translator, lambda outcome: self.post(("answer", outcome))), self.stop_event):

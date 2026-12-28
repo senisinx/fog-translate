@@ -364,6 +364,7 @@ def _made(service, monkeypatch):
              "openai": ["gpt-6-luna", "gpt-5.5-luna"], "ollama": ollama.SUGGESTED[:2]}[service]
     if service != "ollama":
         s.set_api_key(service, "made-up")
+    monkeypatch.setattr(ollama, "_listed", lambda *a: [{"name": n} for n in ollama.SUGGESTED[:2]])
     monkeypatch.setattr(services.MODULES[service], "available", lambda *a, **k: [])
     monkeypatch.setattr(services.MODULES[service], "rank", lambda found, wanted: [("flash", n) for n in names])
     return services.make(s)

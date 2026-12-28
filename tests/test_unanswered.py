@@ -119,6 +119,8 @@ def made(monkeypatch, service, todo):
         s.set_accepted(service, True)
 
     def exchange(method, url, *a, **k):
+        if url.endswith("/api/tags"):
+            return 200, {"models": [{"name": ollama.DEFAULT_MODEL}]}, {}
         if method == "GET" or url.endswith("/api/show"):
             return 500, {}, {}
         posts.append(url)

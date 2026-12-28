@@ -618,8 +618,7 @@ class Engine:
             self._open = max(0, self._open - 1)
             if worker in self._asked_by:
                 self._asked_by.remove(worker)
-        self._sent_at = max(self._sent_at, getattr(getattr(outcome, "worker", None), "sent_at", -1e9),
-                            getattr(outcome, "sent_at", -1e9))
+        self._sent_at = max(self._sent_at, getattr(getattr(outcome, "worker", None), "sent_at", -1e9))
         current, stale = self.current(outcome), self._stale
         if current:                          # before anything that may fail: the next request waits for this
             self._waits = self._stale = False

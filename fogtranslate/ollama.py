@@ -32,17 +32,38 @@ def base_url(port: int) -> str:
     return "http://%s:%d" % (HOST, port)
 
 
-def _pulled(port: int, get) -> list[dict]:
-    """The models in the local Ollama; TranslateError("server") if it does not run. Models that Ollama passes on
-    to a server ("…-cloud") are left out: the picture must not leave the PC."""
+def _passed_on(m: dict) -> bool:
+    """Ollama only passes this model on to a server ("…-cloud"): the picture must not leave the PC."""
+    return bool(m.get("remote_host") or m.get("remote_model") or m["name"].lower().endswith("cloud"))
+
+
+def _listed(port: int, get) -> list[dict]:
+    """All models in the local Ollama; TranslateError("server") if it does not run."""
     try:
         status, data = get("GET", base_url(port) + "/api/tags", None, None, 5.0)
     except http.NetError as e:
         raise TranslateError("server", str(e)) from None
     if status != 200 or "models" not in data:            # … or another program answers on this port
         raise TranslateError("server", str(status))
-    return [m for m in data.get("models") or [] if isinstance(m, dict) and valid_model(str(m.get("name", "")))
-            and not (m.get("remote_host") or m.get("remote_model") or m["name"].endswith("cloud"))]
+    return [m for m in data.get("models") or [] if isinstance(m, dict) and valid_model(str(m.get("name", "")))]
+
+
+def _pulled(port: int, get) -> list[dict]:
+    """… without those it passes on."""
+    return [m for m in _listed(port, get) if not _passed_on(m)]
+
+
+def _full_name(name: str) -> str:
+    """As Ollama lists it: what is typed may leave out the tag or name the library."""
+    name = name.lower().removeprefix("registry.ollama.ai/").removeprefix("library/")
+    return name if ":" in name.rsplit("/", 1)[-1] else name + ":latest"
+
+
+def only_here(model: str, port: int, get=http.request) -> None:
+    """Before a picture goes to ``model``, however it was chosen: TranslateError("model") unless it is on this PC."""
+    found = [] if _passed_on({"name": model}) else [m for m in _listed(port, get) if _full_name(m["name"]) == _full_name(model)]
+    if not found or any(map(_passed_on, found)):
+        raise TranslateError("model", model)
 
 
 def available(port: int = DEFAULT_PORT, ask=http.request) -> list[dict]:

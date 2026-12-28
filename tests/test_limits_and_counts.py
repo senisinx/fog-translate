@@ -1,5 +1,6 @@
 """FTR-0024, second part: a limit or a silent service holds for whoever asks next, two senders keep their distance, and what
 was sent is counted. Every service here is a dummy."""
+import base64
 import io
 import json
 import threading
@@ -11,7 +12,7 @@ import pytest
 
 from fogtranslate import engine as en, gemini, http, services
 from fogtranslate.config import Settings
-from fogtranslate.translate import Result, TranslateError, Worker
+from fogtranslate.translate import Result, TranslateError, Worker, png_bytes
 import test_own_click as oc
 import test_unanswered
 from test_field import FakeWorker, Play
@@ -21,6 +22,7 @@ from test_unanswered import PICTURE, today
 from test_waiting import message, shown_in
 
 line = test_unanswered.line                      # ``--test`` with a dummy service
+_a_cipher = oc._a_cipher                         # keys are stored on every system
 LIMIT = 10
 MONTH, DAY = "%Y-%m", "%Y-%m-%d"
 
@@ -191,12 +193,13 @@ def test_a_new_line_in_free_space_keeps_no_picture_more():
 # ------------------------------------------------------------- the distance between two senders
 @pytest.fixture
 def google(monkeypatch):
-    """Gemini as a dummy with its own time: ``posts`` = when a picture went out, ``during`` runs while the models are asked for."""
+    """Gemini as a dummy with its own time: ``posts`` = when a picture went out, ``bodies`` = what, ``during`` runs while the
+    models are asked for, ``waiting`` while a translation waits for its turn."""
     class G:
-        during, busy = None, False
+        during, waiting, busy, stopped = None, None, False, False
 
         def __init__(self):
-            self.t, self.posts = 100.0, []
+            self.t, self.posts, self.bodies = 100.0, [], []
             self.s = oc.ready(Settings(), "gemini")
             self.s["service"] = "gemini"
 
@@ -208,11 +211,28 @@ def google(monkeypatch):
 
         def post(self, *a, **k):
             self.posts.append(self.t)
+            self.bodies.append(a[3]["contents"][0]["parts"][0]["inlineData"]["data"])
             if self.busy:
                 return 503, {}
             raise http.NetError("x")
 
+        def picture(self, img):
+            return base64.standard_b64encode(png_bytes(img)).decode("ascii")
+
+        def is_set(self):
+            return self.stopped
+
+        def stop(self):
+            self.stopped = True
+
+        def wait(self, seconds):
+            run, self.waiting = self.waiting, None
+            self.t += 1 if run else seconds
+            if run:
+                run()
+
         def translate(self):
+            self.made.stopped = self
             with pytest.raises(TranslateError) as e:
                 self.made.request(PICTURE)
             return e.value
@@ -231,11 +251,8 @@ def test_a_translation_waits_when_a_test_went_out_meanwhile(google):
         services.test_request(google.s, None, "gemini")
         google.t += 1
     google.during = test
-    e = google.translate()
-    assert google.posts == [102.0] and e.kind == "changed" and e.sent_at == 102.0 and not e.unanswered
-    google.t = 102.0 + en.SERVICE_GAP_S["gemini"]
     google.translate()
-    assert len(google.posts) > 1
+    assert google.posts[0] == 102.0 and google.posts[1] == 102.0 + en.SERVICE_GAP_S["gemini"]
 
 
 def test_a_test_does_not_wait_for_the_translation(google):
@@ -254,9 +271,10 @@ def test_the_further_tries_of_one_request_do_not_wait_for_the_first(google):
 def test_two_translators_of_the_same_service_keep_the_distance(google):
     other = services.make(google.s)
     google.translate()
-    n = len(google.posts)
+    n, last = len(google.posts), google.posts[-1]
     google.made, google.t = other, google.t + 1
-    assert google.translate().kind == "changed" and len(google.posts) == n
+    google.translate()
+    assert google.posts[n] == pytest.approx(last + en.SERVICE_GAP_S["gemini"])
 
 
 @pytest.mark.parametrize("service", ["claude", "openai"])
@@ -277,21 +295,6 @@ def test_the_other_services_send_as_before(service, monkeypatch):
     with pytest.raises(TranslateError) as e:
         services.make(s).request(PICTURE)
     assert e.value.kind == "net" and len(posts) == 2 * n > 0
-
-
-def test_the_engine_waits_from_the_time_of_the_other_one():
-    p = held(())
-    p.s["service"] = "gemini"
-    again(p, "gemini")
-    assert p.look(full(0), 4) == 1
-    e = error("changed")
-    e.sent_at = p.t
-    end(p, e)
-    sent = p.t
-    while p.t < sent + en.SERVICE_GAP_S["gemini"]:
-        assert p.look(full(0), 1) == 0
-    p.answer = lambda reads: None
-    assert p.look(full(0), 3) == 1 and p.s.requests_today("2026-12-26") == 0
 
 
 # ------------------------------------------------------------- what an answer says

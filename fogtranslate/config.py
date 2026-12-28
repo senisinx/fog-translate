@@ -29,7 +29,7 @@ def clean_key(text: str) -> str:
 DEFAULTS = {
     "region": None,                  # [x, y, w, h] relative to the whole game window (client area)
     "chat_field": None,              # learnt places of the chat's entry line in this area (field.places) – numbers only
-    "region_space": "",              # "window" – a region saved before 0.7.1 (16:9 space, clipped) is dropped
+    "region_space": "window",        # what "region" is relative to; a file from before 0.7.1 does not say it (see _load)
     "target": "de",
     "service": services.DEFAULT,     # claude | gemini | openai | ollama
     "claude_model": models.AUTO,       # "auto", a family ("…-latest") or one certain model
@@ -141,9 +141,11 @@ class Settings:
                     self.values[k] = v
         if "seen_version" not in data:              # last used before 1.1; "chat_field" came with 1.0
             self.values["seen_version"] = "1.0" if "chat_field" in data else "0.16"
-        if self.values["region"] is not None and (self.values["region_space"] != "window"
+        # before 0.7.1 the area was relative to 16:9 and clipped, and the file does not say what it is relative to: mark again.
+        # "" is what the versions up to 1.0 wrote after a start without a file: marked in the whole window
+        if self.values["region"] is not None and (data.get("region_space") not in ("window", "")
                                                   or not geometry.valid_region(self.values["region"])):
-            self.values["region"] = None            # also: marked before 0.7.1 → mark again
+            self.values["region"] = None
         self.values["region_space"] = "window"
         if self.values["overlay_spot"] is not None and not geometry.valid_region(self.values["overlay_spot"]):
             self.values["overlay_spot"] = None

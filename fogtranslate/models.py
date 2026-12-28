@@ -12,6 +12,7 @@ open setting another one steps in for ``REST_S`` – of the same line, or of one
 from __future__ import annotations
 
 import logging
+import threading
 import time
 
 from .translate import Result, TranslateError
@@ -52,6 +53,7 @@ class Chooser:
         self._ranked: list[tuple[str, str]] = []             # the last list
         self._resting: dict[str, float] = {}                 # overloaded model → when it may be asked again
         self.test = False                                    # of "Test service": it does not wait for others (``services.make``)
+        self.stopped = threading.Event()                     # set: no picture goes out any more (``Looper``: "Stop")
         self.unanswered = False                              # no answer came to a picture of this request (``services.make``)
 
     def _candidates(self) -> list[tuple[str, str]]:

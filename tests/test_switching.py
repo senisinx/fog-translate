@@ -874,6 +874,8 @@ def test_a_request_under_way_sends_no_picture_once_another_service_is_chosen(mon
         raise TranslateError("net")               # the known names are used then
 
     def post(*a, **k):
+        if a[1].endswith("/api/tags"):
+            return 200, {"models": [{"name": ollama.SUGGESTED[0]}]}
         posts.append(a)
         leave()
         raise http.NetError("TimeoutError")            # Gemini: another model would step in
