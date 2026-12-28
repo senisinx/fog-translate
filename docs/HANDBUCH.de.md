@@ -133,14 +133,14 @@ Sprache (Übersetzungen zur Orientierung; maßgeblich ist der englische Text in 
    geprüft).
 3. Beim ersten Start führt der **Einrichtungs-Assistent** durch Dienst, API-Key (mit Test) und Hinweis – später
    jederzeit über „Einrichtungs-Assistent“. Der Key wird nie im Installer abgefragt, sondern im Programm und dort sofort
-   verschlüsselt gespeichert.
+   verschlüsselt gespeichert. Solange der Assistent offen ist, lässt sich das Hauptfenster nicht bedienen.
 4. DBD öffnen (Lobby mit sichtbarem Chat), **Chat-Bereich markieren**: das Programm zeigt ein Standbild des Spiels – Rahmen um
    den ganzen Chat ziehen (etwas breiter als die längste Zeile), **Speichern** – danach startet es von selbst (sonst **Start**).
 
 Test ohne Spiel: `.venv\Scripts\python -m fogtranslate --test chat.png [--service gemini]` übersetzt einen
 Bildausschnitt einmal. Dafür
 gelten dieselben Regeln wie für „Dienst testen“: Der Hinweis muss im Programm bestätigt sein, der Test zählt zum Tageslimit,
-und Fog Translate darf dabei nicht laufen. Keys gehen auch über `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` bzw. `OPENAI_API_KEY`.
+und Fog Translate darf dabei nicht laufen. Lassen sich die Einstellungen nicht speichern, wird nichts gesendet. Keys gehen auch über `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` bzw. `OPENAI_API_KEY`.
 
 **Welchen Stand du bekommst:** Ein **Release** ist eine fertige Version mit Setup und Prüfsumme – das Richtige für
 fast alle. Es entsteht nur von Hand, aus `main`, und erst wenn die Tests für genau diesen Stand grün sind. Der Zweig

@@ -120,14 +120,14 @@ the chosen language (translations for convenience; the English text in `LICENSE`
    `start.bat` (the first start installs the packages; every version is pinned and checked by SHA-256).
 3. At the first start the **setup assistant** walks through service, API key (with a test) and the notice – later
    any time via "Setup assistant". The key is never asked for by the installer, only in the program, where it is
-   stored encrypted at once.
+   stored encrypted at once. While the assistant is open, the main window cannot be used.
 4. Open DBD (lobby with the chat visible), **Mark chat area**: drag a box around the whole chat (a little wider
    than the longest line), **Save** – it then starts by itself (otherwise **Start**).
 
 Test without the game: `.venv\Scripts\python -m fogtranslate --test chat.png [--service gemini]` translates one
 picture once. The rules
 are those of "Test service": the notice must be confirmed in the program, the test counts towards the daily limit, and
-Fog Translate must not be running. Keys can also come from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY`.
+Fog Translate must not be running. When the settings cannot be saved, nothing is sent. Keys can also come from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY`.
 
 **Which state you get:** a **release** is a finished version with setup and checksum – the right one for almost
 everybody. It is only made by hand, from `main`, and only when the tests of exactly that state have passed. The branch
