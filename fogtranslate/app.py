@@ -53,6 +53,7 @@ class MainWindow(UpdateFlow, QWidget):
         self.setWindowTitle("Fog Translate " + __version__)
         self.results: queue.Queue = queue.Queue()      # thread → window, emptied by a QTimer (no Qt signal)
         self.engine = Engine(settings, NoWorker())
+        self._tests_open = 0         # "Test service": sent, not counted yet
         self._told_gone = ""
         self._listed: dict[str, list] = {}             # service → (id, name) it offered when last asked
         self.running = False
@@ -599,16 +600,28 @@ class MainWindow(UpdateFlow, QWidget):
         if step in ("notice", "key"):                  # the test needs no chat area
             self._guide(step)
             return
+        if services.at_cap(self.settings, self._under_way()):
+            self._say(tr(STATUS["cap"]))
+            return
         self.test_btn.setEnabled(False)
+        self._tests_open += 1
         self._say(tr("Testing %s …") % tr(services.SERVICES[service][0]), 120)
         settings, put = self.settings, self.results.put
         import threading
         threading.Thread(target=lambda: put(("test", services.test_request(settings))), name="test",
                          daemon=True).start()
 
+    def _under_way(self) -> int:
+        return self.engine.open_requests() + self._tests_open
+
     def _tested(self, outcome):
         self.test_btn.setEnabled(True)
-        services.count_test(self.settings, outcome)
+        if self._tests_open:                           # else ``_count_the_rest`` has counted it
+            self._tests_open -= 1
+            services.count_test(self.settings, outcome)
+        if getattr(outcome, "kind", "") == "changed":  # another service was chosen meanwhile: nothing to say about this one
+            self._test_until = 0
+            return
         if isinstance(outcome, translate.TranslateError):
             self._test_text = tr("Test failed: %s") % tr(ERRORS.get(outcome.kind, outcome.kind))
         else:
@@ -671,7 +684,7 @@ class MainWindow(UpdateFlow, QWidget):
         from .wizard import SetupWizard
         if self.running:
             self.toggle()
-        self.wizard = SetupWizard(self.settings, self._setup_done, relang=self.rebuild)
+        self.wizard = SetupWizard(self.settings, self._setup_done, relang=self.rebuild, under_way=self._under_way)
         self.wizard.show()
         self.wizard.raise_()
         self.wizard.activateWindow()
@@ -1036,6 +1049,7 @@ class MainWindow(UpdateFlow, QWidget):
             # another cloud service, or the notice unticked: nothing goes out until it is confirmed
             self.running = False
             self._stop_looper()
+            self.engine.starting(NoWorker())  # an answer still on its way is only counted, the notice stays
             self.engine.status = "unconfirmed"
             self.overlay.hide()
             return
@@ -1205,6 +1219,25 @@ class MainWindow(UpdateFlow, QWidget):
             self._looks[widget] = style
             widget.setStyleSheet(style)
 
+    def _count_the_rest(self):
+        """The program ends: count what came but was not handled yet, and what is still open."""
+        while True:
+            try:
+                kind, value = self.results.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "answer":
+                self.engine.answer(value)
+            elif kind == "test":
+                self._tested(value)
+        self.engine.count_open()
+        for _ in range(self._tests_open):
+            services.count_test(self.settings, None)
+        self._tests_open = 0
+        if self.wizard is not None:
+            self.wizard.count_the_rest()
+        self.settings.save()
+
     def closeEvent(self, event):
         if self.settings["close_to_tray"] and self.tray is not None and not self._quitting:
             event.ignore()                               # keep translating; the tray icon brings it back
@@ -1212,6 +1245,7 @@ class MainWindow(UpdateFlow, QWidget):
             return
         single.release()                                 # started again from here on: a new copy, not this one
         self._stop_looper(wait=2.0)
+        self._count_the_rest()
         self.overlay.close()
         if self.hotkey is not None:
             self.hotkey.stop(QApplication.instance())

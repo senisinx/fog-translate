@@ -134,7 +134,7 @@ class Translator:
             break
         if status != 200:
             raise _error(status, data)
-        with answered():
+        with answered(lambda: cost_usd(self.model, data.get("usage"))):
             output = data.get("output") if isinstance(data.get("output"), list) else []
             parts = [p for item in output if isinstance(item, dict) and item.get("type") == "message"
                      for p in (item.get("content") or []) if isinstance(p, dict)]
