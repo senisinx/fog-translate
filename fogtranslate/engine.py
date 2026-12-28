@@ -219,7 +219,7 @@ class Engine:
             self._ref, self._text, self._whole = mask, mask, img
             self._seen_now, self._fresh = (sure, 1), top
             if again:
-                self._look_again(sure, mask)
+                self._look_again(sure)
         elif far:
             large = self._still_in(mask)
             self._keep(img, mask, sure)      # a request is under way or the text never settles
@@ -228,7 +228,7 @@ class Engine:
         elif self._unread is not None and not differs(self._unread, mask) and self._can_send(self.clock(), self._may_hurry(sure)):
             self._pending = self._whole = img
             self._ref, self._text, self._seen_now = mask, mask, (sure, 1)
-            self._look_again(sure, mask)
+            self._look_again(sure)
             self.gate.mark_sent(mask)
         self._try_send()
 
@@ -246,14 +246,14 @@ class Engine:
         message was read, so that the pause keeps saving requests."""
         return sure and not self._hurried
 
-    def _look_again(self, sure: bool, mask):
+    def _look_again(self, sure: bool):
         """FTR-0018: the pending picture shows text an answer found no message in. It goes out once more – the whole area,
         larger. Once per text, and it counts like every request. Without the entry line it waits for the end of the pause:
         it may be a picture of the game, which is mostly gone by then."""
         self._second, self._large, self._hurry = True, True, self._may_hurry(sure)
         self._first, self._unread = self._unread, None
-        if not self._backlog:                # what the service saw once may go, a line that joined it may not
-            self._ref, self._fresh = mask, first_new_row(self._first, mask)
+        if not self._backlog and self._ref is self._text:        # what was sent once may go, a line that joined it may not
+            self._fresh = first_new_row(self._first, self._text)
 
     def _read(self, img, box, game) -> tuple[bool | None, bool]:
         """(fired, line): whether the picture should be sent – None when it does not show the chat – and whether the
@@ -388,7 +388,7 @@ class Engine:
             self._forget()
         else:
             self._pending = self._whole
-            self._ref, self._fresh = self._text, 0       # every line of it waits, not only the new ones
+            self._fresh = scroll_shift(self._ref, self._text) or 0       # every line of it waits, not only the new ones
             self.gate.reset()
         self._again = again
 
@@ -670,7 +670,7 @@ class Engine:
                 self.gate.reset()
             if self._pending is not None and self._still_in(self._text):
                 self._pending = self._whole          # came meanwhile: the whole area, not only its new line
-                self._look_again(self._seen_now[0], self._text)
+                self._look_again(self._seen_now[0])
         self._not_before = self._empty_at + self._empty_wait(n.strftime("%Y-%m-%d"))
 
     def wanted(self, line: ChatLine) -> bool:

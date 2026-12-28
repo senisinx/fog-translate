@@ -12,7 +12,7 @@ from fogtranslate.translate import Result, TranslateError  # noqa: E402
 import test_own_click as oc  # noqa: E402
 import test_requests_costs_window as rw  # noqa: E402
 import test_switching  # noqa: E402
-from test_field import FREE, Play, chat  # noqa: E402
+from test_field import FREE, RESULT, Play, chat  # noqa: E402
 from test_requests_costs import answers, blank, end, full, held  # noqa: E402
 from test_waiting import shown_in  # noqa: E402
 from test_window import _pick  # noqa: E402
@@ -132,6 +132,28 @@ def test_a_line_never_sent_stays_although_the_ones_above_wait_for_their_second_l
     for line in range(seen[-1] + rows):
         assert any(shown_in(x, low(first, rows), (4 + 31 * (line - first), 22 + 31 * (line - first)))
                    for x in waiting(p) for first in seen if 0 <= line - first < rows), line
+
+
+def test_the_border_holds_for_a_picture_that_moved_on_while_it_waited():
+    p = held(())
+    assert p.look(low(0, 7), 4) == 1
+    meanwhile(p, low(2, 7))
+    meanwhile(p, low(4, 7))
+    end(p, Result([], 0.0))
+    meanwhile(p, low(6, 7))                                     # the first line never sent (7) is still there
+    assert not p.e._backlog and p.e._pending is not None
+
+
+@pytest.mark.parametrize("outcome", [Result([], 0.0), TranslateError("net")], ids=["empty", "did not arrive"])
+def test_one_look_at_another_picture_keeps_none_more_after_an_answer_without_lines(outcome):
+    p = Play([RESULT])
+    p.answer = lambda reads: None
+    p.look(chat(1), 3)
+    meanwhile(p, chat(2), 12)
+    meanwhile(p, chat(3), 12)
+    end(p, outcome)
+    p.look(chat(2), 1)
+    assert not p.e._backlog
 
 
 @pytest.mark.parametrize("seen", [(0, 1, 2), (0, 1, 2, 3), (0, 2, 3, 4)])
