@@ -226,5 +226,7 @@ T = {
     "Update incomplete": "更新が完了していません",
     "The update cannot be installed in this folder (see log). The installed version stays as it is.": "このフォルダーには更新をインストールできません（ログを参照）。インストール済みのバージョンはそのまま残ります。",
     "Fog Translate is being updated right now. Please start it again in a moment.": "Fog Translate は現在更新中です。しばらくしてからもう一度起動してください。",
+    "Fog Translate is already running elsewhere and uses these settings. Quit it there first, then start it again.":
+        "Fog Translate は別の場所ですでに起動しており、この設定を使用しています。先にそちらを終了してから、もう一度起動してください。",
     "An update of Fog Translate is not complete. Please start the program with start.bat in its folder.": "Fog Translate の更新が完了していません。プログラムのフォルダーにある start.bat から起動してください。",
 }

@@ -142,6 +142,13 @@ def _rect(hwnd):
     return rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top
 
 
+def _covers(h) -> bool:
+    """It can hide something: visible, not minimised, drawn, not click-through, not the taskbar."""
+    click_through = WS_EX_LAYERED | WS_EX_TRANSPARENT
+    return bool(user32.IsWindowVisible(h) and not user32.IsIconic(h) and not _cloaked(h)
+                and (user32.GetWindowLongW(h, GWL_EXSTYLE) & click_through) != click_through and _class(h) not in NOT_COVERING)
+
+
 def windows_above(hwnd, limit: int = 500) -> list | None:
     """Screen rects of the windows above ``hwnd`` in the Z order that can hide part of it: visible, not
     minimised, not cloaked, not click-through (overlays like ours), not the taskbar. Window-manager
@@ -150,26 +157,38 @@ def windows_above(hwnd, limit: int = 500) -> list | None:
     a window's position is unknown (it is just closing: that costs this one look)."""
     if not IS_WIN or not hwnd:
         return []
-    out = []
-    click_through = WS_EX_LAYERED | WS_EX_TRANSPARENT
+    out, seen = [], set()
+
+    def known(h) -> bool:
+        """Looked at. False: its position is not known."""
+        seen.add(h)
+        try:
+            r = _rect(h) if _covers(h) else (0, 0, 0, 0)
+        except OSError:
+            return False
+        if r is not None and r[2] > 0 and r[3] > 0:
+            out.append(r)
+        return r is not None
     last, h = hwnd, user32.GetWindow(hwnd, GW_HWNDPREV)
     steps = 0
     while h and steps < limit:
         steps += 1
-        try:
-            if (user32.IsWindowVisible(h) and not user32.IsIconic(h) and not _cloaked(h)
-                    and (user32.GetWindowLongW(h, GWL_EXSTYLE) & click_through) != click_through
-                    and _class(h) not in NOT_COVERING):
-                r = _rect(h)
-                if r is None:
-                    return None
-                if r[2] > 0 and r[3] > 0:
-                    out.append(r)
-        except OSError:
+        if not known(h):
             return None
         last, h = h, user32.GetWindow(h, GW_HWNDPREV)
     # the walk also ends at a window that has just closed; only then its position cannot be read: not walked to the end
-    return None if h or not user32.GetWindowRect(last, ctypes.byref(wintypes.RECT())) else out
+    if h or not user32.GetWindowRect(last, ctypes.byref(wintypes.RECT())):
+        return None
+    # … and it misses a window that changes its place meanwhile. Windows' own list is of one moment. Alone it would not do:
+    # it does not have every window in its place (those of input methods stand at its end)
+    above, met = [], []
+
+    def cb(h, _):
+        (met if h == hwnd else above).append(h)
+        return h != hwnd
+
+    user32.EnumWindows(WNDENUMPROC(cb), 0)
+    return out if met and all(known(h) for h in above if h not in seen) else None
 
 
 def overlaps(box, rects) -> bool:

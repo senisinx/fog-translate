@@ -54,6 +54,8 @@ class MainWindow(UpdateFlow, QWidget):
         self.results: queue.Queue = queue.Queue()      # thread → window, emptied by a QTimer (no Qt signal)
         self.engine = Engine(settings, NoWorker())
         self._tests_open: set = set()                  # "Test service": sent, not counted yet
+        self._late_tests: dict = {}                    # … by an assistant closed since → the queue its answer comes to
+        self._test_of = ""                             # the service that is tested
         self._told_gone = ""
         self._listed: dict[str, list] = {}             # service → (id, name) it offered when last asked
         self.running = False
@@ -506,7 +508,7 @@ class MainWindow(UpdateFlow, QWidget):
 
     def can_auto_start(self) -> bool:
         """Start by itself only when a click on Start would work: area marked, notice confirmed, key there."""
-        return bool(self.settings["auto_start"] and not self.running and not self.next_step())
+        return bool(self.settings["auto_start"] and not self.running and self.wizard is None and not self.next_step())
 
     def next_step(self) -> str:
         """What Start still needs: "notice" (not confirmed), "key" (none there), "region" (not marked) or ""."""
@@ -607,6 +609,7 @@ class MainWindow(UpdateFlow, QWidget):
             return
         self.test_btn.setEnabled(False)
         self._tests_open.add(test)
+        self._test_of = service
         self._say(tr("Testing %s …") % tr(services.SERVICES[service][0]), 120)
         settings, put = self.settings, self.results.put
         import threading
@@ -620,10 +623,9 @@ class MainWindow(UpdateFlow, QWidget):
         self.test_btn.setEnabled(True)
         if test in self._tests_open:                   # else ``_count_the_rest`` has counted it
             self._tests_open.remove(test)
-            services.count_test(self.settings, outcome)
-            self.engine.give_back(test, outcome)       # counted first: nothing slips below the limit in between
-        if getattr(outcome, "kind", "") == "changed":  # another service was chosen meanwhile: nothing to say about this one
-            self._test_until = 0
+            services.settle_test(self.settings, self.engine, test, outcome)
+        if getattr(outcome, "kind", "") == "changed" or self._test_of != self.settings["service"]:
+            self._test_until = 0                       # another service was chosen meanwhile: nothing to say about this one
             return
         if isinstance(outcome, translate.TranslateError):
             self._test_text = tr("Test failed: %s") % tr(ERRORS.get(outcome.kind, outcome.kind))
@@ -646,7 +648,7 @@ class MainWindow(UpdateFlow, QWidget):
         self.tray = QSystemTrayIcon(icon.icon(), self)
         self.tray.setToolTip("Fog Translate")
         menu = QMenu()
-        self._act_window = QAction(tr("Show window"), menu, triggered=self.show_window)
+        self._act_window = QAction(tr("Show window"), menu, triggered=self.shown_again)
         self._act_run = QAction(tr("Start"), menu, triggered=self.toggle)
         self._act_overlay = QAction(tr("Hide translations"), menu, triggered=self.toggle_overlay)
         self._act_quit = QAction(tr("Quit"), menu, triggered=self.quit)
@@ -656,7 +658,7 @@ class MainWindow(UpdateFlow, QWidget):
         menu.addAction(self._act_quit)
         self._tray_menu = menu
         self.tray.setContextMenu(menu)
-        self.tray.activated.connect(lambda reason: self.show_window()
+        self.tray.activated.connect(lambda reason: self.shown_again()
                                     if reason == QSystemTrayIcon.ActivationReason.Trigger else None)
         self.tray.show()
         self._tray_texts()
@@ -683,11 +685,17 @@ class MainWindow(UpdateFlow, QWidget):
         return self.hotkey.start(app)
 
     def open_setup(self):
-        """The setup assistant (also shown by itself at the very first start)."""
+        """The setup assistant (also shown by itself at the very first start). The window waits for it: one place at a time
+        decides about service, key and confirmation."""
         from .wizard import SetupWizard
+        if self.wizard is not None:
+            self.shown_again()
+            return
         if self.running:
             self.toggle()
-        self.wizard = SetupWizard(self.settings, self._setup_done, relang=self.rebuild, engine=self.engine)
+        self.wizard = SetupWizard(self.settings, self._setup_done, relang=self.rebuild, engine=self.engine,
+                                  late=self._late_tests)
+        self.wizard.setWindowModality(Qt.WindowModality.ApplicationModal)
         self.wizard.show()
         self.wizard.raise_()
         self.wizard.activateWindow()
@@ -1017,7 +1025,11 @@ class MainWindow(UpdateFlow, QWidget):
             from .grab import Grabber
             grabber = Grabber()
             try:
-                picture = grabber.grab(game.client)
+                if window.still_there(game):
+                    picture = grabber.grab(game.client)
+                if picture is None or not window.still_there(game):      # hidden or moved: it shows what is behind it
+                    picture = None
+                    log.warning("Screenshot for marking: the game window is not there any more")
             finally:
                 grabber.close()
         except Exception as e:
@@ -1084,6 +1096,9 @@ class MainWindow(UpdateFlow, QWidget):
         self._start_looper()
 
     def toggle(self):
+        if self.wizard is not None:               # the tray icon works also now: first the assistant
+            self.shown_again()
+            return
         if self.running:
             self.running = False
             self._stop_looper()
@@ -1107,6 +1122,8 @@ class MainWindow(UpdateFlow, QWidget):
         if front is None:
             self.show_window()
         else:
+            if front.isMinimized():
+                front.showNormal()
             front.raise_()
             front.activateWindow()
 
@@ -1115,6 +1132,7 @@ class MainWindow(UpdateFlow, QWidget):
             self.shown_again()
         if self.running and self._key_replaced():
             self._start_worker()
+        self._count_late_tests()
         while True:
             try:
                 kind, value = self.results.get_nowait()
@@ -1250,8 +1268,20 @@ class MainWindow(UpdateFlow, QWidget):
             self._looks[widget] = style
             widget.setStyleSheet(style)
 
+    def _count_late_tests(self, end: bool = False):
+        """Tests of an assistant that is closed: each once its answer is there – or now, at the ``end`` of the program."""
+        for answers in set(self._late_tests.values()):
+            while not answers.empty():
+                test, outcome = answers.get_nowait()
+                if self._late_tests.pop(test, None) is not None:
+                    services.settle_test(self.settings, self.engine, test, outcome)
+        while end and self._late_tests:
+            services.settle_test(self.settings, self.engine, self._late_tests.popitem()[0])
+
     def _count_the_rest(self) -> bool:
         """The program ends: count what came but was not handled yet, and what is still open. False: not saved."""
+        self._count_late_tests(end=True)
+        others = []
         while True:
             try:
                 kind, value = self.results.get_nowait()
@@ -1261,11 +1291,13 @@ class MainWindow(UpdateFlow, QWidget):
                 self.engine.answer(value)
             elif kind == "test":
                 self._tested(*value)
+            else:
+                others.append((kind, value))
+        for item in others:                              # the program may stay (no restart, no setup): that waits for it
+            self.results.put(item)
         self.engine.count_open()
-        for test in self._tests_open:
-            services.count_test(self.settings, None)
-            self.engine.give_back(test)
-        self._tests_open.clear()
+        while self._tests_open:
+            services.settle_test(self.settings, self.engine, self._tests_open.pop())
         if self.wizard is not None:
             self.wizard.count_the_rest()
         return self.settings.save()
@@ -1293,11 +1325,18 @@ def preview_lines() -> list:
 
 def run(argv=None) -> int:
     import os
-    if not single.claim():
-        log.info("Already running – its window is shown")
-        return 0
     # Qt coordinates = physical pixels, like the Win32 window rectangles and mss
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")
+    if not single.claim():
+        log.info("Already running")
+        if not single.shown:                             # in another Windows session: its window cannot come up here
+            app = QApplication.instance() or QApplication(argv or sys.argv)
+            app.setWindowIcon(icon.icon())
+            i18n.set_language(Settings()["ui_language"])
+            QMessageBox.information(None, "Fog Translate", tr(
+                "Fog Translate is already running elsewhere and uses these settings. Quit it there first, then start it "
+                "again."))
+        return 0
     icon.set_app_id()
     app = QApplication.instance() or QApplication(argv or sys.argv)
     app.setWindowIcon(icon.icon())

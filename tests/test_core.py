@@ -732,7 +732,9 @@ def test_requests_to_this_pc_never_use_a_proxy(monkeypatch):
 
 def test_too_many_windows_above_dbd_count_as_covered(monkeypatch):
     from fogtranslate import window
-    fake = SimpleNamespace(GetWindow=lambda h, rel: h + 1, IsWindowVisible=lambda h: 0, GetWindowRect=lambda h, r: 1)
+    fake = SimpleNamespace(GetWindow=lambda h, rel: h + 1, IsWindowVisible=lambda h: 0, GetWindowRect=lambda h, r: 1,
+                           EnumWindows=lambda f, _: f(1, 0))
+    monkeypatch.setattr(window, "WNDENUMPROC", lambda f: f, raising=False)
     monkeypatch.setattr(window, "IS_WIN", True)
     monkeypatch.setattr(window, "user32", fake, raising=False)
     monkeypatch.setattr(window, "still_there", lambda game: True)

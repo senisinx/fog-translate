@@ -321,6 +321,11 @@ class UpdateFlow:
         path, sha = self._setup_file
         if self.running:
             self.toggle()
+        if not self._count_the_rest():                   # the new version reads what is saved. Else no setup
+            self._say(tr("Update failed (see log)."))
+            self._update_button()
+            log.warning("Update: Einstellungen nicht gespeichert, Setup nicht gestartet")
+            return
         if not relupdate.start_setup(path, sha, data_dir()):
             self._setup_file = None
             self._say(tr("Update failed (see log)."))

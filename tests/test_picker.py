@@ -98,7 +98,7 @@ def test_the_overlay_is_placed_and_blacked_out_in_screen_pixels(app, monkeypatch
 
 def test_the_picker_opens_on_a_picture_of_the_game_window(app, monkeypatch):
     from types import SimpleNamespace
-    from fogtranslate import grab
+    from fogtranslate import grab, window
     from fogtranslate.app import MainWindow
     from fogtranslate.config import Settings
 
@@ -113,6 +113,7 @@ def test_the_picker_opens_on_a_picture_of_the_game_window(app, monkeypatch):
             pass
 
     monkeypatch.setattr(grab, "Grabber", FakeGrabber)
+    monkeypatch.setattr(window, "still_there", lambda game: True)
     win = MainWindow(Settings())
     win._open_picker(SimpleNamespace(client=(100, 50, 3440, 1440), minimized=False))
     assert boxes == [(100, 50, 3440, 1440)]

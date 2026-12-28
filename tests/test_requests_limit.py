@@ -378,7 +378,11 @@ def test_the_window_knows_of_a_test_in_the_assistant(win, tests):
     assert tests.began.wait(rw.LIMIT)
     win.test_service()
     assert tests.asked == ["ollama"] and "limit" in win.status.text()
-    wiz.skip()                                                  # closed: counted without its answer, the place is free
+    wiz.skip()
+    win.test_service()                                          # closed, and still under way: its place is not free yet
+    assert tests.asked == ["ollama"] and win.engine.open_requests() == 1
+    tests.ended()
+    win._pump()
     assert rw.today() == 1 and win.engine.open_requests() == 0
 
 

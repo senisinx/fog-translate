@@ -270,6 +270,14 @@ def count_test(settings, outcome, now=None) -> bool:
     return settings.save()
 
 
+def settle_test(settings, engine, test, outcome=None) -> None:
+    """Count a test and give its place back – in this order: nothing slips below the limit in between."""
+    try:
+        count_test(settings, outcome)
+    finally:
+        engine.give_back(test, outcome)
+
+
 def at_cap(settings, under_way: int = 0) -> bool:
     """The daily limit is reached: a test is not sent either. ``under_way``: requests not counted yet."""
     from datetime import datetime
