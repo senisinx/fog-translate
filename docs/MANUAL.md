@@ -74,11 +74,17 @@ reliably but takes longer.
 | **Claude** (Anthropic) | API key from https://console.anthropic.com | roughly 0.5–1 cent per request (Opus), Haiku a fraction of that | sent to Anthropic |
 | **Gemini** (Google) | API key from https://aistudio.google.com/apikey of a Google project with [active billing](https://aistudio.google.com/billing); 18 or older | usually less than a cent per request (Flash) | sent to Google |
 | **ChatGPT** (OpenAI, since 0.14) | API key with credit from https://platform.openai.com/api-keys – a ChatGPT subscription does not include the API | a fraction of a cent per request (GPT Luna) | sent to OpenAI |
-| **Ollama** (local) | [Ollama](https://ollama.com) + a vision model, e.g. `ollama pull qwen2.5vl:7b` (≈ 6 GB, GPU with 8 GB+) or `gemma3:4b` | free | stays on your PC |
+| **Ollama** (local) | [Ollama](https://ollama.com) + a vision model, e.g. `ollama pull qwen2.5vl:7b` (6.0 GB download, GPU with 8 GB+) or `gemma3:4b` (3.4 GB) | free | stays on your PC |
 
 With Ollama the program only talks to `127.0.0.1` (port configurable, default 11434), never through a proxy –
 the picture never leaves your PC. "Load models" fills
 the list with your installed models; Ollama's cloud models are left out.
+
+The setup assistant says how far Ollama is and what is next (since 1.1): if it does not answer, the link to ollama.com; if it has
+no vision model yet, the command to copy (downloads: `qwen2.5vl:7b` 6.0 GB, `gemma3:12b` 8.2 GB, `qwen2.5vl:3b` 3.2 GB,
+`gemma3:4b` 3.4 GB); then the name of the model it found. "Check again" looks again.
+If the model set in the program cannot read pictures, one click changes it to "Automatic". Fog Translate itself downloads, installs
+and starts nothing of it, and looking does not count as a request.
 
 Since 0.12 the program talks to Claude directly (without the Anthropic SDK): 16 fewer packages, a faster start.
 When everybody types at once, several chat pictures go into one request side by side in columns instead of one
