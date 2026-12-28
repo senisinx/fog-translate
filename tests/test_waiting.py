@@ -210,11 +210,14 @@ def test_the_pause_is_skipped_once_until_a_message_was_read():
 
 
 def test_a_new_message_takes_the_unread_one_along():
-    """One request for both, with the whole area – and the unread text has had its second look with it."""
+    """One request for both, with the whole area: the second look for the one, the first for the other (which then has a
+    second one too)."""
     p = Play([RESULT])
     assert p.look(chat(3), 3, reads=True) == 1 and p.look(chat(4), 3) == 1
     assert p.look(chat(5), 12) == 1 and p.worker.sent[-1].shape[0] == 814
     p.t += 60
+    assert p.look(chat(5), 60) == 1
+    p.t += 400
     assert p.look(chat(5), 60) == 0
 
 

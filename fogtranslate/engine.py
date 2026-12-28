@@ -80,6 +80,8 @@ class Engine:
         self._under_way = None       # text of the newest picture in the request under way
         self._unread = None          # text the last answer found no message in: goes out once more
         self._again = None           # the text that had this second look last
+        self._first = None           # the text the pending second look is about (a newer line may have joined it)
+        self._mute = False           # the last answer to a picture had no message in it (``_empty`` is about the pause)
         self._ref = None             # text of the newest picture that is kept or sent
         self._waits = False          # the answer of the last request to this worker is not handled yet
         self._stale = False          # … and that request was about the area marked before
@@ -149,7 +151,7 @@ class Engine:
             self._forget()                   # the area changed size (marked again, window resized)
         self._size = img.shape
         if self.status in ("idle", "no_game", "background", "covered", "no_region"):
-            self.status = "watching"
+            self.status = "error" if self.error and self.clock() < self._not_before else "watching"      # it still holds
         fired, line = self._read(img, box, game)
         if fired is None:                    # a match, or text that is not the chat: nothing new is kept or sent
             self._gone += 1
@@ -220,7 +222,7 @@ class Engine:
         larger. Once per text, and it counts like every request. Without the entry line it waits for the end of the pause:
         it may be a picture of the game, which is mostly gone by then."""
         self._second, self._large, self._hurry = True, True, self._may_hurry(sure)
-        self._unread = None
+        self._first, self._unread = self._unread, None
 
     def _read(self, img, box, game) -> tuple[bool | None, bool]:
         """(fired, line): whether the picture should be sent – None when it does not show the chat – and whether the
@@ -361,6 +363,11 @@ class Engine:
         self._forget()
         self._stale = self._waits            # what is asked right now was about the area before
         self._end_empty_pause()
+        self._mute = False
+        if self.error in BILLED_ERRORS:      # said about a picture of the old area
+            self.error = ""
+            if self.status == "error":
+                self.status = "watching"
         self.transcript.clear()
         self.shown.clear()
 
@@ -397,9 +404,10 @@ class Engine:
             self._forget()
         if self._service != self.settings["service"]:
             self._service = self.settings["service"]
-            if self._empty:                  # what the one before read nothing in, the new one may read: at once
+            if self._mute:                   # what the one before read nothing in, the new one may read: at once
                 self._forget()
                 self._end_empty_pause()
+                self._mute = False
         self._waits = self._stale = False
         self.status, self.error = "starting", ""
 
@@ -468,11 +476,11 @@ class Engine:
             self.last_sent = picture
             self._last_request = t
             again, large, self._under_way = self._second, self._large, self._text
-            if again:
-                self._again = self._text
+            if again:                        # a line that joined it is seen for the first time: it has its second look yet
+                self._again = self._first if differs(self._first, self._text) else self._text
                 self._hurried = self._hurried or self._hurry
             self._drop_waiting()
-            self.status = "asking"
+            self.status, self.error = "asking", ""
             self._asked, self._probe, self._probing = self._spot, self._probing, False
             known = self._where and field.places(self.settings["chat_field"], self._where[0])
             log.info("Request: %d×%d, %d text px, %d earlier picture(s), entry line %s, place known %s, second look %s",
@@ -509,7 +517,9 @@ class Engine:
             self._empty_at = None            # this pause is another one
             # the picture of that request never arrived: forget what counts as sent, so the whole chat goes out
             # again – after a pause, so a lasting error (no key, no network) is not hammered every 2 s
+            again = self._again              # but a text that had its two looks has had them
             self._forget()
+            self._again = again
             wait = QUOTA_WAIT_S if outcome.kind in ("quota", "credit") else ERROR_WAIT_S
             self._not_before = self.clock() + wait
             return False
@@ -518,7 +528,7 @@ class Engine:
         self.error = ""
         if outcome.lines:
             self._end_empty_pause()          # the second look may have come long before its end
-            self._hurried = False
+            self._hurried = self._mute = False
             self._learn()
         else:
             # the service found no message in what was sent: whatever the area shows, asking again at once only
@@ -541,9 +551,12 @@ class Engine:
         """A charged answer without a message: wait, longer each time in a row, and show the service the same text only
         once more."""
         self._empty += 1
+        self._mute = True
         self._empty_at = self.clock()
         if asked is not None and (self._again is None or differs(self._again, asked)):
             self._unread = asked
+            if self._probe:                  # a try without an entry line: the same text may go out with the next one
+                self.gate.reset()
             if self._pending is not None and self._still_in(self._text):
                 self._pending = self._whole          # came meanwhile: the whole area, not only its new line
                 self._look_again(self._seen_now[0])
