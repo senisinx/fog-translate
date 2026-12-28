@@ -53,7 +53,7 @@ class MainWindow(UpdateFlow, QWidget):
         self.setWindowTitle("Fog Translate " + __version__)
         self.results: queue.Queue = queue.Queue()      # thread → window, emptied by a QTimer (no Qt signal)
         self.engine = Engine(settings, NoWorker())
-        self._tests_open = 0         # "Test service": sent, not counted yet
+        self._tests_open: set = set()                  # "Test service": sent, not counted yet
         self._told_gone = ""
         self._listed: dict[str, list] = {}             # service → (id, name) it offered when last asked
         self.running = False
@@ -604,20 +604,24 @@ class MainWindow(UpdateFlow, QWidget):
             self._say(tr(STATUS["cap"]))
             return
         self.test_btn.setEnabled(False)
-        self._tests_open += 1
+        test = object()
+        self._tests_open.add(test)
         self._say(tr("Testing %s …") % tr(services.SERVICES[service][0]), 120)
         settings, put = self.settings, self.results.put
         import threading
-        threading.Thread(target=lambda: put(("test", services.test_request(settings))), name="test",
-                         daemon=True).start()
+        try:
+            threading.Thread(target=lambda: put(("test", (test, services.test_request(settings)))), name="test",
+                             daemon=True).start()
+        except Exception as e:                         # not sent, so not counted; the button works again
+            put(("test", (test, translate.TranslateError("other", type(e).__name__))))
 
     def _under_way(self) -> int:
-        return self.engine.open_requests() + self._tests_open
+        return self.engine.open_requests() + len(self._tests_open)
 
-    def _tested(self, outcome):
+    def _tested(self, test, outcome):
         self.test_btn.setEnabled(True)
-        if self._tests_open:                           # else ``_count_the_rest`` has counted it
-            self._tests_open -= 1
+        if test in self._tests_open:                   # else ``_count_the_rest`` has counted it
+            self._tests_open.remove(test)
             services.count_test(self.settings, outcome)
         if getattr(outcome, "kind", "") == "changed":  # another service was chosen meanwhile: nothing to say about this one
             self._test_until = 0
@@ -1101,7 +1105,7 @@ class MainWindow(UpdateFlow, QWidget):
             elif kind == "downloaded":
                 self._release_downloaded(value)
             elif kind == "test":
-                self._tested(value)
+                self._tested(*value)
             elif kind == "models":
                 self._models_loaded(*value)
             elif kind == "tick":
@@ -1219,8 +1223,8 @@ class MainWindow(UpdateFlow, QWidget):
             self._looks[widget] = style
             widget.setStyleSheet(style)
 
-    def _count_the_rest(self):
-        """The program ends: count what came but was not handled yet, and what is still open."""
+    def _count_the_rest(self) -> bool:
+        """The program ends: count what came but was not handled yet, and what is still open. False: not saved."""
         while True:
             try:
                 kind, value = self.results.get_nowait()
@@ -1229,21 +1233,20 @@ class MainWindow(UpdateFlow, QWidget):
             if kind == "answer":
                 self.engine.answer(value)
             elif kind == "test":
-                self._tested(value)
+                self._tested(*value)
         self.engine.count_open()
-        for _ in range(self._tests_open):
+        for _ in self._tests_open:
             services.count_test(self.settings, None)
-        self._tests_open = 0
+        self._tests_open.clear()
         if self.wizard is not None:
             self.wizard.count_the_rest()
-        self.settings.save()
+        return self.settings.save()
 
     def closeEvent(self, event):
         if self.settings["close_to_tray"] and self.tray is not None and not self._quitting:
             event.ignore()                               # keep translating; the tray icon brings it back
             self.hide()
             return
-        single.release()                                 # started again from here on: a new copy, not this one
         self._stop_looper(wait=2.0)
         self._count_the_rest()
         self.overlay.close()
@@ -1295,4 +1298,6 @@ def run(argv=None) -> int:
         win._say(tr("The settings could not be read – another program may be using the file. Nothing is saved until "
                     "Fog Translate is started again."), 60)
     win.look_after_start()
-    return app.exec()
+    code = app.exec()
+    single.release()                                     # last, after everything was saved: the next copy reads that
+    return code

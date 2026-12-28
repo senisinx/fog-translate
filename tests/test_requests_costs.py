@@ -7,7 +7,7 @@ import pytest
 
 from fogtranslate import engine as en
 from fogtranslate.translate import Result, TranslateError
-from test_field import FREE, RESULT, Play, chat, scene, write
+from test_field import FREE, RESULT, FakeWorker, Play, chat, scene, write
 from test_waiting import message, no_line, shown_in
 
 DAY = "2026-12-26"
@@ -170,6 +170,24 @@ def test_another_service_does_not_wait_for_the_limit_of_the_one_before_and_that_
     assert p.look(chat(4), 6, reads=True) == 1
 
 
+@pytest.mark.parametrize("empty", CHARGED)
+@pytest.mark.parametrize("kind,wait", [("quota", en.QUOTA_WAIT_S), ("credit", en.QUOTA_WAIT_S), ("net", en.ERROR_WAIT_S)])
+def test_the_limit_of_a_service_stays_also_when_the_one_in_between_read_nothing(kind, wait, empty):
+    p = answers(kind)
+    p.look(chat(3), 3)
+    until = p.e._not_before
+    p.s["service"] = "openai"
+    p.e.starting(p.worker)
+    p.answer = lambda reads: Play.answer(p, True) if reads else p.e.answer(outcome(empty))
+    assert p.look(chat(3), 3) == 1                   # at once, and it is read by nobody
+    p.s["service"] = "claude"
+    p.e.starting(p.worker)
+    assert p.e._not_before == until and p.t < until
+    while p.t < until:
+        assert p.look(chat(3), 1) == 0
+    assert p.look(chat(3), 6, reads=True) == 1
+
+
 def test_a_request_dropped_because_of_another_service_is_no_error():
     p = held()
     p.look(chat(3), 3)
@@ -279,6 +297,29 @@ def test_a_message_that_came_during_a_failed_request_goes_out_once(kind):
     end(p, TranslateError(kind))                     # that one failed too: nothing waits, nothing is sent again
     p.look(blank(), 200)
     assert len(p.worker.sent) == 2
+
+
+@pytest.mark.parametrize("away", ["covered", "minimised"])
+@pytest.mark.parametrize("kind", ["net", "quota"])
+def test_what_waited_while_the_chat_was_out_of_sight_goes_out_once(kind, away):
+    """It is sent at the first look afterwards; the next look shows the same text and is no reason for another request."""
+    p = held()
+    p.look(chat(3), 3)
+    p.look(chat(4), 6)
+    end(p, TranslateError(kind))
+    for _ in range(140):
+        if away == "covered":
+            p.e.look(p.game, True, lambda box: chat(4), lambda *a: False)
+        else:
+            p.e.look(None, True, None)
+        p.t += 0.5
+    assert len(p.worker.sent) == 1
+    p.look(chat(4), 1)
+    assert len(p.worker.sent) == 2 and shown_in(p.worker.sent[1], chat(4), (60, 140))
+    end(p, message())
+    p.t += 10
+    assert p.look(chat(4), 40) == 0
+    assert p.look(chat(5), 6) == 1                   # a new message is one
 
 
 def test_the_place_of_the_entry_line_is_learnt_only_from_a_picture_sent_alone():
@@ -428,3 +469,32 @@ def test_what_was_counted_at_the_end_is_not_counted_again():
     p.look(chat(4), 4)
     end(p, message())
     assert p.s.requests_today(DAY) == 2
+
+
+@pytest.mark.parametrize("late", [TranslateError("net"), message()], ids=["failed", "read"])
+@pytest.mark.parametrize("first", ["old", "new"])
+def test_what_was_counted_at_the_end_is_that_request_and_no_other(first, late):
+    """The program goes on after all, and the next request is answered before or after the one that was counted."""
+    p = held()
+    p.look(chat(2), 3)
+    old, p.worker = p.worker, FakeWorker()
+    p.e.count_open()
+    p.e.starting(p.worker)
+    p.t += 10
+    assert p.look(chat(2), 4) == 1 and p.e.open_requests() == 1
+    new = Result(message().lines, 0.5)
+    late.worker, new.worker = old, p.worker
+    if first == "old":
+        p.e.answer(late)
+        assert p.e.open_requests() == 1 and p.s.requests_today(DAY) == 1         # the new one is still open
+        p.e.answer(new)
+    else:
+        p.e.answer(new)
+        assert p.s.requests_today(DAY) == 2 and p.s["spent"][DAY[:7]] == pytest.approx(0.5)
+        p.e.answer(late)
+    assert p.s.requests_today(DAY) == 2 and p.s["spent"][DAY[:7]] == pytest.approx(0.5) and p.e.open_requests() == 0
+    p.t += 10
+    p.look(chat(4), 4)
+    new.worker = p.worker
+    p.e.answer(new)
+    assert p.s.requests_today(DAY) == 3

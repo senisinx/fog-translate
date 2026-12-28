@@ -54,7 +54,7 @@ class SetupWizard(QWidget):
         self._make = make or services.make            # injectable for tests
         self._finished = False
         self._under_way = under_way                   # requests of the main window that are not counted yet
-        self._open = 0                                # tests sent, not counted yet
+        self._open: set = set()                       # tests sent, not counted yet
         self._results: queue.Queue = queue.Queue()
         self._timer = QTimer(self, interval=150, timeout=self._pump)
         self._build()
@@ -306,13 +306,14 @@ class SetupWizard(QWidget):
 
     def count_the_rest(self):
         """Closed before the answer to the test came, or before it was looked at: it counts all the same, once."""
-        while self._open:
+        while True:
             try:
-                outcome = self._results.get_nowait()
+                self._tested(*self._results.get_nowait())
             except queue.Empty:
-                outcome = None
-            self._open -= 1
-            services.count_test(self.settings, outcome)
+                break
+        for _ in self._open:
+            services.count_test(self.settings, None)
+        self._open.clear()
 
     def closeEvent(self, event):
         if not self._finished:                         # closed with ×: like "Skip setup"
@@ -329,26 +330,33 @@ class SetupWizard(QWidget):
         if not self._store():
             self.result.setText(tr("Please paste an API key first."))
             return
-        if services.at_cap(self.settings, self._open + self._under_way()):
+        if services.at_cap(self.settings, len(self._open) + self._under_way()):
             self.result.setText(tr(STATUS["cap"]))
             return
         self.test_btn.setEnabled(False)
-        self._open += 1
+        test = object()
+        self._open.add(test)
         self.result.setText(tr("Testing …"))
         settings, make, put = self.settings, self._make, self._results.put
-        threading.Thread(target=lambda: put(services.test_request(settings, make)), name="setup-test",
-                         daemon=True).start()
+        try:
+            threading.Thread(target=lambda: put((test, services.test_request(settings, make))), name="setup-test",
+                             daemon=True).start()
+        except Exception as e:                         # not sent, so not counted; the button works again
+            put((test, translate.TranslateError("other", type(e).__name__)))
         self._timer.start()
 
     def _pump(self):
         try:
-            outcome = self._results.get_nowait()
+            self._tested(*self._results.get_nowait())
         except queue.Empty:
             return
-        self._open -= 1
+
+    def _tested(self, test, outcome):
+        if test in self._open:                         # else ``count_the_rest`` has counted it
+            self._open.remove(test)
+            services.count_test(self.settings, outcome)
         if not self._open:
             self._timer.stop()
-        services.count_test(self.settings, outcome)
         if getattr(outcome, "kind", "") == "changed":  # another service was chosen meanwhile: nothing to say about this one
             self.result.setText("")
         elif isinstance(outcome, translate.TranslateError):

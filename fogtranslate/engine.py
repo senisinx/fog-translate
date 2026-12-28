@@ -91,6 +91,7 @@ class Engine:
         self._stale = False          # … and that request was about the area marked before
         self._size = None            # shape of the last picture of the area, size of the game window
         self._open = 0               # requests sent, answer not yet counted (counted in the window's thread)
+        self._asked_by: list = []    # … the worker of each (it has one request at a time)
         self._counted = 0            # … counted before their answer came (``count_open``)
         self.last_counts = {}       # numbers of the last answer, for the log (never text)
         self.last_seconds = 0.0     # how long the last answer took
@@ -392,6 +393,7 @@ class Engine:
         for _ in range(self._open):
             self.settings.count_request(n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), 0.0)
         self._counted, self._open = self._counted + self._open, 0
+        self._asked_by.clear()
 
     def _drop_waiting(self):
         self._pending = self._whole = self._text = None
@@ -447,15 +449,15 @@ class Engine:
         if self._waits or self._pending is not None:
             self._forget()
         if self._service != self.settings["service"]:
+            if self._mute:                   # what the one before read nothing in, the new one may read: at once
+                self._forget()
+                self._end_empty_pause()      # its own pause, before the one of the new service counts
+                self._mute = False
             if self._empty_at is None:       # an error or a reached limit is about that service, also when it comes back
                 self._pauses[self._service] = self._not_before
                 self._not_before = -1e9
             self._service = self.settings["service"]
             self._not_before = max(self._not_before, self._pauses.pop(self._service, -1e9))
-            if self._mute:                   # what the one before read nothing in, the new one may read: at once
-                self._forget()
-                self._end_empty_pause()
-                self._mute = False
         self._waits = self._stale = False
         self.status, self.error = "starting", ""
 
@@ -524,7 +526,9 @@ class Engine:
         waited = len(self._backlog)
         if self.worker.submit(picture):
             self._open += 1
+            self._asked_by.append(self.worker)
             self._waits = True
+            self.gate.went_out(self._text)
             self.last_sent = picture
             self._last_request, self._capped = t, ""
             again, large, self._under_way = self._second, self._large, self._text
@@ -545,16 +549,21 @@ class Engine:
         """A finished request (in the Qt thread). True when the transcript changed. Every answer is counted; one from the
         worker before does nothing else, and one about the area before only makes the program wait after an error."""
         n = self.now()
-        self._open = max(0, self._open - 1)
+        worker = getattr(outcome, "worker", self.worker)
+        early = self._counted > 0 and worker not in self._asked_by       # this very request was counted before (``count_open``)
+        if early:
+            self._counted -= 1
+        else:
+            self._open = max(0, self._open - 1)
+            if worker in self._asked_by:
+                self._asked_by.remove(worker)
         self._sent_at = max(self._sent_at, getattr(getattr(outcome, "worker", None), "sent_at", -1e9))
         current, stale = self.current(outcome), self._stale
         if current:                          # before anything that may fail: the next request waits for this
             self._waits = self._stale = False
         failed = isinstance(outcome, TranslateError)
         billed = not failed or outcome.kind in BILLED_ERRORS
-        if self._counted:
-            self._counted -= 1
-        elif billed:
+        if billed and not early:
             self.settings.count_request(n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), outcome.cost_usd)
         self.last_counts = {}
         if not current:
