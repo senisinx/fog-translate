@@ -140,7 +140,7 @@ release. An urgent repair may go there directly. Only a folder on `main` is upda
   is taken along (Enter in the field saves it too).
 - **Target language:** German, English, French, Spanish, Italian, Portuguese, Polish, Russian, Turkish, Dutch,
   Chinese (Simplified), Japanese, Korean. Messages in any language and script are read.
-- **Test service** checks key, model and service with a made-up sample chat and shows the answer time.
+- **Test service** checks key, model and service with a made-up sample chat and shows the answer time. At the daily limit it sends nothing.
 - **Overlay:** text size and display time are on "Options"; **Preview** shows a sample translation for a few
   seconds where the real ones appear (in the middle of the screen without the game) – also when the text size
   changes. Nothing is read or sent for it. The translations sit right above the chat; **Choose

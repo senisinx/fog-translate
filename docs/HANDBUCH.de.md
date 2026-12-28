@@ -154,7 +154,7 @@ Ordner auf `main`.
   gespeicherter Key wird dabei übernommen (Enter im Feld speichert ihn auch).
 - **Zielsprache:** Deutsch, Englisch, Französisch, Spanisch, Italienisch, Portugiesisch, Polnisch, Russisch,
   Türkisch, Niederländisch, Chinesisch (vereinfacht), Japanisch, Koreanisch. Gelesen wird jede Sprache und Schrift.
-- **Dienst testen** prüft Key, Modell und Dienst mit einem erfundenen Beispiel-Chat und zeigt die Antwortzeit.
+- **Dienst testen** prüft Key, Modell und Dienst mit einem erfundenen Beispiel-Chat und zeigt die Antwortzeit. Am Tageslimit schickt der Test nichts.
 - **Overlay:** Schriftgröße und Anzeigedauer unter „Optionen“; **Vorschau** zeigt für ein paar Sekunden eine
   Beispiel-Übersetzung an der Stelle, an der die echten erscheinen (ohne Spiel in der Bildschirmmitte) – auch
   beim Ändern der Schriftgröße. Dafür wird nichts gelesen oder gesendet. Die Übersetzungen stehen
