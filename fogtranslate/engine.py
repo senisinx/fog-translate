@@ -69,7 +69,8 @@ class Engine:
         self._last_request = -1e9
         self._sent_at = -1e9         # when a service with ``SERVICE_GAP_S`` was last really sent a picture (``Worker``)
         self._not_before = -1e9      # after a limit answer
-        self._pauses: dict[str, float] = {}      # … of the services chosen before
+        self._blocked = -1e9         # … that came late or to a test: nothing goes before this, not even a second look
+        self._pauses: dict[str, float] = {}      # both, of the services chosen before
         self._silent = 0             # requests without any answer since the last one (``TranslateError.unanswered``)
         self._capped = ""            # the day something was not sent because of the daily limit
         self._pending = None
@@ -235,7 +236,8 @@ class Engine:
     def _loses(self, mask) -> bool:
         """Whether a line that is in no other picture and was never sent has left the area since the newest one that waits
         was kept."""
-        return (scroll_shift(self._ref, mask) or 0) > self._fresh
+        shift = scroll_shift(self._ref, mask) or 0
+        return shift > 0 and shift > self._fresh - _top(mask) + 2        # what would be above all text has left
 
     def _still_in(self, mask) -> bool:
         """Whether the text an answer found no message in is (partly) in this one too."""
@@ -388,7 +390,7 @@ class Engine:
             self._forget()
         else:
             self._pending = self._whole
-            self._fresh = scroll_shift(self._ref, self._text) or 0       # every line of it waits, not only the new ones
+            self._fresh = (scroll_shift(self._ref, self._text) or 0) + _top(self._text)     # every line of it waits, not only new
             self.gate.reset()
         self._again = again
 
@@ -410,9 +412,30 @@ class Engine:
 
     @_locked
     def give_back(self, place, outcome=None):
-        """That test is counted, or cost nothing. ``SERVICE_GAP_S`` holds after it as after a translation."""
-        self._places.pop(place, None)
+        """That test is counted, or cost nothing. ``SERVICE_GAP_S`` holds after it as after a translation, and so does the
+        pause of a limit or of a service that does not answer."""
+        service = self._places.pop(place, None)
         self._sent_at = max(self._sent_at, getattr(outcome, "sent_at", -1e9))
+        if service is not None:
+            self._pause(service, outcome)
+
+    def _wait_after(self, error, service: str) -> float:
+        """Seconds until ``service`` is asked again after this error."""
+        wait = QUOTA_WAIT_S if error.kind in ("quota", "credit") else ERROR_WAIT_S
+        if error.unanswered and service == self._service:
+            self._silent += 1
+            wait = max(wait, min(ERROR_WAIT_S * 2 ** min(self._silent - 1, 10), SILENT_MAX_S))
+        return wait
+
+    def _pause(self, service: str, outcome):
+        """A test, or the answer to a worker before: a limit, or no answer at all, holds for the service, whoever asked."""
+        if not isinstance(outcome, TranslateError) or not (outcome.unanswered or outcome.kind in ("quota", "credit")):
+            return
+        until = self.clock() + self._wait_after(outcome, service)
+        if service == self._service:
+            self._blocked = max(self._blocked, until)
+        else:
+            self._pauses[service] = max(self._pauses.get(service, -1e9), until)
 
     @_locked
     def count_open(self):
@@ -484,12 +507,14 @@ class Engine:
                 self._forget()
                 self._end_empty_pause()      # its own pause, before the one of the new service counts
                 self._mute = False
+            self._pauses[self._service] = self._blocked
             if self._empty_at is None:       # an error or a reached limit is about that service, also when it comes back
-                self._pauses[self._service] = self._not_before
+                self._pauses[self._service] = max(self._blocked, self._not_before)
                 self._not_before = -1e9
             self._service = self.settings["service"]
             self._silent = 0
-            self._not_before = max(self._not_before, self._pauses.pop(self._service, -1e9))
+            self._blocked = self._pauses.pop(self._service, -1e9)
+            self._not_before = max(self._not_before, self._blocked)
         self._waits = self._stale = False
         self.status, self.error = "starting", ""
 
@@ -538,7 +563,7 @@ class Engine:
         gap = SERVICE_GAP_S.get(self._service, 0.0)
         soon = t - self._last_request < max(float(self.settings["min_gap_s"]), gap) or t - self._sent_at < gap
         soon = soon or (gap > 0 and self._service in self._places.values())      # a test of it is out: when is not known yet
-        paused = t < self._not_before and not (hurry and self._empty_at is not None)
+        paused = t < self._blocked or (t < self._not_before and not (hurry and self._empty_at is not None))
         return not (self._waits or self.worker.busy or soon or paused)
 
     def _try_send(self):
@@ -582,7 +607,7 @@ class Engine:
     @_locked
     def answer(self, outcome) -> bool:
         """A finished request (in the Qt thread). True when the transcript changed. Every answer is counted; one from the
-        worker before does nothing else (a reached limit is kept for its service), and one about the area before only
+        worker before does nothing else (but a limit holds for its service, ``_pause``), and one about the area before only
         makes the program wait after an error."""
         n = self.now()
         worker = getattr(outcome, "worker", self.worker)
@@ -593,7 +618,8 @@ class Engine:
             self._open = max(0, self._open - 1)
             if worker in self._asked_by:
                 self._asked_by.remove(worker)
-        self._sent_at = max(self._sent_at, getattr(getattr(outcome, "worker", None), "sent_at", -1e9))
+        self._sent_at = max(self._sent_at, getattr(getattr(outcome, "worker", None), "sent_at", -1e9),
+                            getattr(outcome, "sent_at", -1e9))
         current, stale = self.current(outcome), self._stale
         if current:                          # before anything that may fail: the next request waits for this
             self._waits = self._stale = False
@@ -605,9 +631,7 @@ class Engine:
         if current and billed:
             self._silent = 0
         if not current:
-            of = getattr(worker, "asks", self._service)
-            if failed and outcome.kind in ("quota", "credit"):         # for when that service is chosen again
-                self._pauses[of] = max(self._pauses.get(of, -1e9), self.clock() + QUOTA_WAIT_S)
+            self._pause(getattr(worker, "asks", self._service), outcome)
             return False
         if stale and billed:
             self.status, self.error = "watching", ""
@@ -628,11 +652,7 @@ class Engine:
             # the picture of that request never arrived: forget what counts as sent, so the whole chat goes out
             # again – after a pause, so a lasting error (no key, no network) is not hammered every 2 s
             self._not_arrived()
-            wait = QUOTA_WAIT_S if outcome.kind in ("quota", "credit") else ERROR_WAIT_S
-            if outcome.unanswered:
-                self._silent += 1
-                wait = max(wait, min(ERROR_WAIT_S * 2 ** min(self._silent - 1, 10), SILENT_MAX_S))
-            self._not_before = self.clock() + wait
+            self._not_before = self.clock() + self._wait_after(outcome, self._service)
             return False
         assert isinstance(outcome, Result)
         self.status = "watching"
@@ -692,6 +712,11 @@ class Engine:
             return []
         return [ln for ln in self.transcript.entries if self.wanted(ln)][-KEEP_SHOWN:]
 
+
+
+def _top(mask) -> int:
+    """The first row with text."""
+    return int(mask.any(axis=1).argmax())
 
 
 def text_scale(height: int) -> float:

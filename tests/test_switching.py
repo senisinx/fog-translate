@@ -193,6 +193,8 @@ def test_an_answer_of_the_service_before_is_only_counted(outcome):
     assert (p.e.status, p.e.error, p.e._not_before, p.e._empty) == before and p.e.messages() == []
     assert p.s.requests_today(DAY) == (0 if getattr(outcome, "kind", "") == "quota" else 1) and p.e._open == 0
     assert p.s["spent"].get("2026-12", 0.0) == getattr(outcome, "cost_usd", 0.0)
+    p.e.worker = p.worker                            # but a reached limit is one of the service, also for the worker of now
+    assert p.e._can_send(p.t + 20) is (getattr(outcome, "kind", "") != "quota")
 
 
 # ------------------------------------------------------------- 2: another area

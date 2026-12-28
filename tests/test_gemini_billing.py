@@ -60,6 +60,7 @@ def _every_way(s, tmp_path, monkeypatch):
     pic = tmp_path / "chat.png"
     Image.fromarray(np.zeros((40, 60, 3), np.uint8)).save(pic)
     found = [services.list_models(s, "gemini"), services.test_request(s)]
+    s.went_out.clear()                                       # time goes by: a translation keeps its distance
     try:
         found.append(services.make(s).request(np.zeros((40, 60, 3), np.uint8)))
     except TranslateError as e:
@@ -67,6 +68,7 @@ def _every_way(s, tmp_path, monkeypatch):
     from fogtranslate import config
     monkeypatch.setattr(config, "Settings", lambda: s)
     monkeypatch.setattr(program, "_log_setup", lambda: None)
+    s.went_out.clear()
     code = program.main(["--test", str(pic), "--service", "gemini"])
     return found, code
 

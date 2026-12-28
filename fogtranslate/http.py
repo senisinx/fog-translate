@@ -62,7 +62,11 @@ def exchange(method: str, url: str, headers: dict | None = None, body=None, time
             status, got = r.status, r.headers
             raw = r.read(MAX_BYTES + 1)
     except urllib.error.HTTPError as e:
-        status, raw, got = e.code, (e.read(MAX_BYTES + 1) if e.fp else b""), e.headers
+        status, raw, got = e.code, b"", e.headers
+        try:
+            raw = e.read(MAX_BYTES + 1) if e.fp else b""
+        except (OSError, http.client.HTTPException):
+            pass                                     # its text is missing, the status says enough
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         reason = getattr(e, "reason", None)          # what urllib wrapped: TimeoutError, gaierror, …
         # urllib wraps every error until the last byte is out: only what comes unwrapped may have arrived

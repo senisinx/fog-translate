@@ -47,7 +47,10 @@ def server():
             c.settimeout(5)
             got = b""
             while b"THE END" not in got:
-                got += c.recv(65536)
+                more = c.recv(65536)
+                if not more:                     # the other side has gone: nothing to wait for
+                    break
+                got += more
             if how == "half an answer":
                 c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{")
             if how in ("silent", "half an answer"):

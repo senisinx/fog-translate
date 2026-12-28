@@ -37,10 +37,11 @@ def sends(win, service):
 @pytest.fixture
 def tests(monkeypatch):
     """Every test of the service waits in here until ``go``."""
-    t = SimpleNamespace(asked=[], go=threading.Event(), outcome=Result([], 0.25))
+    t = SimpleNamespace(asked=[], began=threading.Event(), go=threading.Event(), outcome=Result([], 0.25))
 
     def request(settings, make=None, service=None):
         t.asked.append(settings["service"])
+        t.began.set()
         assert t.go.wait(LIMIT)
         return t.outcome
     monkeypatch.setattr(services, "test_request", request)
@@ -279,6 +280,7 @@ def test_no_test_at_the_daily_limit(win, tests):
     win.settings["daily_cap"] = 2
     win.engine._open = 1
     win.test_service()                               # one under way, this is the second
+    assert tests.began.wait(LIMIT)
     assert tests.asked == ["ollama"]
     tests.ended()
     win._pump()

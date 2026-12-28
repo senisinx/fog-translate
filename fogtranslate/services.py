@@ -1,6 +1,7 @@
 """The translation services the user can choose, and building the chosen one from the settings."""
 from __future__ import annotations
 
+import threading
 import time
 
 from . import claude, gemini, i18n, models, ollama, openai
@@ -16,6 +17,7 @@ SERVICES = {                     # id → (label, sends to the internet)
     "ollama": (N_("Ollama (local, offline)"), False),
 }
 DEFAULT = "claude"
+_SENDING = threading.Lock()
 KEY_SETTING = {"claude": "claude_key", "gemini": "gemini_key", "openai": "openai_key"}
 MODEL_SETTING = {"claude": "claude_model", "gemini": "gemini_model", "openai": "openai_model",
                  "ollama": "ollama_model"}
@@ -176,7 +178,8 @@ def valid_model(service: str, model: str) -> bool:
 def make(settings, service: str = ""):
     """The translator for the chosen service (raises TranslateError("key") without a key); it finds its model
     itself, the same way for every service (``models.Chooser``). ``service``: the one chosen at the click – a thread
-    begins later, and another one may be chosen by then."""
+    begins later, and another one may be chosen by then. A translation keeps its distance (``SERVICE_GAP_S``) also from what
+    others sent meanwhile, a test (``Chooser.test``) goes out at once."""
     service = service or settings["service"]
     model = settings[MODEL_SETTING[service]]
     target = settings["target"]
@@ -198,7 +201,13 @@ def make(settings, service: str = ""):
 
     def noted(*args, **kwargs):              # the last step before it goes out
         if service in SERVICE_GAP_S:
-            chooser.sent_at = time.monotonic()
+            with _SENDING:                   # one after the other: the second sees when the first went out
+                now, last = time.monotonic(), settings.went_out.get(service, -1e9)
+                if chooser.first and not chooser.test and now - last < SERVICE_GAP_S[service]:
+                    e = TranslateError("changed")        # a test, or another translator, was faster: the engine asks again
+                    e.sent_at = last
+                    raise e
+                chooser.first, chooser.sent_at, settings.went_out[service] = False, now, now
         return watched(module.POST, *args, **kwargs)
     get, post = (_only_while_kept(settings, service, send)       # before the key is read
                  for send in (module.GET, noted))
@@ -220,7 +229,9 @@ def _make_for_test(settings, service: str):
         raise TranslateError("changed")
     if not settings.accepted(service):
         raise TranslateError("notice")
-    return make(settings, service)
+    translator = make(settings, service)
+    translator.test = True
+    return translator
 
 
 def test_request(settings, make_translator=None, service: str = ""):
@@ -241,21 +252,22 @@ def test_request(settings, make_translator=None, service: str = ""):
     except Exception as e:
         logging.getLogger(__name__).error("Test failed: %s", where(e))
         outcome = translate.TranslateError("other", type(e).__name__)
+        outcome.unanswered = getattr(translator, "unanswered", False)
     outcome.sent_at = getattr(translator, "sent_at", -1e9)       # the next translation keeps its distance (``SERVICE_GAP_S``)
     return outcome
 
 
-def count_test(settings, outcome, now=None) -> None:
+def count_test(settings, outcome, now=None) -> bool:
     """A test is a request (CLAUDE.md): counted like one – an answer with its cost, and an error the service
     charged for (``engine.BILLED_ERRORS``) or may have charged for (``unanswered``) – and saved. ``outcome``
     None: the window closes before the answer came; nobody will tell whether it was charged, so it counts, without a
-    cost."""
+    cost. False: counted, but not saved."""
     from datetime import datetime
     if isinstance(outcome, TranslateError) and outcome.kind not in BILLED_ERRORS and not outcome.unanswered:
-        return
+        return True
     now = now or datetime.now()
     settings.count_request(now.strftime("%Y-%m-%d"), now.strftime("%Y-%m"), outcome.cost_usd if outcome else 0.0)
-    settings.save()
+    return settings.save()
 
 
 def at_cap(settings, under_way: int = 0) -> bool:

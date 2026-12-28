@@ -215,6 +215,7 @@ class Worker:
             except Exception as e:                   # never let the thread die silently
                 log.error("Übersetzung fehlgeschlagen: %s", where(e))
                 outcome = TranslateError("other", type(e).__name__)
+                outcome.unanswered = getattr(self.translator, "unanswered", False)
             finally:                                 # exactly one answer per request, whatever happened
                 try:
                     outcome.worker = self
