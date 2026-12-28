@@ -45,8 +45,9 @@ def _translate_picture(path: str, service: str) -> int:
     from . import services, single
     from .config import Settings
     from .translate import TranslateError
-    if not single.claim(show=False):
-        print("Fog Translate is running – close it first, or use \"Test service\" in its window.")
+    if not single.claim(show=False, sure=True):
+        print("Fog Translate is running, or its settings are in use – close it first, or use \"Test service\" in "
+              "its window.")
         return 1
     try:
         s = Settings()

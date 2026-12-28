@@ -101,7 +101,7 @@ class Settings:
         self.values = dict(DEFAULTS)
         self.session_keys: dict[str, str] = {}      # keys kept only for this run (no DPAPI)
         self._in_file: dict = {}                    # setting → the stored text the file holds – see key_saved
-        self.key_deletions: dict[str, int] = {}     # service → how often its key was deleted in this run
+        self.key_changes: dict[str, int] = {}       # service → how often its key was replaced or deleted in this run
         self.withdrawn: set[str] = set()            # services whose confirmation was taken back in this run
         self._key_there: dict[str, tuple] = {}      # service → (stored text, env set, answer) – see has_key
         self.locked = False          # the file could not be read or kept: nothing is written over it in this run
@@ -260,29 +260,35 @@ class Settings:
         setting = services.KEY_SETTING[service]
         return not self.session_keys.get(service) and self.values[setting] == self._in_file.get(setting)
 
+    def _key_changed(self, service: str):
+        self.key_changes[service] = self.key_changes.get(service, 0) + 1
+
     def set_api_key(self, service: str, key: str) -> bool:
-        """True = stored encrypted; False = kept for this session only."""
+        """True = stored encrypted; False = kept for this session only. With another key than before nothing built so far
+        sends any more (``services._only_while_kept``)."""
         from . import secret
         setting = services.KEY_SETTING[service]
         key = clean_key(key)
+        another = key != self.api_key(service)
         try:
             self._key_there.pop(service, None)
             self.values[setting] = secret.protect(key)
             self.session_keys.pop(service, None)
-            return self.save()
         except secret.CannotProtect:
             self.values[setting] = ""
             self.session_keys[service] = key
-            return False
+        if another:                          # after the new one is there: what is built from now on has it
+            self._key_changed(service)
+        return service not in self.session_keys and self.save()
 
     def delete_api_key(self, service: str) -> bool:
         """Delete the key of this service, stored and kept for this session. False = the file could not be written: the
         key is still there. Either way nothing built with it so far sends any more (``services._only_while_kept``)."""
         setting = services.KEY_SETTING[service]
         stored, session = self.values[setting], self.session_keys.pop(service, None)
-        self.key_deletions[service] = self.key_deletions.get(service, 0) + 1
         self._key_there.pop(service, None)
         self.values[setting] = ""
+        self._key_changed(service)
         if self.save():
             return True
         self.values[setting] = stored

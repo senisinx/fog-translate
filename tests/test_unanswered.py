@@ -321,8 +321,8 @@ def test_the_command_sends_nothing_while_the_settings_cannot_be_read(line, monke
 
 def test_the_command_does_not_run_beside_the_program(line, monkeypatch, capsys):
     shown = []
-    monkeypatch.setattr(single, "claim", lambda name="", show=True: shown.append(show) and False)
-    assert line.run() == 1 and line.asked == [] and shown == [False]
+    monkeypatch.setattr(single, "claim", lambda show=True, sure=False: shown.append((show, sure)) and False)
+    assert line.run() == 1 and line.asked == [] and shown == [(False, True)]
     assert "is running" in capsys.readouterr().out
 
 

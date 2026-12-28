@@ -233,19 +233,31 @@ def scroll_shift(before: np.ndarray | None, now: np.ndarray) -> int | None:
     return best
 
 
+def _fresh_rows(before: np.ndarray | None, now: np.ndarray) -> np.ndarray | None:
+    """The rows of ``now`` with text ``before`` did not have, None without a trustworthy alignment."""
+    best = scroll_shift(before, now)
+    if best is None:
+        return None
+    moved = np.zeros_like(before)
+    moved[:now.shape[0] - best] = before[best:]
+    return np.nonzero((now & ~_grow(moved)).sum(axis=1) >= 2)[0]
+
+
+def first_new_row(before: np.ndarray | None, now: np.ndarray) -> int:
+    """The row where the text ``before`` did not have begins, exactly (``new_rows`` leaves a margin): below all text when
+    there is none, 0 when that cannot be told."""
+    rows = _fresh_rows(before, now)
+    if rows is None:
+        return 0
+    return int(rows[0]) if len(rows) else int(np.nonzero(now.any(axis=1))[0][-1]) + 1
+
+
 def new_rows(before: np.ndarray | None, now: np.ndarray) -> int:
     """First row of ``now`` (a text mask) that shows text ``before`` did not have – after finding how far the
     chat scrolled up (DBD pushes old lines up when a new one comes). 0 = send the whole area (first look, no
     trustworthy alignment, or everything is new)."""
-    best = scroll_shift(before, now)
-    if best is None:
+    rows = _fresh_rows(before, now)
+    if rows is None or len(rows) == 0:
         return 0
-    h = now.shape[0]
-    moved = np.zeros_like(before)
-    moved[:h - best] = before[best:]
-    fresh = now & ~_grow(moved)
-    rows = np.nonzero(fresh.sum(axis=1) >= 2)[0]
-    if len(rows) == 0:
-        return 0
-    start = int(rows[0]) - int(MARGIN * h)
+    start = int(rows[0]) - int(MARGIN * now.shape[0])
     return max(0, start)

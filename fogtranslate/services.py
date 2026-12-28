@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import time
 
-from . import claude, gemini, http, i18n, models, ollama, openai
+from . import claude, gemini, i18n, models, ollama, openai
 from .engine import BILLED_ERRORS, SERVICE_GAP_S
 from .errlog import where
 from .i18n import N_, tr
@@ -82,12 +82,12 @@ def _confirmed(settings, service: str):
 
 
 def _only_while_kept(settings, service: str, send):
-    """``send`` until the service's key is deleted, then TranslateError("key"). Asked before every single request: a
-    test, a list of models or a second try may be under way in a thread while the user deletes the key (FTR-0008)."""
-    before = settings.key_deletions.get(service, 0)
+    """``send`` until the service's key is replaced or deleted, then TranslateError("key"). Asked before every single
+    request: a test, a list of models or a second try may be under way in a thread meanwhile (FTR-0008)."""
+    before = settings.key_changes.get(service, 0)
 
     def call(*args, **kwargs):
-        if settings.key_deletions.get(service, 0) != before:
+        if settings.key_changes.get(service, 0) != before:
             raise TranslateError("key")
         try:
             return send(*args, **kwargs)
@@ -185,7 +185,7 @@ def make(settings, service: str = ""):
     def watched(send, *args, **kwargs):
         try:
             return send(*args, **kwargs)
-        except http.NoAnswer:
+        except ollama.http.NoAnswer:
             chooser.unanswered = True        # also when the next try is answered with an error, or does not go out
             raise
     if service == "ollama":

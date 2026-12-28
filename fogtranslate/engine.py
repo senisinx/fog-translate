@@ -13,7 +13,7 @@ from dataclasses import replace
 from datetime import datetime
 
 from . import field, geometry
-from .change import MIN_TEXT_PX, ChangeGate, differs, scroll_shift
+from .change import MIN_TEXT_PX, ChangeGate, differs, first_new_row, scroll_shift
 from .lines import ChatLine, Transcript
 from .translate import Result, TranslateError
 
@@ -507,8 +507,7 @@ class Engine:
             if len(self._backlog) > BACKLOG_MAX + SAVED_MAX:
                 n = min(range(SAVED_MAX + 1), key=lambda i: (self._seen[i], -i))
                 del self._backlog[n], self._seen[n]
-        shift = scroll_shift(self._ref, mask) if self._pending is not None and self._ref is not None else None
-        self._fresh = img.shape[0] - shift if shift is not None else 0       # the rows above are in the picture before, too
+        self._fresh = first_new_row(self._text, mask) if self._pending is not None else 0    # above: in the one before, too
         self._pending = self._whole = img
         self._seen_now = (sure, 1)
         self._ref = self._text = mask

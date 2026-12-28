@@ -701,7 +701,7 @@ class MainWindow(UpdateFlow, QWidget):
         self.target.setCurrentIndex(self.target.findData(s["target"]))
         self._filling = False
         self._service_ui()
-        if self.running and self.engine.asks_another_service():
+        if self.running and (self.engine.asks_another_service() or self._key_replaced()):
             self._start_worker()              # built again meanwhile (another language), so choosing it above changed nothing
         self.tabs.setCurrentIndex(0)
         self._refresh()
@@ -820,7 +820,13 @@ class MainWindow(UpdateFlow, QWidget):
     def _asks(self) -> tuple:
         """What a translator is made of. Another one starts anew: what waits is dropped, what is being asked is asked again."""
         s, service = self.settings, self.settings["service"]
-        return service, s[services.MODEL_SETTING[service]], s["target"], s.accepted(service)
+        return service, s[services.MODEL_SETTING[service]], s["target"], s.accepted(service), s.key_changes.get(service, 0)
+
+    def _key_replaced(self) -> bool:
+        """Another key was saved for the service that is translating (also by the assistant beside the window)."""
+        service = self.settings["service"]
+        return (self._asked is not None and self._asked[0] == service
+                and self._asked[-1] != self.settings.key_changes.get(service, 0))
 
     def _accept_changed(self, on: bool):
         """Only a click on the box confirms or takes back. The assistant beside the window has the same box."""
@@ -876,7 +882,7 @@ class MainWindow(UpdateFlow, QWidget):
         self.key.clear()
         self.key.setPlaceholderText(self._key_word(service))
         self._key_states()
-        if self.running:
+        if self.running and self._asks() != self._asked:
             self._start_worker()
         self._refresh()
 
@@ -1107,6 +1113,8 @@ class MainWindow(UpdateFlow, QWidget):
     def _pump(self):
         if single.asked():
             self.shown_again()
+        if self.running and self._key_replaced():
+            self._start_worker()
         while True:
             try:
                 kind, value = self.results.get_nowait()

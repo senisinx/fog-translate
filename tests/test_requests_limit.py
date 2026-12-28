@@ -90,6 +90,26 @@ def test_every_line_goes_out_when_a_picture_waits_already(jump):
                    for first in seen if 0 <= line - first < 12), line
 
 
+def low(first, rows=8):
+    """The same chat, but the area reaches further down than its lines."""
+    img = full(first).copy()
+    img[4 + 31 * rows:] = img[0:1]
+    return img
+
+
+@pytest.mark.parametrize("seen", [(0, 5, 9), (0, 5, 8), (0, 6, 9), (0, 5, 6, 9), (0, 3, 5, 8, 9, 12), (0, 1, 2, 3, 7, 8, 11)])
+def test_every_line_goes_out_when_there_is_room_below_the_chat(seen):
+    p = Play()
+    p.e._not_before = 60.0
+    for first in seen:
+        p.look(low(first), 4)
+    p.t = 61.0
+    assert p.look(low(seen[-1]), 2) == 1
+    for line in {first + k for first in seen for k in range(8)}:
+        assert any(shown_in(p.worker.sent[0], low(first), (4 + 31 * (line - first), 22 + 31 * (line - first)))
+                   for first in seen if 0 <= line - first < 8), line
+
+
 def test_lines_that_overlap_keep_no_picture_more():
     p = Play()
     p.e._not_before = 60.0
@@ -150,7 +170,7 @@ def test_the_real_start_knows_what_it_was_made_of(win, monkeypatch):
                                                                           join=lambda wait: None))
     _pick(win, "ollama")
     win._start_looper()
-    assert win._asked == win._asks() == ("ollama", "auto", win.settings["target"], True)
+    assert win._asked == win._asks() == ("ollama", "auto", win.settings["target"], True, 0)
 
 
 def test_reading_behind_another_window_ends_at_once():
