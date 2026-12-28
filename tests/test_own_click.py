@@ -119,6 +119,9 @@ def test_a_key_typed_in_the_window_is_the_one_of_the_service_it_shows(win, net, 
     win.key.setText(KEY % "claude")
     chooses(win, to)
     {"save": win._save_key, "start": win.toggle, "test": win.test_service, "models": win._load_models}[click]()
+    if click == "start":                             # the assistant comes first: nothing started, nothing taken
+        assert not win.running and win.key.text() == KEY % "claude" and not win.settings.has_key("claude")
+        win._save_key()
     for thread in threading.enumerate():
         if thread.name in ("test", "models"):
             thread.join(10)
@@ -148,6 +151,9 @@ def test_the_page_stays_the_one_of_the_marked_service(win, net, monkeypatch, to,
     assert win._shown_service == win.service.currentData() == "claude" and "Anthropic" in win.notice.text()
     win.key.setText(KEY % "claude")
     {"save": win._save_key, "start": win.toggle, "test": win.test_service, "models": win._load_models}[click]()
+    if click == "start":                             # the assistant comes first
+        assert not win.running and win.key.text() == KEY % "claude"
+        win._save_key()
     ends(win)
     assert win.settings.api_key("claude") == KEY % "claude" and win.settings.api_key(to) == kept
     assert ("POST", "claude") not in net.asked
@@ -461,7 +467,10 @@ def test_the_look_thread_asks_the_service_it_was_started_for(win, net, monkeypat
     win.wizard.back()
     win.wizard.radios[before].setChecked(True)
     win.wizard.next()
-    win.toggle()                                     # … and it is started again beside the assistant
+    win.toggle()
+    assert len(made) == 1                            # not beside the assistant
+    win.wizard.skip()
+    win.toggle()                                     # … and it is started again
     win.settings["service"] = after
     built = made[-1]()
     win.settings["service"] = before

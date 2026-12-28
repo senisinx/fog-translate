@@ -29,7 +29,7 @@ def clean_key(text: str) -> str:
 DEFAULTS = {
     "region": None,                  # [x, y, w, h] relative to the whole game window (client area)
     "chat_field": None,              # learnt places of the chat's entry line in this area (field.places) – numbers only
-    "region_space": "",              # "window" – a region saved before 0.7.1 (16:9 space, clipped) is dropped
+    "region_space": "window",        # what "region" is relative to; a file from before 0.7.1 does not say it (see _load)
     "target": "de",
     "service": services.DEFAULT,     # claude | gemini | openai | ollama
     "claude_model": models.AUTO,       # "auto", a family ("…-latest") or one certain model
@@ -102,6 +102,8 @@ class Settings:
         self.session_keys: dict[str, str] = {}      # keys kept only for this run (no DPAPI)
         self._in_file: dict = {}                    # setting → the stored text the file holds – see key_saved
         self.key_changes: dict[str, int] = {}       # service → how often its key was replaced or deleted in this run
+        self._from_env: set[str] = set()            # services: the stored key was unreadable, the environment's was used
+        self.went_out: dict[str, float] = {}        # service with ``SERVICE_GAP_S`` → when it last got a picture, from anyone
         self.withdrawn: set[str] = set()            # services whose confirmation was taken back in this run
         self._key_there: dict[str, tuple] = {}      # service → (stored text, env set, answer) – see has_key
         self.locked = False          # the file could not be read or kept: nothing is written over it in this run
@@ -139,9 +141,11 @@ class Settings:
                     self.values[k] = v
         if "seen_version" not in data:              # last used before 1.1; "chat_field" came with 1.0
             self.values["seen_version"] = "1.0" if "chat_field" in data else "0.16"
-        if self.values["region"] is not None and (self.values["region_space"] != "window"
+        # before 0.7.1 the area was relative to 16:9 and clipped, and the file does not say what it is relative to: mark again.
+        # "" is what the versions up to 1.0 wrote after a start without a file: marked in the whole window
+        if self.values["region"] is not None and (data.get("region_space") not in ("window", "")
                                                   or not geometry.valid_region(self.values["region"])):
-            self.values["region"] = None            # also: marked before 0.7.1 → mark again
+            self.values["region"] = None
         self.values["region_space"] = "window"
         if self.values["overlay_spot"] is not None and not geometry.valid_region(self.values["overlay_spot"]):
             self.values["overlay_spot"] = None
@@ -172,6 +176,9 @@ class Settings:
             self.values["font_px"] = DEFAULTS["font_px"]
         if not 3 <= float(self.values["show_s"]) <= 600:
             self.values["show_s"] = DEFAULTS["show_s"]
+        for name, kind in (("requests", int), ("spent", float)):       # one that is no number: only that one is left out
+            self.values[name] = {k: kind(v) for k, v in self.values[name].items()
+                                 if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 1e9}
         if not 10 <= int(self.values["daily_cap"]) <= 5000:
             self.values["daily_cap"] = DEFAULTS["daily_cap"]
         if not 1 <= int(self.values["ollama_port"]) <= 65535:
@@ -227,8 +234,12 @@ class Settings:
         setting = services.KEY_SETTING.get(service)
         if setting is None:
             return ""
-        return (self.session_keys.get(service) or clean_key(secret.unprotect(self.values[setting]))
-                or clean_key(os.environ.get(self.ENV_KEYS[service], "")))
+        key = self.session_keys.get(service) or clean_key(secret.unprotect(self.values[setting]))
+        if key:
+            return key
+        if self.values[setting]:
+            self._from_env.add(service)
+        return clean_key(os.environ.get(self.ENV_KEYS[service], ""))
 
     def has_key(self, service: str) -> bool:
         """Whether ``api_key(service)`` would give a key – without decrypting it each time (0.12: the window asked
@@ -271,7 +282,8 @@ class Settings:
         key = clean_key(key)
         stored = self.values[setting]        # one that cannot be read now is another one, whatever the environment holds
         before = self.session_keys.get(service) or (clean_key(secret.unprotect(stored)) if stored else self.api_key(service))
-        another = key != before or bool(stored and not before)
+        another = key != before or bool(stored and not before) or service in self._from_env
+        self._from_env.discard(service)
         try:
             self._key_there.pop(service, None)
             self.values[setting] = secret.protect(key)

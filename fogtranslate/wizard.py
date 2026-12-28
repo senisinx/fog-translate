@@ -48,7 +48,7 @@ def wanted(settings) -> bool:
 
 
 class SetupWizard(QWidget):
-    def __init__(self, settings, done=None, make=None, relang=None, engine=None):
+    def __init__(self, settings, done=None, make=None, relang=None, engine=None, late=None):
         super().__init__(None, Qt.WindowType.Window)
         self.setWindowTitle(tr("Fog Translate – setup"))
         self.settings = settings
@@ -57,7 +57,8 @@ class SetupWizard(QWidget):
         self._make = make                             # injectable for tests
         self._finished = False
         self._engine = engine or Engine(settings, None)      # the daily limit is one with that of the main window
-        self._open: set = set()                       # tests sent, not counted yet
+        self._open: dict = {}                         # tests sent, not counted yet → the service
+        self._late = late                             # the window counts what is still open here when this one is closed
         self._results: queue.Queue = queue.Queue()
         self._looks: queue.Queue = queue.Queue()      # what was found out about Ollama
         self._looking = None                          # the look under way; an older one says nothing any more
@@ -426,29 +427,35 @@ class SetupWizard(QWidget):
             return
         self._finished = True
         self._timer.stop()
-        self.count_the_rest()
+        self._leave_tests()
         self.settings["setup_done"] = True
         self.settings.save()
         self.close()
         self._done()
 
-    def count_the_rest(self):
+    def _leave_tests(self):
         """Closed before the answer to the test came, or before it was looked at: it counts all the same, once."""
+        if self._late is None:
+            self.count_the_rest()
+        else:
+            self._late.update(dict.fromkeys(self._open, self._results))
+            self._open.clear()
+
+    def count_the_rest(self):
+        """… and at the end of the program it does not wait for the answer."""
         while True:
             try:
                 self._tested(*self._results.get_nowait())
             except queue.Empty:
                 break
-        for test in self._open:
-            services.count_test(self.settings, None)
-            self._engine.give_back(test)
-        self._open.clear()
+        while self._open:
+            services.settle_test(self.settings, self._engine, self._open.popitem()[0])
 
     def closeEvent(self, event):
         if not self._finished:                         # closed with ×: like "Skip setup"
             self._finished = True
             self._timer.stop()
-            self.count_the_rest()
+            self._leave_tests()
             self.settings["setup_done"] = True
             self.settings.save()
             self._done()
@@ -464,7 +471,7 @@ class SetupWizard(QWidget):
             self.result.setText(tr(STATUS["cap"]))
             return
         self.test_btn.setEnabled(False)
-        self._open.add(test)
+        self._open[test] = self.service()
         self.result.setText(tr("Testing …"))
         settings, make, service, put = self.settings, self._make, self.service(), self._results.put
         try:
@@ -487,13 +494,14 @@ class SetupWizard(QWidget):
             return
 
     def _tested(self, test, outcome):
-        if test in self._open:                         # else ``count_the_rest`` has counted it
-            self._open.remove(test)
-            services.count_test(self.settings, outcome)
-            self._engine.give_back(test, outcome)
+        of = self._open.pop(test, None)
+        if of is not None:                             # else ``count_the_rest`` has counted it
+            services.settle_test(self.settings, self._engine, test, outcome)
         if not self._open and self._looking is None:
             self._timer.stop()
-        if getattr(outcome, "kind", "") == "changed":  # another service was chosen meanwhile: nothing to say about this one
+        if of is not None and of != self.service():    # another service was chosen meanwhile: nothing to say about this one
+            pass
+        elif getattr(outcome, "kind", "") == "changed":
             self.result.setText("")
         elif isinstance(outcome, translate.TranslateError):
             self.result.setText("<b>%s</b>" % (tr("Test failed: %s")

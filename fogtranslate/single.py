@@ -17,6 +17,7 @@ ASFW_ANY = 0xFFFFFFFF                  # the copy just clicked lets the running 
 
 _event = None
 _lock = None                           # the open file
+shown = False                          # the copy that runs already was asked to show its window
 let_go = False                         # after ``release``: the settings are the next copy's (``Settings.save``)
 LOCK_WAIT_S = 2.0                      # Windows may take the lock of a copy that has just ended back a little later
 
@@ -82,7 +83,8 @@ def claim(name: str = "", show: bool = True, sure: bool = False) -> bool:
 
 
 def _claim_name(name: str, show: bool) -> bool:
-    global _event
+    global _event, shown
+    shown = False
     if sys.platform != "win32" or _event is not None:
         return True
     import ctypes
@@ -96,6 +98,7 @@ def _claim_name(name: str, show: bool) -> bool:
     if show:
         ctypes.WinDLL("user32").AllowSetForegroundWindow(ctypes.c_uint32(ASFW_ANY))
         k32.SetEvent(handle)
+        shown = True
     k32.CloseHandle(handle)
     return False
 

@@ -64,6 +64,9 @@ def _translate_picture(path: str, service: str) -> int:
         if services.at_cap(s):
             print("The daily limit is reached, so nothing is sent.")
             return 1
+        if not s.save():
+            print("The settings cannot be saved, so the request could not be counted: nothing is sent.")
+            return 1
         outcome = None                       # stays so when it is broken off: it may have been charged, so it counts
         s["service"] = service
         try:
@@ -72,7 +75,8 @@ def _translate_picture(path: str, service: str) -> int:
             outcome = e
         finally:
             s["service"] = chosen            # only for this picture
-            services.count_test(s, outcome)
+            if not services.count_test(s, outcome):
+                print("This request could not be counted: the settings were not saved.")
     finally:
         single.release()
     if isinstance(outcome, TranslateError):

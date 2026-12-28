@@ -1,6 +1,7 @@
 """The translation services the user can choose, and building the chosen one from the settings."""
 from __future__ import annotations
 
+import threading
 import time
 
 from . import claude, gemini, i18n, models, ollama, openai
@@ -16,6 +17,7 @@ SERVICES = {                     # id → (label, sends to the internet)
     "ollama": (N_("Ollama (local, offline)"), False),
 }
 DEFAULT = "claude"
+_SENDING = threading.Lock()
 KEY_SETTING = {"claude": "claude_key", "gemini": "gemini_key", "openai": "openai_key"}
 MODEL_SETTING = {"claude": "claude_model", "gemini": "gemini_model", "openai": "openai_model",
                  "ollama": "ollama_model"}
@@ -116,6 +118,27 @@ def _only_while_confirmed(settings, service: str, send):
     return call
 
 
+def _only_here(port: int, send):
+    """``send`` to a model of Ollama that is on this PC, also when its name was typed by hand. Each is looked for until it was
+    found once: a list that fails later must not keep a picture back."""
+    here = set()
+
+    def call(method, url, headers, body, *args):
+        if body["model"] not in here:
+            ollama.only_here(body["model"], port, lambda *a: ollama.http.request(*a))
+            here.add(body["model"])
+        return send(method, url, headers, body, *args)
+    return call
+
+
+class _NotYet(Exception):
+    """Its turn comes in ``rest`` seconds."""
+
+    def __init__(self, rest: float):
+        super().__init__()
+        self.rest = rest
+
+
 def model_choices(service: str) -> list[tuple[str, str]]:
     """(id, label) always offered in the model list; the window adds what ``list_models`` finds."""
     rest = ([(m, ollama_label(m)) for m in ollama.SUGGESTED] if service == "ollama"
@@ -176,13 +199,17 @@ def valid_model(service: str, model: str) -> bool:
 def make(settings, service: str = ""):
     """The translator for the chosen service (raises TranslateError("key") without a key); it finds its model
     itself, the same way for every service (``models.Chooser``). ``service``: the one chosen at the click – a thread
-    begins later, and another one may be chosen by then."""
+    begins later, and another one may be chosen by then. A translation keeps its distance (``SERVICE_GAP_S``) also from what
+    others sent meanwhile: it waits here, in its thread, with everything it has to show. A test (``Chooser.test``) goes out at
+    once."""
     service = service or settings["service"]
     model = settings[MODEL_SETTING[service]]
     target = settings["target"]
     module = MODULES[service]
 
-    def watched(send, *args, **kwargs):
+    def watched(send, *args, **kwargs):      # the last step before it goes out
+        if chooser.stopped.is_set():
+            raise TranslateError("changed")  # never sent, so never counted
         try:
             return send(*args, **kwargs)
         except ollama.http.NoAnswer:
@@ -190,19 +217,37 @@ def make(settings, service: str = ""):
             raise
     if service == "ollama":
         port = int(settings["ollama_port"])
-        post = _only_while_chosen(settings, service, lambda *a, **kw: watched(ollama.http.request, *a, **kw))
+        post = _only_here(port, _only_while_chosen(settings, service, lambda *a, **kw: watched(ollama.http.request, *a, **kw)))
         chooser = models.Chooser(model, lambda m: ollama.Translator(m, target, port, post), lambda: ollama.available(port),
                                  ollama.rank, ollama.offline, ollama.STAND_IN)
         return chooser
     _confirmed(settings, service)
 
-    def noted(*args, **kwargs):              # the last step before it goes out
-        if service in SERVICE_GAP_S:
-            chooser.sent_at = time.monotonic()
+    def noted(*args, **kwargs):
+        if service in SERVICE_GAP_S and not chooser.stopped.is_set():
+            with _SENDING:                   # one after the other: the second sees when the first went out
+                now = time.monotonic()
+                rest = settings.went_out.get(service, -1e9) + SERVICE_GAP_S[service] - now
+                if chooser.first and not chooser.test and rest > 0:
+                    raise _NotYet(rest)      # a test, or another translator, was faster
+                chooser.first, chooser.sent_at, settings.went_out[service] = False, now, now
         return watched(module.POST, *args, **kwargs)
+
+    def in_turn(send):
+        """After the wait everything is looked at again: the area, service, confirmation, key, "Stop" (that also ends the
+        wait)."""
+        def call(*args, **kwargs):
+            while True:
+                try:
+                    return send(*args, **kwargs)
+                except _NotYet as e:
+                    chooser.stopped.wait(e.rest)
+                    if settings["region"] is not chooser.pictured:       # marked again (``Engine.new_area``): not this picture
+                        raise TranslateError("changed") from None
+        return call
     get, post = (_only_while_kept(settings, service, send)       # before the key is read
                  for send in (module.GET, noted))
-    post = _only_while_confirmed(settings, service, _only_while_chosen(settings, service, post))
+    post = in_turn(_only_while_confirmed(settings, service, _only_while_chosen(settings, service, post)))
     if service in CONFIRMED_AS:
         get = _only_while_confirmed(settings, service, get)
     key = settings.api_key(service)
@@ -211,6 +256,7 @@ def make(settings, service: str = ""):
     chooser = models.Chooser(model, lambda m: module.Translator(key, m, target, post=post),
                              lambda: module.available(key, get), module.rank, module.offline, module.STAND_IN,
                              none_left=getattr(module, "NONE_LEFT", "model"))
+    chooser.area = lambda: settings["region"]
     return chooser
 
 
@@ -220,7 +266,9 @@ def _make_for_test(settings, service: str):
         raise TranslateError("changed")
     if not settings.accepted(service):
         raise TranslateError("notice")
-    return make(settings, service)
+    translator = make(settings, service)
+    translator.test = True
+    return translator
 
 
 def test_request(settings, make_translator=None, service: str = ""):
@@ -241,21 +289,30 @@ def test_request(settings, make_translator=None, service: str = ""):
     except Exception as e:
         logging.getLogger(__name__).error("Test failed: %s", where(e))
         outcome = translate.TranslateError("other", type(e).__name__)
+        outcome.unanswered = getattr(translator, "unanswered", False)
     outcome.sent_at = getattr(translator, "sent_at", -1e9)       # the next translation keeps its distance (``SERVICE_GAP_S``)
     return outcome
 
 
-def count_test(settings, outcome, now=None) -> None:
+def count_test(settings, outcome, now=None) -> bool:
     """A test is a request (CLAUDE.md): counted like one – an answer with its cost, and an error the service
     charged for (``engine.BILLED_ERRORS``) or may have charged for (``unanswered``) – and saved. ``outcome``
     None: the window closes before the answer came; nobody will tell whether it was charged, so it counts, without a
-    cost."""
+    cost. False: counted, but not saved."""
     from datetime import datetime
     if isinstance(outcome, TranslateError) and outcome.kind not in BILLED_ERRORS and not outcome.unanswered:
-        return
+        return True
     now = now or datetime.now()
     settings.count_request(now.strftime("%Y-%m-%d"), now.strftime("%Y-%m"), outcome.cost_usd if outcome else 0.0)
-    settings.save()
+    return settings.save()
+
+
+def settle_test(settings, engine, test, outcome=None) -> None:
+    """Count a test and give its place back – in this order: nothing slips below the limit in between."""
+    try:
+        count_test(settings, outcome)
+    finally:
+        engine.give_back(test, outcome)
 
 
 def at_cap(settings, under_way: int = 0) -> bool:
