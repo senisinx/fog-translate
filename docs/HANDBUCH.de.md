@@ -116,6 +116,11 @@ Zeile liegt, lernt es beim ersten gelesenen Chat; bis dahin arbeitet es wie zuvo
 nichts. Der Rahmen sollte deshalb die Zeile „Enter text…“ mit einschließen. Gespeichert werden nur vier Zahlen je Ort,
 nie ein Bild. Nach „Chat-Bereich markieren“ oder bei anderer Fenstergröße lernt es neu.
 
+Seit 1.1 vergisst neues Markieren die gelernten Orte immer, auch bei gleichem Rahmen. Und Schrift, die einige
+Sekunden still steht, geht auch ohne Zeile hinaus, solange keine Runde läuft (erkennbar auf Monitoren breiter als
+16:9) – höchstens alle 30 Sekunden. Vorher konnten Nachrichten minutenlang warten, wenn die Eingabezeile knapp am
+Rand des Rahmens lag. Lass beim Markieren unter der Eingabezeile etwas Platz.
+
 ## Installieren
 
 **Einfach:** Unter [Releases](https://github.com/senisinx/fog-translate/releases/latest) die Datei
