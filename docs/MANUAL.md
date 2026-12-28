@@ -125,7 +125,9 @@ the chosen language (translations for convenience; the English text in `LICENSE`
    than the longest line), **Save** – it then starts by itself (otherwise **Start**).
 
 Test without the game: `.venv\Scripts\python -m fogtranslate --test chat.png [--service gemini]` translates one
-picture once. Keys can also come from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY`.
+picture once. The rules
+are those of "Test service": the notice must be confirmed in the program, the test counts towards the daily limit, and
+Fog Translate must not be running. Keys can also come from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY`.
 
 **Which state you get:** a **release** is a finished version with setup and checksum – the right one for almost
 everybody. It is only made by hand, from `main`, and only when the tests of exactly that state have passed. The branch
