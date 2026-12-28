@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, 
 
 from . import i18n, models, ollama, services, theme, translate
 from .config import clean_key
+from .engine import Engine
 from .errlog import where
 from .i18n import N_, tr
 from .statusview import STATUS
@@ -47,7 +48,7 @@ def wanted(settings) -> bool:
 
 
 class SetupWizard(QWidget):
-    def __init__(self, settings, done=None, make=None, relang=None, under_way=lambda: 0):
+    def __init__(self, settings, done=None, make=None, relang=None, engine=None):
         super().__init__(None, Qt.WindowType.Window)
         self.setWindowTitle(tr("Fog Translate – setup"))
         self.settings = settings
@@ -55,7 +56,7 @@ class SetupWizard(QWidget):
         self._relang = relang or (lambda: None)       # the language was changed here: the main window follows
         self._make = make                             # injectable for tests
         self._finished = False
-        self._under_way = under_way                   # requests of the main window that are not counted yet
+        self._engine = engine or Engine(settings, None)      # the daily limit is one with that of the main window
         self._open: set = set()                       # tests sent, not counted yet
         self._results: queue.Queue = queue.Queue()
         self._looks: queue.Queue = queue.Queue()      # what was found out about Ollama
@@ -438,8 +439,9 @@ class SetupWizard(QWidget):
                 self._tested(*self._results.get_nowait())
             except queue.Empty:
                 break
-        for _ in self._open:
+        for test in self._open:
             services.count_test(self.settings, None)
+            self._engine.give_back(test)
         self._open.clear()
 
     def closeEvent(self, event):
@@ -457,11 +459,11 @@ class SetupWizard(QWidget):
         if not self._store():
             self.result.setText(tr("Please paste an API key first."))
             return
-        if services.at_cap(self.settings, len(self._open) + self._under_way()):
+        test = self._engine.take_place(self.service())
+        if test is None:
             self.result.setText(tr(STATUS["cap"]))
             return
         self.test_btn.setEnabled(False)
-        test = object()
         self._open.add(test)
         self.result.setText(tr("Testing …"))
         settings, make, service, put = self.settings, self._make, self.service(), self._results.put
@@ -488,6 +490,7 @@ class SetupWizard(QWidget):
         if test in self._open:                         # else ``count_the_rest`` has counted it
             self._open.remove(test)
             services.count_test(self.settings, outcome)
+            self._engine.give_back(test, outcome)
         if not self._open and self._looking is None:
             self._timer.stop()
         if getattr(outcome, "kind", "") == "changed":  # another service was chosen meanwhile: nothing to say about this one

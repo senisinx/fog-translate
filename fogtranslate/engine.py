@@ -90,9 +90,11 @@ class Engine:
         self._waits = False          # the answer of the last request to this worker is not handled yet
         self._stale = False          # … and that request was about the area marked before
         self._size = None            # shape of the last picture of the area, size of the game window
+        self._window = None          # the game's window at the last look: another one is another session
         self._open = 0               # requests sent, answer not yet counted (counted in the window's thread)
         self._asked_by: list = []    # … the worker of each (it has one request at a time)
         self._counted = 0            # … counted before their answer came (``count_open``)
+        self._places: dict = {}      # tests of a service not counted yet → which service (``take_place``)
         self.last_counts = {}       # numbers of the last answer, for the log (never text)
         self.last_seconds = 0.0     # how long the last answer took
         self.last_sent = None        # the last picture sent (in memory only) – "Letzten Ausschnitt zeigen"
@@ -138,11 +140,13 @@ class Engine:
             self._chat_gone()
             return
         if game is None or game.minimized or min(game.client[2:]) <= 0:
-            self.status = "no_game"
-            self.gate.reset()
-            self._ref = None
+            self.status = "no_game"          # what was read and what waits stays: the window mostly comes back as it was
             self._chat_gone()
             return
+        window = getattr(game, "hwnd", None)
+        if self._window not in (None, window):
+            self._forget()                   # started again: the chat of the session before is over
+        self._window = window
         box = self.region_on_screen(game)
         if not in_front and not self.settings["read_background"]:
             self.status = "background"
@@ -225,9 +229,9 @@ class Engine:
         self._try_send()
 
     def _loses(self, mask) -> bool:
-        """Whether a line not sent yet has left the area since the first picture that waits. (The later ones overlap,
-        ``KEEP_AT``; what waits for its second look was sent before.)"""
-        return not self._backlog and not self._second and (scroll_shift(self._text, mask) or 0) > self._fresh
+        """Whether a line that is in no other picture has left the area since the newest one that waits was kept. (What
+        waits for its second look was sent before.)"""
+        return not self._second and (scroll_shift(self._ref, mask) or 0) > self._fresh
 
     def _still_in(self, mask) -> bool:
         """Whether the text an answer found no message in is (partly) in this one too."""
@@ -383,8 +387,25 @@ class Engine:
 
     @_locked
     def open_requests(self) -> int:
-        """Requests sent whose answer is not counted yet."""
-        return self._open
+        """Requests and tests sent that are not counted yet."""
+        return self._open + len(self._places)
+
+    @_locked
+    def take_place(self, service: str):
+        """A test of ``service`` wants to go out: its place below the daily limit until ``give_back``, None without one.
+        The window and the assistant ask here, so that together with the translation nobody goes beyond the limit."""
+        day = self.now().strftime("%Y-%m-%d")
+        if self.settings.requests_today(day) + self.open_requests() >= int(self.settings["daily_cap"]):
+            return None
+        place = object()
+        self._places[place] = service
+        return place
+
+    @_locked
+    def give_back(self, place, outcome=None):
+        """That test is counted, or cost nothing. ``SERVICE_GAP_S`` holds after it as after a translation."""
+        self._places.pop(place, None)
+        self._sent_at = max(self._sent_at, getattr(outcome, "sent_at", -1e9))
 
     @_locked
     def count_open(self):
@@ -427,7 +448,10 @@ class Engine:
         """The daily limit was raised above today's count: go on and read the chat again."""
         if self.status == "cap":
             self.status = "watching"
+        if self._capped:                     # also while the chat is covered or the game away: something was not sent
+            self._capped = ""
             self.gate.reset()
+            self._ref = None
 
     @_locked
     def install(self, worker, stopped) -> bool:
@@ -480,6 +504,8 @@ class Engine:
             if len(self._backlog) > BACKLOG_MAX + SAVED_MAX:
                 n = min(range(SAVED_MAX + 1), key=lambda i: (self._seen[i], -i))
                 del self._backlog[n], self._seen[n]
+        shift = scroll_shift(self._ref, mask) if self._pending is not None and self._ref is not None else None
+        self._fresh = img.shape[0] - shift if shift is not None else 0       # the rows above are in the picture before, too
         self._pending = self._whole = img
         self._seen_now = (sure, 1)
         self._ref = self._text = mask
@@ -504,6 +530,7 @@ class Engine:
             return False                     # the user has just chosen another one: nothing more to the one before
         gap = SERVICE_GAP_S.get(self._service, 0.0)
         soon = t - self._last_request < max(float(self.settings["min_gap_s"]), gap) or t - self._sent_at < gap
+        soon = soon or (gap > 0 and self._service in self._places.values())      # a test of it is out: when is not known yet
         paused = t < self._not_before and not (hurry and self._empty_at is not None)
         return not (self._waits or self.worker.busy or soon or paused)
 
@@ -515,7 +542,7 @@ class Engine:
             return
         day = self.now().strftime("%Y-%m-%d")
         used, cap = self.settings.requests_today(day), int(self.settings["daily_cap"])
-        if used + self._open >= cap:
+        if used + self.open_requests() >= cap:
             self.status = "cap"
             if used >= cap:                  # else the last one is still open: if it costs nothing, this one goes
                 self._capped = day
@@ -527,6 +554,7 @@ class Engine:
         if self.worker.submit(picture):
             self._open += 1
             self._asked_by.append(self.worker)
+            self.worker.asks = self._service
             self._waits = True
             self.gate.went_out(self._text)
             self.last_sent = picture
@@ -547,7 +575,8 @@ class Engine:
     @_locked
     def answer(self, outcome) -> bool:
         """A finished request (in the Qt thread). True when the transcript changed. Every answer is counted; one from the
-        worker before does nothing else, and one about the area before only makes the program wait after an error."""
+        worker before does nothing else (a reached limit is kept for its service), and one about the area before only
+        makes the program wait after an error."""
         n = self.now()
         worker = getattr(outcome, "worker", self.worker)
         early = self._counted > 0 and worker not in self._asked_by       # this very request was counted before (``count_open``)
@@ -567,6 +596,9 @@ class Engine:
             self.settings.count_request(n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), outcome.cost_usd)
         self.last_counts = {}
         if not current:
+            of = getattr(worker, "asks", self._service)
+            if failed and outcome.kind in ("quota", "credit"):         # for when that service is chosen again
+                self._pauses[of] = max(self._pauses.get(of, -1e9), self.clock() + QUOTA_WAIT_S)
             return False
         if stale and billed:
             self.status, self.error = "watching", ""

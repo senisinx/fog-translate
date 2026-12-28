@@ -58,6 +58,7 @@ class MainWindow(UpdateFlow, QWidget):
         self._listed: dict[str, list] = {}             # service → (id, name) it offered when last asked
         self.running = False
         self.looper: Looper | None = None
+        self._asked = None                             # what the running translator was made of (``_asks``)
         self.game = None
         self.overlay = TranslationOverlay(settings["font_px"])
         self.overlay.hide_in_captures = bool(settings["hide_in_captures"])
@@ -600,11 +601,11 @@ class MainWindow(UpdateFlow, QWidget):
         if step in ("notice", "key"):                  # the test needs no chat area
             self._guide(step)
             return
-        if services.at_cap(self.settings, self._under_way()):
+        test = self.engine.take_place(service)
+        if test is None:
             self._say(tr(STATUS["cap"]))
             return
         self.test_btn.setEnabled(False)
-        test = object()
         self._tests_open.add(test)
         self._say(tr("Testing %s …") % tr(services.SERVICES[service][0]), 120)
         settings, put = self.settings, self.results.put
@@ -615,14 +616,12 @@ class MainWindow(UpdateFlow, QWidget):
         except Exception as e:                         # not sent, so not counted; the button works again
             put(("test", (test, translate.TranslateError("other", type(e).__name__))))
 
-    def _under_way(self) -> int:
-        return self.engine.open_requests() + len(self._tests_open)
-
     def _tested(self, test, outcome):
         self.test_btn.setEnabled(True)
         if test in self._tests_open:                   # else ``_count_the_rest`` has counted it
             self._tests_open.remove(test)
             services.count_test(self.settings, outcome)
+            self.engine.give_back(test, outcome)       # counted first: nothing slips below the limit in between
         if getattr(outcome, "kind", "") == "changed":  # another service was chosen meanwhile: nothing to say about this one
             self._test_until = 0
             return
@@ -688,7 +687,7 @@ class MainWindow(UpdateFlow, QWidget):
         from .wizard import SetupWizard
         if self.running:
             self.toggle()
-        self.wizard = SetupWizard(self.settings, self._setup_done, relang=self.rebuild, under_way=self._under_way)
+        self.wizard = SetupWizard(self.settings, self._setup_done, relang=self.rebuild, engine=self.engine)
         self.wizard.show()
         self.wizard.raise_()
         self.wizard.activateWindow()
@@ -814,9 +813,14 @@ class MainWindow(UpdateFlow, QWidget):
         self.overlay.hide_in_captures = s["hide_in_captures"]
         s.save()
         self._confirmed_now()
-        if self.running:
+        if self.running and self._asks() != self._asked:   # what only the window shows is read at every look
             self._start_worker()
         self._refresh()
+
+    def _asks(self) -> tuple:
+        """What a translator is made of. Another one starts anew: what waits is dropped, what is being asked is asked again."""
+        s, service = self.settings, self.settings["service"]
+        return service, s[services.MODEL_SETTING[service]], s["target"], s.accepted(service)
 
     def _accept_changed(self, on: bool):
         """Only a click on the box confirms or takes back. The assistant beside the window has the same box."""
@@ -1046,6 +1050,7 @@ class MainWindow(UpdateFlow, QWidget):
         self._stop_looper()                      # first: a look thread still starting may set its worker until it is stopped
         self.engine.starting(NoWorker())         # … and this takes back what it set before
         settings, service = self.settings, self.settings["service"]
+        self._asked = self._asks()
         game = window.find_game()
         log.info("Start: service %s, scale %.2f, game window %s, chat area %s", service, qtgeom.ratio(),
                  game.client if game else None, self.engine.region_on_screen(game))
@@ -1249,8 +1254,9 @@ class MainWindow(UpdateFlow, QWidget):
             elif kind == "test":
                 self._tested(*value)
         self.engine.count_open()
-        for _ in self._tests_open:
+        for test in self._tests_open:
             services.count_test(self.settings, None)
+            self.engine.give_back(test)
         self._tests_open.clear()
         if self.wizard is not None:
             self.wizard.count_the_rest()

@@ -221,18 +221,19 @@ def test_request(settings, make_translator=None, service: str = ""):
     test was clicked for."""
     import logging
     from . import translate
-    t0 = time.monotonic()
+    t0, translator = time.monotonic(), None
     try:
         translator = (make_translator(settings) if make_translator
                       else _make_for_test(settings, service or settings["service"]))
-        result = translator.request(translate.sample_picture())
-        result.seconds = time.monotonic() - t0
-        return result
+        outcome = translator.request(translate.sample_picture())
+        outcome.seconds = time.monotonic() - t0
     except translate.TranslateError as e:
-        return e
+        outcome = e
     except Exception as e:
         logging.getLogger(__name__).error("Test failed: %s", where(e))
-        return translate.TranslateError("other", type(e).__name__)
+        outcome = translate.TranslateError("other", type(e).__name__)
+    outcome.sent_at = getattr(translator, "sent_at", -1e9)       # the next translation keeps its distance (``SERVICE_GAP_S``)
+    return outcome
 
 
 def count_test(settings, outcome, now=None) -> None:
