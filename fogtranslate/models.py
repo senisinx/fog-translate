@@ -54,6 +54,7 @@ class Chooser:
         self._resting: dict[str, float] = {}                 # overloaded model → when it may be asked again
         self.test = False                                    # of "Test service": it does not wait for others (``services.make``)
         self.stopped = threading.Event()                     # set: no picture goes out any more (``Looper``: "Stop")
+        self.area = lambda: None                             # the chat area the pictures are of (``services.make``)
         self.unanswered = False                              # no answer came to a picture of this request (``services.make``)
 
     def _candidates(self) -> list[tuple[str, str]]:
@@ -77,6 +78,7 @@ class Chooser:
 
     def request(self, img) -> Result:
         self.unanswered, self.first = False, True            # ``first``: nothing of this request went out yet
+        self.pictured = self.area()
         try:
             return self._request(img)
         except TranslateError as e:

@@ -103,6 +103,40 @@ def test_everything_is_looked_at_again_after_the_wait(google, what, kind):
     assert e.kind == kind and google.posts == [102.0] and not e.unanswered
 
 
+@pytest.mark.parametrize("when", ["waiting", "searching"])
+@pytest.mark.parametrize("area", [[0.1, 0.6, 0.1, 0.1], AREA], ids=["smaller", "the same"])
+def test_a_picture_of_the_area_before_stays_here_after_the_wait(google, when, area):
+    """The whole way: marked again while its turn is not yet there. The new area is read as ever."""
+    p = Play()
+    p.e.settings = google.s
+    p.s, google.s["region"] = google.s, AREA
+    google.made.stopped = google
+    p.worker.translator = google.made
+    a_test_meanwhile(google)
+    test = google.during
+    if when == "searching":
+        google.during = lambda: (test(), p.e.new_area(area))
+    else:
+        google.waiting = lambda: p.e.new_area(area)
+    p.e._waits, p.e._open = True, 1                  # this request
+    e = google.translate()
+    assert google.posts == [102.0] and e.kind == "changed" and not e.unanswered
+    pause = p.e._not_before
+    p.e.answer(e)
+    assert p.e.open_requests() == 0 and sum(google.s["requests"].values()) == 0
+    assert p.e._not_before == pause and p.e.error == "" and google.s["region"] == area
+    n = google.t = google.t + 100
+    google.translate()                               # a picture of the new area
+    assert google.posts[1] == n
+
+
+def test_a_picture_that_does_not_wait_goes_out_as_ever(google):
+    google.s["region"] = AREA
+    google.during = lambda: google.s.__setitem__("region", list(AREA))
+    google.translate()
+    assert google.posts[0] == 100.0
+
+
 def test_a_stop_ends_the_wait_at_once(monkeypatch):
     """With the real clock: the wait is for hours."""
     s = oc.ready(Settings(), "gemini")
@@ -226,10 +260,11 @@ AWAY = [{"name": "gpt-oss:120b-cloud"}, {"name": "kimi:cloud"}, {"name": "rename
 @pytest.fixture
 def pc(monkeypatch):
     """Ollama as a dummy: ``sent`` = the models that got a picture."""
-    x = SimpleNamespace(sent=[], tags=(200, {"models": HERE + AWAY}))
+    x = SimpleNamespace(sent=[], asked=0, tags=(200, {"models": HERE + AWAY}))
 
     def request(method, url, headers, body, timeout):
         if url.endswith("/api/tags"):
+            x.asked += 1
             if isinstance(x.tags, Exception):
                 raise x.tags
             return x.tags
@@ -272,12 +307,44 @@ def test_nothing_goes_out_when_ollama_does_not_say_what_is_here(pc, tags):
     assert pc.ask("gemma3:4b").kind == "server" and pc.sent == []
 
 
-def test_a_model_that_was_replaced_meanwhile_gets_no_further_picture(pc):
+def made_for(model):
     s = Settings()
-    s["service"], s["ollama_model"] = "ollama", "gemma3:4b"
-    made = services.make(s)
+    s["service"], s["ollama_model"] = "ollama", model
+    return services.make(s)
+
+
+def test_a_model_is_looked_for_once_and_not_before_every_picture(pc):
+    made = made_for("gemma3:4b")
     assert isinstance(made.request(PICTURE), Result)
-    pc.tags = 200, {"models": [{"name": "gemma3:4b", "remote_host": "https://x"}]}
-    with pytest.raises(TranslateError) as e:
-        made.request(PICTURE)
-    assert e.value.kind == "model" and pc.sent == ["gemma3:4b"]
+    pc.tags = http.NetError("x")                     # the list alone fails: the pictures do not need it any more
+    assert isinstance(made.request(PICTURE), Result) and isinstance(made.request(PICTURE), Result)
+    assert pc.sent == ["gemma3:4b"] * 3 and pc.asked == 1
+    assert pc.ask("gemma3:4b").kind == "server"      # another translator looks for itself
+    assert pc.sent == ["gemma3:4b"] * 3
+
+
+@pytest.mark.parametrize("model,looks", [("kimi:cloud", 0), ("renamed", 3), ("nobody:7b", 3)])
+def test_a_refused_model_is_refused_before_every_picture(pc, model, looks):
+    made = made_for(model)
+    for _ in range(3):
+        with pytest.raises(TranslateError) as e:
+            made.request(PICTURE)
+        assert e.value.kind == "model"
+    assert pc.sent == [] and pc.asked == looks
+
+
+def test_a_look_that_failed_does_not_count(pc):
+    made, tags = made_for("renamed"), pc.tags
+    for answer, kind in ((http.NetError("x"), "server"), ((500, {}), "server"), (tags, "model")):
+        pc.tags = answer
+        with pytest.raises(TranslateError) as e:
+            made.request(PICTURE)
+        assert e.value.kind == kind and pc.sent == []
+
+
+def test_each_model_is_looked_for_itself(pc):
+    made = made_for("gemma3:4b")
+    assert isinstance(made.request(PICTURE), Result)
+    with pytest.raises(TranslateError):
+        made._build("renamed").request(PICTURE)
+    assert pc.sent == ["gemma3:4b"]

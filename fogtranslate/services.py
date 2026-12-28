@@ -119,9 +119,14 @@ def _only_while_confirmed(settings, service: str, send):
 
 
 def _only_here(port: int, send):
-    """``send`` to a model of Ollama that is on this PC, also when its name was typed by hand."""
+    """``send`` to a model of Ollama that is on this PC, also when its name was typed by hand. Each is looked for until it was
+    found once: a list that fails later must not keep a picture back."""
+    here = set()
+
     def call(method, url, headers, body, *args):
-        ollama.only_here(body["model"], port, lambda *a: ollama.http.request(*a))
+        if body["model"] not in here:
+            ollama.only_here(body["model"], port, lambda *a: ollama.http.request(*a))
+            here.add(body["model"])
         return send(method, url, headers, body, *args)
     return call
 
@@ -229,13 +234,16 @@ def make(settings, service: str = ""):
         return watched(module.POST, *args, **kwargs)
 
     def in_turn(send):
-        """After the wait everything is looked at again: service, confirmation, key, "Stop" (that also ends the wait)."""
+        """After the wait everything is looked at again: the area, service, confirmation, key, "Stop" (that also ends the
+        wait)."""
         def call(*args, **kwargs):
             while True:
                 try:
                     return send(*args, **kwargs)
                 except _NotYet as e:
                     chooser.stopped.wait(e.rest)
+                    if settings["region"] is not chooser.pictured:       # marked again (``Engine.new_area``): not this picture
+                        raise TranslateError("changed") from None
         return call
     get, post = (_only_while_kept(settings, service, send)       # before the key is read
                  for send in (module.GET, noted))
@@ -248,6 +256,7 @@ def make(settings, service: str = ""):
     chooser = models.Chooser(model, lambda m: module.Translator(key, m, target, post=post),
                              lambda: module.available(key, get), module.rank, module.offline, module.STAND_IN,
                              none_left=getattr(module, "NONE_LEFT", "model"))
+    chooser.area = lambda: settings["region"]
     return chooser
 
 
