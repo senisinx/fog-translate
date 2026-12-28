@@ -80,10 +80,13 @@ printf '%s\n' "gh $*" >> "$FAKE/calls"
 case "$*" in
   "release view "*) echo "$3" >&2; exit "$(cat "$FAKE/view")" ;;
   "release download "*) echo '{"format": "fogtranslate-downloads", "versions": {"v0.4": {"setup": 100}}}' > "$7"; exit ;;
-  "release create "*) cat notes.md > "$FAKE/notes"; exit ;;
+  "release create "*) cat notes.md > "$FAKE/notes"; : > "$FAKE/made"; exit ;;
   "release delete "*) [ ! -f "$FAKE/keeps-$3" ]; exit ;;
   "api repos/$GH_REPO/releases?per_page=100")
     n=$(cat "$FAKE/asked" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$FAKE/asked"
+    if [ -f "$FAKE/made" ] && [ -f "$FAKE/after1" ]; then
+      while [ ! -f "$FAKE/after$((n - 2))" ]; do n=$((n - 1)); done; cat "$FAKE/after$((n - 2))"; exit
+    fi
     while [ ! -f "$FAKE/releases$n" ]; do n=$((n - 1)); done; f="$FAKE/releases$n" ;;
   "api repos/$GH_REPO/git/matching-refs/tags/v$VERSION") f="$FAKE/refs" ;;
   "api repos/$GH_REPO/commits/$GITHUB_SHA/check-runs?per_page=100") f="$FAKE/checks" ;;
@@ -314,14 +317,29 @@ def test_two_releases_of_one_tag_are_nothing_to_go_on_with(look):
 
 
 # ------------------------------------------------------------------ the step that publishes, run whole
+SLEEP = '#!/usr/bin/env bash\nprintf "%s\\n" "sleep $*" >> "$FAKE/calls"\n'
+MADE = {SETUP % "1.2": b"MZ", SETUP % "1.2" + ".sha256": f"{hashlib.sha256(b'MZ').hexdigest()}  {SETUP % '1.2'}\n".encode()}
+
+
+def _files(**other):
+    """The two files of the new release as GitHub lists them; ``setup``, ``sha``: what is different about one."""
+    return [{"name": n, "state": "uploaded", "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest(), **more}
+            for (n, data), more in zip(MADE.items(), (other.get("setup", {}), other.get("sha", {})))]
+
+
+def _out(**other):
+    return _release("v1.2", **{"assets": _files(), **other})
+
+
 @pytest.fixture
 def publish(tmp_path, shell):
     """``publish(first, second, …)``: the releases GitHub lists each time it is asked (the last answer stays); a text is
-    sent as it is. → (exit code, output, calls)."""
+    sent as it is. From the third on the new release is out and among them, whole; ``new``: what is different about it, for
+    each time it is asked, ``at``: where its tag is. → (exit code, output, calls)."""
     fake = tmp_path / "fake"
     _checkout(tmp_path)
 
-    def go(*answers, keeps=()):
+    def go(*answers, keeps=(), new=({},), at=("commit", SHA)):
         for folder in (fake, tmp_path / "setup", tmp_path / "kept"):
             shutil.rmtree(folder, ignore_errors=True)
         fake.mkdir()
@@ -331,10 +349,16 @@ def publish(tmp_path, shell):
         for n, answer in enumerate(answers, 1):
             text = answer if isinstance(answer, str) else json.dumps([t if isinstance(t, dict) else _release(t) for t in answer])
             (fake / f"releases{n}").write_text(text, encoding="utf-8")
+        last = answers[2] if len(answers) > 2 else answers[-1]
+        for n, other in enumerate(new, 1):
+            text = last if isinstance(last, str) else json.dumps(
+                ([] if other is None else [_out(**other)]) + [t if isinstance(t, dict) else _release(t) for t in last if t != "v1.2"])
+            (fake / f"after{n}").write_text(text, encoding="utf-8")
+        (fake / "refs").write_text(json.dumps([{"ref": "refs/tags/v1.2", "object": dict(zip(("type", "sha"), at))}] if at else []))
         for tag in keeps:
             (fake / f"keeps-{tag}").touch()
         python = f'#!/usr/bin/env bash\nexec "{sys.executable.replace(os.sep, "/")}" "$@"\n'
-        r = shell(_steps()[-1], {"gh": GH, "python3": python}, FAKE=fake.as_posix(), GH_REPO="o/r", VERSION="1.2",
+        r = shell(_steps()[-1], {"gh": GH, "python3": python, "sleep": SLEEP}, FAKE=fake.as_posix(), GH_REPO="o/r", VERSION="1.2",
                   GITHUB_SHA=SHA, GITHUB_REPOSITORY="o/r", GITHUB_WORKSPACE=tmp_path.as_posix())
         calls = (fake / "calls").read_text(encoding="utf-8").splitlines()
         assert not [c for c in calls if "delete" in c.lower() and not re.fullmatch(r"gh release delete v[0-9.]+ --yes", c)]   # no tag
@@ -378,6 +402,38 @@ def test_only_older_releases_go_and_only_once_the_new_one_is_out(publish):
     assert code == 0 and _gone(calls) == ["v1.1"], out
     code, out, calls = publish(("v1.1", "v1.0"), keeps=("v1.1",))
     assert code == 0 and "Konnte v1.1 nicht entfernen" in out and _gone(calls) == ["v1.1", "v1.0"], out
+
+
+WRONG = {"not listed": None, "a draft": {"draft": True}, "a prerelease": {"prerelease": True}, "no files": {"assets": []},
+         "one file": {"assets": _files()[:1]}, "a file too many": {"assets": _files() + [{"name": "x", "state": "uploaded"}]},
+         "not loaded up to its end": {"assets": _files(setup={"state": "starter"})},
+         "of another size": {"assets": _files(setup={"size": 1})},
+         "another setup": {"assets": _files(setup={"digest": "sha256:" + "0" * 64})},
+         "another checksum file": {"assets": _files(sha={"digest": "sha256:" + "0" * 64})}}
+
+
+@pytest.mark.parametrize("what", WRONG)
+def test_no_older_release_goes_when_the_new_one_is_not_out_as_it_should_be(publish, what):
+    code, out, calls = publish(("v1.1", "v1.0"), new=(WRONG[what],))
+    assert code == 1 and "::error::v1.2" in out and _made(calls) and not _gone(calls), out
+    assert [c for c in calls if c.startswith("sleep ")] == ["sleep 5", "sleep 15"]
+
+
+@pytest.mark.parametrize("at", [("commit", OTHER), ("tag", SHA), None])
+def test_no_older_release_goes_when_the_tag_is_somewhere_else(publish, at):
+    """It came after the look: gh hangs the release on it as it is."""
+    code, out, calls = publish(("v1.1",), at=at)
+    assert code == 1 and "Tag v1.2" in out and _made(calls) and not _gone(calls), out
+
+
+def test_github_may_need_a_moment_to_list_the_new_release(publish):
+    code, out, calls = publish(("v1.1",), new=(None, {"assets": _files()[:1]}, {}))
+    assert code == 0 and _gone(calls) == ["v1.1"] and "::error::" not in out, out
+    plain = {"assets": [{k: v for k, v in f.items() if k != "digest"} for f in _files()]}
+    loud = {"assets": [{**f, "digest": f["digest"].upper()} for f in _files()]}
+    for new in (plain, loud):                                             # its checksum is not always listed, and only looked at
+        code, out, calls = publish(("v1.1",), new=(new,))
+        assert code == 0 and _gone(calls) == ["v1.1"], out
 
 
 def test_the_counts_of_a_release_that_still_has_the_file_go_on(publish, tmp_path):
@@ -434,3 +490,20 @@ def test_a_list_that_did_not_come_stops_the_job_before_anything_is_published(pub
         assert code != 0 and not _made(calls) and not _gone(calls), out
     code, out, calls = publish(("v1.1",), ("v1.1",), answer)
     assert code != 0 and _made(calls) and not _gone(calls), out                          # out, but not tidied up: seen
+
+
+# ------------------------------------------------------------------ the same look without a shell (jq is not everywhere)
+@pytest.mark.parametrize("what, at", [("", ("commit", SHA)), *((w, ("commit", SHA)) for w in WRONG),
+                                      ("", ("commit", OTHER)), ("", ("tag", SHA)), ("", None)])
+def test_the_look_at_the_new_release_alone(tmp_path, what, at):
+    for name, data in MADE.items():
+        (tmp_path / name).write_bytes(data)
+    new = WRONG[what] if what else {}
+    (tmp_path / "out.json").write_text(json.dumps([_release("v1.1")] + ([] if new is None else [_out(**new)])), encoding="utf-8")
+    refs = [{"ref": "refs/tags/v1.2.1", "object": {"type": "commit", "sha": OTHER}}]
+    refs += [{"ref": "refs/tags/v1.2", "object": dict(zip(("type", "sha"), at))}] if at else []
+    (tmp_path / "refs.json").write_text(json.dumps(refs), encoding="utf-8")
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "release_out.py"), "v1.2", SHA, "out.json", "refs.json", *MADE],
+                       cwd=tmp_path, capture_output=True, text=True, encoding="utf-8")
+    good = not what and at == ("commit", SHA)
+    assert (r.returncode, bool(r.stdout), r.stderr) == (0 if good else 1, not good, ""), r.stdout

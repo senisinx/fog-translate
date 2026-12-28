@@ -615,3 +615,17 @@ def test_start_bat_hands_the_word_on_so_there_is_no_circle(place):
         assert _start(place)[:2] == (0, "1")
     finally:
         del os.environ[program.AGAIN]
+
+
+@windows
+@pytest.mark.parametrize("came", [True, False])
+def test_the_way_out_in_the_readme_works_when_start_bat_itself_is_damaged(place, monkeypatch, came):
+    command = ".venv\\Scripts\\python.exe -I .git\\fogtranslate-repair.py --repair"
+    assert command.split()[2] == ".git\\" + up.REPAIR_FILE
+    for name in sorted(os.listdir(test_update_git.ROOT)):
+        assert not name.startswith("README") or "`%s`" % command in test_update_git.read(name), name
+    cut_off(place, monkeypatch, lambda: (as_the_merge(place, "merge", "--ff-only", "origin/main") if came
+                                         else put_new(place, "aaa.py", "start.bat"), zeros(place / "start.bat")))
+    assert subprocess.run(["cmd", "/d", "/c", *command.split()], cwd=place, capture_output=True, timeout=100).returncode == 0
+    assert left(place) == set() and git(place, "status", "--porcelain").stdout == ""
+    assert _start(place)[:2] == (0, "2.0 " if came else "1.0 ")
