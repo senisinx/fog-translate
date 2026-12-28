@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from fogtranslate import engine as en
+from fogtranslate import field
 from fogtranslate.translate import MAX_SIDE, TranslateError
 from test_field import RESULT, Play, chat, match, scene, write
 
@@ -470,3 +471,102 @@ def message():
     from fogtranslate.lines import ChatLine
     from fogtranslate.translate import Result
     return Result([ChatLine("Meg", "hola", "es", "hallo", True)], 0.01)
+
+
+# ------------------------------------------------------------- FTR-0030: a message in the pause after an empty answer
+def words(img, count=1, row=0):
+    """Bright writing in the entry line, as wide as its grey words or what somebody types."""
+    img = img.copy()
+    write(img, RESULT[2] + 18, RESULT[0] + 65, count, 4242 + row)
+    return img
+
+
+def few(n=1):
+    """The open chat with a little writing that is no message, beside its entry line."""
+    img = chat(0)
+    write(img, 34, 105, 2, 600 + n)
+    return img
+
+
+@pytest.mark.parametrize("learnt", [(), (RESULT,)], ids=["never learnt", "learnt"])
+def test_a_message_beside_the_entry_line_does_not_wait_for_the_pause(learnt):
+    """The line was there all the time, and the text before it had its two looks: nothing else ends the pause."""
+    p = Play(learnt)
+    assert p.look(few(), 10) == 2 and p.e._not_before - p.t > 10
+    assert p.look(chat(3), 4, reads=True) == 1
+    assert p.e._empty == 0 and p.look(chat(4), 6, reads=True) == 1
+
+
+def test_after_one_that_went_early_in_vain_a_much_longer_text_still_does():
+    p = Play()
+    assert p.look(few(), 10) == 2
+    assert p.look(few(2), 6) == 1                    # another little text: early, and in vain
+    assert p.look(few(3), 6) == 0                    # … the next one of that size waits
+    assert p.look(chat(4), 4, reads=True) == 1
+
+
+def test_a_message_that_joins_unread_text_goes_early_too():
+    """That text waits for its second look at the end of the pause; the message below it takes it along."""
+    p = Play()
+    assert p.look(few(), 10) == 2
+    img = few(2)
+    assert p.look(img, 6) == 1 and p.e._unread is not None
+    for n in range(4):
+        write(img, 94 + 30 * n, 105, 6, 800 + n)
+    assert p.look(img, 4, reads=True) == 1 and p.worker.sent[-1].shape[0] == 814
+
+
+def test_only_a_message_beside_the_line_goes_early():
+    p = Play()
+    p.look(round_picture(1), 3)
+    assert p.look(no_line(4), 20) == 0               # without the line it may be a picture of the game
+    p = Play()
+    p.look(few(), 10)
+    p.e.answer(TranslateError("quota"))              # a reached limit is another pause
+    assert p.look(chat(3), 20) == 0
+
+
+def test_what_went_early_is_made_up_for_by_a_longer_pause():
+    p = Play()
+    p.look(few(), 10)
+    end = p.e._not_before
+    assert p.look(few(2), 3) == 1
+    assert p.e._not_before == end + en.EMPTY_SOON_S
+
+
+def test_the_words_in_the_entry_line_alone_are_not_sent():
+    p = Play()
+    p.e.new_area()
+    for n in range(4):                               # somebody types
+        assert p.look(words(chat(0), 1 + n, n), 5) == 0
+    assert p.e.chat_seen and p.e._empty == 0
+    assert p.look(words(chat(2), 4, 9), 4, reads=True) == 1 and p.places
+
+
+def test_a_message_below_a_wrong_line_is_sent():
+    """Something dark above the messages looks like the line: what stands outside it counts wherever it is."""
+    p = Play()
+    img = scene(1)
+    img[60:114, 81:535] *= 0.1
+    for n in range(3):
+        write(img, 170 + 30 * n, 105, 6, 1000 + n)
+    img = img.astype(np.uint8)
+    p.look(img, 1)
+    p.e._spot = (81, 535, 60, 114)
+    assert p.look(img, 4, reads=True) == 1
+
+
+def test_what_is_no_chat_costs_as_much_as_before(monkeypatch):
+    """Never learnt, no line: 11 requests in these five minutes, as before FTR-0030."""
+    p = Play()
+    monkeypatch.setattr(field, "find", lambda *a: None)
+    assert sum(p.look(round_picture(k), 4) for k in range(150)) == 11
+
+
+@pytest.mark.parametrize("learnt", [(), (RESULT,)], ids=["never learnt", "learnt"])
+def test_text_beside_a_line_that_is_never_a_message_costs_no_more(learnt):
+    """Something looks like the line for good, and the text beside it changes all the time: 11 requests, as before."""
+    p = Play(learnt)
+    p.look(chat(3, seed=99), 2)
+    n = sum(p.look(chat(1 + k % 7, seed=k), 4) for k in range(150))
+    assert n == 11, n
