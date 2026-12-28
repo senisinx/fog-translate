@@ -13,7 +13,7 @@ import test_own_click as oc  # noqa: E402
 import test_requests_costs_window as rw  # noqa: E402
 import test_switching  # noqa: E402
 from test_field import FREE, Play, chat  # noqa: E402
-from test_requests_costs import answers, blank, full, held  # noqa: E402
+from test_requests_costs import answers, blank, end, full, held  # noqa: E402
 from test_waiting import shown_in  # noqa: E402
 from test_window import _pick  # noqa: E402
 
@@ -108,6 +108,55 @@ def test_every_line_goes_out_when_there_is_room_below_the_chat(seen):
     for line in {first + k for first in seen for k in range(8)}:
         assert any(shown_in(p.worker.sent[0], low(first), (4 + 31 * (line - first), 22 + 31 * (line - first)))
                    for first in seen if 0 <= line - first < 8), line
+
+
+def meanwhile(p, img, times=4):
+    """Looks while the request before is still open."""
+    for _ in range(times):
+        p.e.look(p.game, True, lambda box: img, FREE)
+        p.t += 0.5
+
+
+def waiting(p):
+    return p.worker.sent + p.e._backlog + [x for x in (p.e._pending,) if x is not None]
+
+
+@pytest.mark.parametrize("seen,rows", [((0, 4, 8), 7), ((0, 3, 7), 6), ((0, 4, 8, 12), 7)])
+def test_a_line_never_sent_stays_although_the_ones_above_wait_for_their_second_look(seen, rows):
+    p = held(())
+    assert p.look(low(0, rows), 4) == 1
+    meanwhile(p, low(seen[1], rows))
+    end(p, Result([], 0.0))                                     # no message in it
+    for first in seen[2:]:
+        meanwhile(p, low(first, rows))
+    for line in range(seen[-1] + rows):
+        assert any(shown_in(x, low(first, rows), (4 + 31 * (line - first), 22 + 31 * (line - first)))
+                   for x in waiting(p) for first in seen if 0 <= line - first < rows), line
+
+
+@pytest.mark.parametrize("seen", [(0, 1, 2), (0, 1, 2, 3), (0, 2, 3, 4)])
+def test_lines_the_service_saw_keep_no_picture_more_for_their_second_look(seen):
+    p = held(())
+    assert p.look(low(0), 4) == 1
+    end(p, Result([], 0.0))
+    for first in seen[1:]:                                      # only lines of the first request leave
+        assert p.look(low(first), 3) == 0
+    assert not p.e._backlog and p.e._pending is not None
+
+
+@pytest.mark.parametrize("seen", [(0, 1, 2), (0, 1, 2, 3), (0, 2, 3, 5)])
+def test_after_a_request_that_did_not_arrive_every_line_still_there_stays(seen):
+    p = held(())
+    assert p.look(low(0), 4) == 1
+    meanwhile(p, low(seen[1]))
+    end(p, TranslateError("net"))
+    for first in seen[2:]:
+        meanwhile(p, low(first))
+    p.t = p.e._not_before + 1
+    assert p.look(low(seen[-1]), 2) == 1
+    for line in range(seen[1], seen[-1] + 8):
+        assert any(shown_in(p.worker.sent[1], low(first), (4 + 31 * (line - first), 22 + 31 * (line - first)))
+                   for first in seen[1:] if 0 <= line - first < 8), line
 
 
 def test_lines_that_overlap_keep_no_picture_more():
