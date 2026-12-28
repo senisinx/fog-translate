@@ -1,6 +1,7 @@
 """Called by start.bat before each start: reinstalls the packages when requirements.txt changed (after an
 update). Standard library only. The SHA-256 of the installed requirements.txt is kept in .venv. FTR-0012: no two pips in
-one .venv (a second start waits for the first), and none while the folder may hold two versions."""
+one .venv (a second start waits for the first), and none while the folder may hold two versions – or where no lock can be
+had for that."""
 from __future__ import annotations
 
 import contextlib
@@ -32,14 +33,23 @@ def main() -> int:
     from . import update
     if not needed() and not update.pending(ROOT):
         return 0
-    try:
-        lock = update.one_at_a_time(ROOT, WAIT_S, lambda: print("Another start is at it - waiting ...", flush=True))
-    except OSError:                      # no lock to be had: as before there was one
-        lock = contextlib.nullcontext()
-    if lock is None:
-        print("Another start is still at it. Please try again later.")
-        return 1
-    with lock:
+    with contextlib.ExitStack() as held:
+        for place in (".git", ".venv"):  # always in this order; pip writes in .venv, so that one there has to be
+            if not os.path.isdir(os.path.join(ROOT, place)) and place == ".git":
+                continue
+            try:
+                lock = update.one_at_a_time(ROOT, WAIT_S, lambda: print("Another start is at it - waiting ...", flush=True),
+                                            place)
+            except OSError:
+                if place == ".git":
+                    continue
+                print("Es wurden keine Pakete installiert: In diesem Ordner kann nichts geschrieben werden.\n"
+                      "No packages were installed: nothing can be written in this folder.")
+                return 1
+            if lock is None:
+                print("Another start is still at it. Please try again later.")
+                return 1
+            held.enter_context(lock)
         if update.pending(ROOT):
             print("An update is not complete.")
             return 1
@@ -47,12 +57,14 @@ def main() -> int:
 
 
 def install() -> int:
+    from . import update
     print("Updating packages ...", flush=True)
     code = subprocess.call([sys.executable, "-m", "pip", "install", "--isolated", "--index-url",
                             "https://pypi.org/simple", "--require-hashes", "--only-binary=:all:", "-r", REQ])
     if code == 0:
-        with open(STAMP, "w", encoding="ascii") as fh:
-            fh.write(digest())
+        with update._fresh(STAMP + ".new") as fh:
+            fh.write(digest().encode("ascii"))
+        os.replace(STAMP + ".new", STAMP)
     return code
 
 

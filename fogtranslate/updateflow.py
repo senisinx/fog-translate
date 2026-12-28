@@ -50,6 +50,7 @@ class UpdateFlow:
                   "running: restart the PC, then delete the file .git\\%s."),
         "in the way": N_("Cannot update: the update brings \"%s\", and something of that name is in the program folder already. "
                          "Please move it away or rename it, then check for updates again."),
+        "unfit": N_("The update cannot be installed in this folder (see log). The installed version stays as it is."),
         "error": N_("Update check failed (no connection to GitHub?)."),
     }
 
@@ -240,11 +241,13 @@ class UpdateFlow:
         else:
             if c.state == "git":
                 self._say(self._git_text(c.detail), 60)
+            elif c.state == "in the way":
+                self._say(tr(self.UPDATE_TEXT[c.state]) % c.detail, 15)
             else:
                 self._say(tr(self.UPDATE_TEXT.get(c.state, c.state)))
             self._note_update(c.state)
         self._update_button()
-        log.info("Update-Prüfung: %s", c.state)
+        log.info("Update-Prüfung: %s %s", c.state, c.detail)
 
     def _note_update(self, state: str, seconds: float = 6.0):
         """Nothing to install: say so on the button too – the status line is at the other end of the window, and
