@@ -178,9 +178,9 @@ Ordner auf `main`.
   Spiel durch. **Strg+Alt+T** blendet die Übersetzungen aus und wieder ein
   (auch über das Symbol im Infobereich).
 - **Antworten vorschlagen** (unter „Optionen“, anfangs aus): Zur neuesten fremdsprachigen Nachricht stehen unter den
-  Übersetzungen drei kurze Antworten in der Sprache des anderen, daneben oder darunter ihre Bedeutung. **Strg+Alt+1**, **2** oder **3**
+  Übersetzungen drei kurze Antworten in der Sprache des anderen, daneben oder darunter ihre Bedeutung. **Strg+Umschalt+1**, **2** oder **3**
   kopiert eine davon; einfügen (Strg+V) und senden musst du sie selbst, das Programm tippt nie etwas ins Spiel. Die Tasten
-  gehören Fog Translate nur, solange Antworten zu sehen sind. Unter „Optionen“ lassen sie sich auf Strg+Umschalt ändern oder
+  gehören Fog Translate nur, solange Antworten zu sehen sind. Unter „Optionen“ lassen sie sich auf Strg+Alt ändern (dann schreibt AltGr+1, 2 und 3 so lange nichts, etwa kein @ oder #) oder
   abschalten; belegt ein anderes Programm sie, fehlt der Hinweis auf die Tasten über den Antworten. Auf „Übersetzungen“ stehen die Antworten auch bei
   älteren Nachrichten, mit **Kopieren**. Vorschläge bekommen nur die drei neuesten fremden Nachrichten einer Anfrage, nie Systemzeilen, „gg“ oder deine
   eigene Sprache. Eine Antwort, die du kopiert und abgeschickt hast, bekommt selbst keine. Fehlt der Platz über und unter dem

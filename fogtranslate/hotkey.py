@@ -1,5 +1,5 @@
 """Global key combinations: one hides/shows the translations (default Ctrl+Alt+T), three copy a suggested answer while
-suggestions are on screen (``ReplyKeys``, default Ctrl+Alt+1 to 3).
+suggestions are on screen (``ReplyKeys``, default Ctrl+Shift+1 to 3).
 
 Uses ``RegisterHotKey`` only – Windows tells our own program when the registered combination is pressed. No
 keyboard hook, no reading of other keys, nothing is sent to the game. A combination is taken system-wide while it
@@ -20,7 +20,9 @@ HOTKEY_ID = 0x4654                    # "FT"; the three answers have the next on
 MODS = {"alt": 0x0001, "ctrl": 0x0002, "shift": 0x0004, "win": 0x0008}
 MOD_NOREPEAT = 0x4000
 DEFAULT = "Ctrl+Alt+T"
-REPLY_KEYS = ("Ctrl+Alt", "Ctrl+Shift", "")     # held together with 1, 2 or 3 ("": no keys)
+# held together with 1, 2 or 3 ("": no keys). Ctrl+Alt is not the default: it is AltGr, which writes @ and # on a Swiss
+# keyboard, ² and ³ on a German one
+REPLY_KEYS = ("Ctrl+Shift", "Ctrl+Alt", "")
 
 
 def parse(combo: str) -> tuple[int, int] | None:

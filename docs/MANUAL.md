@@ -164,9 +164,9 @@ release. An urgent repair may go there directly. Only a folder on `main` is upda
   mouse: it lets every click through to the game. **Ctrl+Alt+T** hides and shows the translations
   (also from the tray icon).
 - **Suggest answers** (on "Options", off at first): below the translations stand three short answers to the newest
-  message in another language, in that language, with their meaning beside or below them. **Ctrl+Alt+1**, **2** or **3** copies one; you
+  message in another language, in that language, with their meaning beside or below them. **Ctrl+Shift+1**, **2** or **3** copies one; you
   paste (Ctrl+V) and send it yourself, the program never types anything into the game. The keys belong to Fog Translate
-  only while answers are on screen. On "Options" they can be changed to Ctrl+Shift or switched off; when another program
+  only while answers are on screen. On "Options" they can be changed to Ctrl+Alt (then AltGr+1, 2 and 3 write nothing meanwhile) or switched off; when another program
   holds them, the line over the answers does not name them. On "Translations" the answers also stand with older messages,
   each with **Copy**. Only the three newest foreign messages of a request get suggestions, never system lines, "gg" or your own
   language. An answer you copied and sent gets none itself. Without enough room above and below the chat, older

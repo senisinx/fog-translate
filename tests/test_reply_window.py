@@ -86,7 +86,7 @@ def chat(win, keys, board, monkeypatch):
     win.running = False
 
 
-THREE = ["Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3"]
+THREE = ["Ctrl+Shift+1", "Ctrl+Shift+2", "Ctrl+Shift+3"]
 
 
 # ---------------------------------------------------------------- the keys
@@ -136,20 +136,20 @@ def test_switched_off_there_are_no_answers_and_no_keys(chat):
 
 
 def test_all_three_keys_or_none_and_the_line_names_only_keys_that_work(chat):
-    chat.keys.taken = {"Ctrl+Alt+2"}
+    chat.keys.taken = {"Ctrl+Shift+2"}
     chat.says(ASKED)
     assert chat.keys.now == [] and chat.overlay.to_answer == ASKED and chat.overlay._heading() == "Answers"
     chat.overlay.hide()
     chat.keys.taken = set()
     chat.win._refresh_overlay()                                       # the other program is gone
-    assert chat.keys.now == THREE and chat.overlay._heading() == "Answers · Ctrl+Alt+1 / 2 / 3 copies one"
+    assert chat.keys.now == THREE and chat.overlay._heading() == "Answers · Ctrl+Shift+1 / 2 / 3 copies one"
 
 
 def test_other_keys_are_taken_at_once_and_kept(chat):
     chat.says(ASKED)
     box = chat.win.reply_held
-    assert [box.itemData(i) for i in range(box.count())] == ["Ctrl+Alt", "Ctrl+Shift", ""]
-    for held, now in (("Ctrl+Shift", ["Ctrl+Shift+1", "Ctrl+Shift+2", "Ctrl+Shift+3"]), ("", [])):
+    assert [box.itemData(i) for i in range(box.count())] == ["Ctrl+Shift", "Ctrl+Alt", ""]
+    for held, now in (("Ctrl+Alt", ["Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3"]), ("", [])):
         box.setCurrentIndex(box.findData(held))
         box.activated.emit(box.currentIndex())
         chat.win._refresh_overlay()
@@ -389,3 +389,11 @@ def test_the_switch_is_kept_and_asks_anew(running):
     assert running.starts == ["ollama"] and Settings()["suggest_replies"] is True
     running.win.suggest.setChecked(False)
     assert running.starts == ["ollama"] * 2 and Settings()["suggest_replies"] is False
+
+
+def test_the_keys_at_first_leave_altgr_alone():
+    """Windows takes AltGr for Ctrl+Alt: with these keys at first, nobody could write @ or # on a Swiss keyboard while answers
+    are on screen."""
+    from fogtranslate.config import DEFAULTS
+    mods = [hotkey.parse("%s+%d" % (DEFAULTS["reply_keys"], n))[0] for n in (1, 2, 3)]
+    assert mods == [hotkey.MODS["ctrl"] | hotkey.MODS["shift"]] * 3 and DEFAULTS["reply_keys"] == hotkey.REPLY_KEYS[0]
