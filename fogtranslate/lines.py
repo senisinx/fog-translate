@@ -64,6 +64,12 @@ def same_message(a: ChatLine, b: ChatLine) -> bool:
     return SequenceMatcher(None, x, y, autojunk=False).ratio() >= SIMILAR
 
 
+def same_words(a: str, b: str) -> bool:
+    """Two readings of one whole text – not one within the other, unlike ``same_message``."""
+    x, y = normal(a), normal(b)
+    return bool(x) and (x == y or SequenceMatcher(None, x, y, autojunk=False).ratio() >= SIMILAR)
+
+
 def _repeats(old: str, new: str) -> bool:
     """``new`` contains ``old`` twice or more – the service read the message doubled (seen with a message whose
     first line was cut off at the top: "what language … dbd chat around people write in dbd chat what …")."""

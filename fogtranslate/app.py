@@ -13,11 +13,11 @@ from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from . import __version__, geometry, i18n, icon, qtgeom, services, single, theme, translate, whatsnew, window
+from . import __version__, geometry, hotkey, i18n, icon, qtgeom, services, single, theme, translate, whatsnew, window
 from .config import Settings, clean_key
 from .engine import Engine
 from .errlog import where
-from .lines import ChatLine
+from .lines import ChatLine, Reply
 from .i18n import N_, tr
 from .looper import Looper
 from .overlay import TranslationOverlay
@@ -36,6 +36,7 @@ ERRORS, NOTICES = services.ERRORS, services.NOTICES
 DOT = {"off": "muted", "on": "ok", "wait": "warn", "bad": "bad"}     # stopped, working, waiting, error → colour
 THEME_LABELS = {"auto": N_("Automatic (Windows)"), "light": N_("Light"), "dark": N_("Dark")}
 MIN_CAP, MAX_CAP = 10, 5000
+COPIED_S = 2.0                   # "Copied" stands beside a suggested answer so long
 WARN_S = 20.0                    # a warning in place of the translations stays so long
 
 
@@ -72,6 +73,9 @@ class MainWindow(UpdateFlow, QWidget):
         self.overlay_hidden = False  # hotkey / tray: translations hidden until toggled again
         self.tray = None
         self.hotkey = None
+        self._copied = None          # (message, number of the answer, until when "Copied" stands beside it)
+        self.reply_keys = hotkey.ReplyKeys(settings["reply_keys"], self.copy_reply)
+        self.overlay.hidden = lambda: self._follow_replies(None)
         self._quitting = False
         self._preview_lines = None   # what it shows instead of the made-up one (a warning)
         self._preview_until = 0.0    # a made-up translation is on screen until then ("Preview")
@@ -271,6 +275,7 @@ class MainWindow(UpdateFlow, QWidget):
         left = margins(QVBoxLayout(), 28, 20, 20, 16, 10)
         self.history = MessageList()
         self.history.setPlaceholderText(tr("Translated messages appear here."))
+        self.history.anchorClicked.connect(self._copy_clicked)
         left.addWidget(self.history, 1)
         self.shot_btn = button(tr("Show last capture"), self.show_last_picture)
         left.addWidget(self.shot_btn, 0, Qt.AlignmentFlag.AlignRight)
@@ -418,6 +423,21 @@ class MainWindow(UpdateFlow, QWidget):
                                      bool(s["show_all"]), self._settings_changed)
         self.hide_caps = self._switch(col, tr("Hide the translation in screenshots and recordings"),
                                       bool(s["hide_in_captures"]), self._settings_changed)
+        self.suggest = self._switch(col, tr("Suggest answers"), bool(s["suggest_replies"]), self._settings_changed)
+        col.addSpacing(px(8))
+        col.addWidget(label(tr("Three short answers in their language to the newest messages, each with its meaning. A request "
+                               "to Claude, Gemini or ChatGPT then costs about 1.5 to 2 times as much (estimated), and the "
+                               "translation takes longer. The program only copies an answer, you paste and send it yourself."),
+                            "muted", wrap=True))
+        self.reply_held = Combo()
+        for held in dict.fromkeys((*hotkey.REPLY_KEYS[:-1], s["reply_keys"], "")):
+            self.reply_held.addItem(self._reply_keys_text(held) or tr("None (copy in this window)"), held)
+        self.reply_held.setCurrentIndex(self.reply_held.findData(s["reply_keys"]))
+        self.reply_held.activated.connect(self._reply_keys_changed)
+        row = margins(QHBoxLayout(), 0, 12, 0, 0, 14)
+        row.addWidget(self._field(tr("Keys that copy an answer:"), self.reply_held), 1)
+        row.addStretch(1)
+        col.addLayout(row)
         if s["hide_hotkey"]:
             col.addSpacing(px(10))
             col.addWidget(label(tr("%s hides and shows the translations.") % i18n.keys(s["hide_hotkey"]), "muted", wrap=True))
@@ -456,6 +476,16 @@ class MainWindow(UpdateFlow, QWidget):
         col.addLayout(fields)
         col.addStretch(1)
         return page
+
+    @staticmethod
+    def _reply_keys_text(held: str) -> str:
+        return i18n.keys(held) + "+1 / 2 / 3" if held else ""
+
+    def _reply_keys_changed(self, _index=None):
+        self.settings["reply_keys"] = self.reply_held.currentData()
+        self.settings.save()
+        self.reply_keys.stop(QApplication.instance())
+        self.reply_keys = hotkey.ReplyKeys(self.settings["reply_keys"], self.copy_reply)
 
     def _language_changed(self, _index=None):
         """Another language: build the window's contents again (they are all made from the settings)."""
@@ -815,6 +845,9 @@ class MainWindow(UpdateFlow, QWidget):
         if s["show_all"] != self.show_all.isChecked():
             s["show_all"] = self.show_all.isChecked()
             self._render_history()
+        if s["suggest_replies"] != self.suggest.isChecked():
+            s["suggest_replies"] = self.suggest.isChecked()
+            self._render_history()
         s["read_background"] = self.background.isChecked()
         s["hide_in_captures"] = self.hide_caps.isChecked()
         s["close_to_tray"] = self.to_tray.isChecked()
@@ -957,8 +990,47 @@ class MainWindow(UpdateFlow, QWidget):
         bar = self.history.verticalScrollBar()
         before = bar.value()
         at_end = before >= bar.maximum() - 4
-        self.history.setHtml(message_html(self.engine.messages()[-100:], self.settings["target"]))
+        lines, replies = self.engine.messages()[-100:], bool(self.settings["suggest_replies"])
+        self._listed_replies = [r.text for ln in lines for r in ln.replies] if replies else []     # by the number in the link
+        self.history.setHtml(message_html(lines, self.settings["target"], replies))
         bar.setValue(bar.maximum() if at_end else before)       # reading older messages: stay there
+
+    # ---------------------------------------------------------------- suggested answers
+    def copy_reply(self, number: int):
+        """A key was pressed: put that answer of the message on screen into the clipboard. Nothing else – the user pastes and
+        sends it."""
+        line = self.overlay.to_answer
+        if line is None or not self.overlay.isVisible() or not self._copy(line.replies[number].text):
+            return
+        self._copied = (line, number, time.monotonic() + COPIED_S)
+        QTimer.singleShot(0, self._refresh_overlay)          # not within the key's message: this may give the keys back
+
+    def _copy_clicked(self, url):
+        number = url.path()
+        if url.scheme() == "copy" and number.isdecimal() and int(number) < len(self._listed_replies):
+            self._copy(self._listed_replies[int(number)])
+
+    def _copy(self, text: str) -> bool:
+        board = QApplication.clipboard()
+        board.setText(text)
+        done = board.ownsClipboard()                         # another program may hold it; what is in it is never read
+        if done:
+            self.engine.copied(text)
+        self._say(tr("Copied – paste the answer into the chat yourself.") if done else
+                  tr("Not copied: another program is using the clipboard. Please try again."), 4.0)
+        return done
+
+    def _follow_replies(self, line):
+        """The keys are registered only while the answers to ``line`` are on screen."""
+        app = QApplication.instance()
+        if line is None:
+            self.reply_keys.stop(app)
+        works = line is not None and self.reply_keys.start(app)
+        self.overlay.reply_keys = self._reply_keys_text(self.reply_keys.held) if works else ""
+        held = self._copied
+        shown = held is not None and line is not None and (held[0].key(), held[0].replies) == (line.key(), line.replies)
+        self._copied = held if shown and time.monotonic() < held[2] else None
+        self.overlay.copied = self._copied[1] if self._copied else None
 
     def _say(self, text: str, seconds: float = 15.0):
         """A message in the status line that stays readable for a moment (the line is rewritten 5× a second)."""
@@ -1191,19 +1263,24 @@ class MainWindow(UpdateFlow, QWidget):
                  and self.engine.chat_shown() else [])
         place = self._spot_on_screen(self.game)
         self.overlay.language = self.settings["target"]
+        line = self.engine.to_answer(lines)
         if not lines and self._preview_until > time.monotonic():      # real translations come first
             lines, box, place = self._preview_lines or preview_lines(), self._preview_box, self._preview_place
             self.overlay.language = i18n.current()
+            line = self.engine.to_answer(lines)
         if not lines or self.picker is not None:
             self.overlay.hide()
             return
         screen = QApplication.screenAt(self.overlay.geometry().center()) or QApplication.primaryScreen()
         g = screen.geometry()
         area = qtgeom.from_qt((g.x(), g.y(), g.width(), g.height()), qtgeom.ratio())
+        self._follow_replies(line)
         if place is not None:
-            self.overlay.show_lines(lines, lambda size: geometry.placed_spot(place, size, area))
+            self.overlay.show_lines(lines, lambda size: geometry.placed_spot(place, size, area), line,
+                                    lambda rect: geometry.touches(rect, box))
         else:
-            self.overlay.show_lines(lines, lambda size: geometry.overlay_spot(box, size, area))
+            self.overlay.show_lines(lines, lambda size: geometry.overlay_spot(box, size, area), line,
+                                    lambda rect: geometry.touches(rect, box))
 
     def _refresh(self):
         self._show_confirmed()
@@ -1312,6 +1389,7 @@ class MainWindow(UpdateFlow, QWidget):
         self.overlay.close()
         if self.hotkey is not None:
             self.hotkey.stop(QApplication.instance())
+        self.reply_keys.stop(QApplication.instance())
         if self.tray is not None:
             self.tray.hide()
         super().closeEvent(event)
@@ -1319,8 +1397,9 @@ class MainWindow(UpdateFlow, QWidget):
 
 
 def preview_lines() -> list:
-    """What "Preview" shows: one made-up message, laid out like a real one."""
-    return [ChatLine("Fog Translate", "Так выглядит перевод.", "ru", tr("This is how a translation looks."), True)]
+    """What "Preview" shows: one made-up message, laid out like a real one – with answers to it when they are switched on."""
+    return [ChatLine("Fog Translate", "Так выглядит перевод.", "ru", tr("This is how a translation looks."), True, replies=(
+        Reply("Спасибо!", tr("Thank you!")), Reply("Хорошая игра!", tr("Good game!")), Reply("Ещё одну?", tr("One more?"))))]
 
 
 def run(argv=None) -> int:

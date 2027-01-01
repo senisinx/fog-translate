@@ -54,7 +54,7 @@ def table(code: str) -> dict:
 
 def keys(combo: str) -> str:
     """A key combination as the keyboards of this language name it."""
-    return combo.replace("Ctrl", "Strg") if _current == "de" else combo
+    return combo.replace("Ctrl", "Strg").replace("Shift", "Umschalt") if _current == "de" else combo
 
 
 def set_language(setting: str) -> str:

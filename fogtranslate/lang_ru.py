@@ -229,4 +229,15 @@ T = {
     "Fog Translate is already running elsewhere and uses these settings. Quit it there first, then start it again.":
         "Fog Translate уже запущен в другом месте и использует эти настройки. Сначала закройте его там, затем запустите снова.",
     "An update of Fog Translate is not complete. Please start the program with start.bat in its folder.": "Обновление Fog Translate не завершено. Запустите программу через start.bat в её папке.",
+    "Suggest answers": "Предлагать ответы",
+    "Three short answers in their language to the newest messages, each with its meaning. A request to Claude, Gemini or ChatGPT then costs about 1.5 to 2 times as much (estimated), and the translation takes longer. The program only copies an answer, you paste and send it yourself.": "Три коротких ответа на новейшие сообщения на языке собеседника, каждый с переводом. Запрос к Claude, Gemini или ChatGPT тогда стоит примерно в 1,5–2 раза дороже (оценка), а перевод занимает больше времени. Программа только копирует ответ — вставляете и отправляете его вы сами.",
+    "None (copy in this window)": "Нет (копировать в этом окне)",
+    "Keys that copy an answer:": "Клавиши для копирования ответа:",
+    "Copied – paste the answer into the chat yourself.": "Скопировано — вставьте ответ в чат сами.",
+    "Not copied: another program is using the clipboard. Please try again.": "Не скопировано: буфер обмена занят другой программой. Попробуйте ещё раз.",
+    "Answers": "Ответы",
+    "Answers · %s copies one": "Ответы · %s — скопировать",
+    "Thank you!": "Спасибо!",
+    "Good game!": "Хорошая игра!",
+    "One more?": "Ещё одну?",
 }

@@ -229,4 +229,15 @@ T = {
     "Fog Translate is already running elsewhere and uses these settings. Quit it there first, then start it again.":
         "Fog Translate가 이미 다른 곳에서 실행 중이며 이 설정을 사용하고 있습니다. 먼저 그곳에서 종료한 다음 다시 시작하세요.",
     "An update of Fog Translate is not complete. Please start the program with start.bat in its folder.": "Fog Translate 업데이트가 완료되지 않았습니다. 프로그램 폴더의 start.bat으로 시작해 주세요.",
+    "Suggest answers": "답장 제안",
+    "Three short answers in their language to the newest messages, each with its meaning. A request to Claude, Gemini or ChatGPT then costs about 1.5 to 2 times as much (estimated), and the translation takes longer. The program only copies an answer, you paste and send it yourself.": "최신 메시지에 대해 상대방의 언어로 된 짧은 답장 세 개를 뜻과 함께 제안합니다. 이때 Claude, Gemini 또는 ChatGPT 요청 한 번의 비용은 약 1.5~2배가 되고(추정) 번역도 더 오래 걸립니다. 프로그램은 답장을 복사만 하며, 붙여넣기와 전송은 직접 해야 합니다.",
+    "None (copy in this window)": "없음(이 창에서 복사)",
+    "Keys that copy an answer:": "답장을 복사하는 키:",
+    "Copied – paste the answer into the chat yourself.": "복사됨 – 답장을 채팅에 직접 붙여넣으세요.",
+    "Not copied: another program is using the clipboard. Please try again.": "복사되지 않음: 다른 프로그램이 클립보드를 사용 중입니다. 다시 시도하세요.",
+    "Answers": "답장",
+    "Answers · %s copies one": "답장 · %s 키로 복사",
+    "Thank you!": "고마워요!",
+    "Good game!": "좋은 게임이었어요!",
+    "One more?": "한 판 더?",
 }

@@ -415,12 +415,13 @@ def _font_style(language: str) -> str:
     return "" if fonts == theme.fonts(current()) else "; font-family:" + ",".join("'%s'" % f for f in fonts)
 
 
-def message_html(lines, target: str = "") -> str:
+def message_html(lines, target: str = "", replies: bool = False) -> str:
     """The message list as HTML – every text from the service escaped, so it can only ever be plain text. ``target`` is
-    the language of the translations."""
+    the language of the translations. ``replies``: with the suggested answers, each with a link that copies it – the link
+    holds only its number, counted over all ``lines``."""
     from html import escape
     c = theme.colours()
-    out = []
+    out, number = [], 0
     for ln in lines:
         code = language_code(ln.language) if ln.translate else ""
         badge = '<img src="lang:%s" width="%d" height="%d">' % (code, px(24), px(24)) if code else ""
@@ -430,6 +431,12 @@ def message_html(lines, target: str = "") -> str:
                    _font_style(target) if ln.translate else own, escape(ln.translation if ln.translate else ln.text)))
         if ln.translate and ln.translation != ln.text:
             text += '<br><span style="color:%s; font-size:%dpx%s">%s</span>' % (c["muted"], px(12.5), own, escape(ln.text))
+        for reply in ln.replies if replies else ():
+            text += ('<br><span style="font-size:%dpx%s">%s</span><span style="color:%s; font-size:%dpx%s"> – %s</span>&nbsp; '
+                     '<a href="copy:%d" style="color:%s; font-size:%dpx">%s</a>'
+                     % (px(13.5), own, escape(reply.text), c["muted"], px(12.5), _font_style(target), escape(reply.meaning),
+                        number, c["text"], px(12.5), tr("Copy")))
+            number += 1
         out.append('<table width="100%%" cellspacing="0" cellpadding="0" style="margin-bottom:%dpx"><tr>'
                    '<td width="%d">%s</td><td>%s</td><td width="%d" align="right" style="color:%s; font-size:%dpx">%s'
                    '</td></tr></table>' % (px(16), px(36), badge, text, px(48), c["muted"], px(12.5), escape(ln.at)))

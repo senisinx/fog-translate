@@ -62,6 +62,7 @@ DEFAULTS = {
     "update_tried": "",              # version last installed without a click – never tried twice (restart loop)
     "seen_version": __version__,     # the version whose news were closed (whatsnew.py); a new installation has none to show
     "hide_hotkey": "Ctrl+Alt+T",     # hides/shows the translations ("" = none)
+    "reply_keys": "Ctrl+Alt",        # with 1, 2 or 3: copies a suggested answer, only while they are on screen ("" = none)
     "spent": {},                     # "YYYY-MM" → estimated USD
     "requests": {},                  # "YYYY-MM-DD" → count
 }

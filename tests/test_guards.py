@@ -34,6 +34,22 @@ def test_no_input_or_process_apis():
             assert not re.search(r"\b" + word + r"\b", text), (name, word)
 
 
+def test_nothing_is_typed_pasted_or_brought_to_the_game():
+    """FTR-0032: a suggested answer goes into the clipboard, on a click or a key – the user does the rest. The clipboard is
+    written in two places and never read, keys come from ``RegisterHotKey`` alone, and the game's window is never brought
+    to the front."""
+    boards = {}
+    for name, text in _sources():
+        for word in ("SetForegroundWindow", "SetFocus", "SetActiveWindow", "BringWindowToTop", "AttachThreadInput", "SwitchToThisWindow",
+                     "WM_CHAR", "WM_PASTE", "WM_KEYDOWN", "VkKeyScan", "pyautogui", "pynput", "QTest", "QKeyEvent"):
+            assert not re.search(r"\b" + word, text), (name, word)
+        assert name == "hotkey.py" or not re.search(r"RegisterHotKey\(", text), name
+        assert not re.search(r"(clipboard\(\)|board)\.(text|mimeData|image|pixmap)\b|GetClipboardData|dataChanged", text), name
+        if "clipboard()" in text:
+            boards[name] = text.count("clipboard()")
+    assert boards == {"app.py": 1, "wizard.py": 1}
+
+
 NETWORK = {"claude.py", "gemini.py", "openai.py", "ollama.py", "http.py",     # the services and their HTTP helper
            "update.py", "relupdate.py"}                         # GitHub: on click, the .exe once after the start
 

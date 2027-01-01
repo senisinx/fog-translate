@@ -1,8 +1,9 @@
-"""One global key combination to hide/show the translations (default Ctrl+Alt+T).
+"""Global key combinations: one hides/shows the translations (default Ctrl+Alt+T), three copy a suggested answer while
+suggestions are on screen (``ReplyKeys``, default Ctrl+Alt+1 to 3).
 
 Uses ``RegisterHotKey`` only – Windows tells our own program when the registered combination is pressed. No
-keyboard hook, no reading of other keys, nothing is sent to the game. The combination is taken system-wide while
-the program runs (the game does not get it), so the default is one DBD does not use.
+keyboard hook, no reading of other keys, nothing is sent to the game. A combination is taken system-wide while it
+is registered (the game does not get it), so the defaults are ones DBD does not use.
 """
 from __future__ import annotations
 
@@ -15,10 +16,11 @@ from .errlog import where
 log = logging.getLogger(__name__)
 IS_WIN = sys.platform == "win32"
 WM_HOTKEY = 0x0312
-HOTKEY_ID = 0x4654                    # "FT"
+HOTKEY_ID = 0x4654                    # "FT"; the three answers have the next ones
 MODS = {"alt": 0x0001, "ctrl": 0x0002, "shift": 0x0004, "win": 0x0008}
 MOD_NOREPEAT = 0x4000
 DEFAULT = "Ctrl+Alt+T"
+REPLY_KEYS = ("Ctrl+Alt", "Ctrl+Shift", "")     # held together with 1, 2 or 3 ("": no keys)
 
 
 def parse(combo: str) -> tuple[int, int] | None:
@@ -54,9 +56,11 @@ def message_id(message_address: int) -> int | None:
 class Hotkey:
     """Register in the GUI thread; ``pressed()`` is called there (through Qt's native event filter)."""
 
-    def __init__(self, combo: str, pressed):
+    def __init__(self, combo: str, pressed, number: int = HOTKEY_ID):
         self.combo = combo
         self.pressed = pressed
+        self.number = number
+        self._told = False
         self.registered = False
         self._filter = None
 
@@ -67,8 +71,10 @@ class Hotkey:
         mods, vk = parsed
         try:
             user32 = ctypes.WinDLL("user32", use_last_error=True)
-            if not user32.RegisterHotKey(None, HOTKEY_ID, mods | MOD_NOREPEAT, vk):
-                log.info("Hotkey %s not available (taken by another program?)", self.combo)
+            if not user32.RegisterHotKey(None, self.number, mods | MOD_NOREPEAT, vk):
+                if not self._told:
+                    log.info("Hotkey %s not available (taken by another program?)", self.combo)
+                self._told = True
                 return False
         except OSError:
             return False
@@ -78,7 +84,7 @@ class Hotkey:
         class Filter(QAbstractNativeEventFilter):
             def nativeEventFilter(self, event_type, message):
                 try:
-                    if bytes(event_type) == b"windows_generic_MSG" and message_id(int(message)) == HOTKEY_ID:
+                    if bytes(event_type) == b"windows_generic_MSG" and message_id(int(message)) == owner.number:
                         owner.pressed()
                         return True, 0
                 except Exception as e:                # never break the event loop
@@ -94,9 +100,31 @@ class Hotkey:
         if not self.registered:
             return
         try:
-            ctypes.WinDLL("user32").UnregisterHotKey(None, HOTKEY_ID)
+            ctypes.WinDLL("user32").UnregisterHotKey(None, self.number)
         except OSError:
             pass
         if app is not None and self._filter is not None:
             app.removeNativeEventFilter(self._filter)
         self.registered = False
+
+
+class ReplyKeys:
+    """``held``+1, 2 and 3, registered only from ``start`` to ``stop`` – the window calls them as suggested answers come and
+    go. ``pressed(0…2)``. All three or none: the window names them in one line."""
+
+    def __init__(self, held: str, pressed):
+        self.held = held
+        self.keys = [Hotkey("%s+%d" % (held, n + 1), lambda n=n: pressed(n), HOTKEY_ID + 1 + n) for n in range(3)] if held else []
+
+    @property
+    def registered(self) -> bool:
+        return bool(self.keys) and all(k.registered for k in self.keys)
+
+    def start(self, app) -> bool:
+        if not self.registered and not all(k.start(app) for k in self.keys):
+            self.stop(app)
+        return self.registered
+
+    def stop(self, app=None):
+        for key in self.keys:
+            key.stop(app)
