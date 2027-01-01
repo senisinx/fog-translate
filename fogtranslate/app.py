@@ -37,6 +37,7 @@ DOT = {"off": "muted", "on": "ok", "wait": "warn", "bad": "bad"}     # stopped, 
 THEME_LABELS = {"auto": N_("Automatic (Windows)"), "light": N_("Light"), "dark": N_("Dark")}
 MIN_CAP, MAX_CAP = 10, 5000
 COPIED_S = 2.0                   # "Copied" stands beside a suggested answer so long
+SETTLE_S = 0.4                   # other answers stand there only since then: a key was still meant for the ones before
 WARN_S = 20.0                    # a warning in place of the translations stays so long
 
 
@@ -74,6 +75,8 @@ class MainWindow(UpdateFlow, QWidget):
         self.tray = None
         self.hotkey = None
         self._copied = None          # (message, number of the answer, until when "Copied" stands beside it)
+        self._answers, self._answers_from = None, 0.0        # (message, its answers) on screen, until when a key does nothing
+        self._listed_replies, self._first_link = [], 0
         self.reply_keys = hotkey.ReplyKeys(settings["reply_keys"], self.copy_reply)
         self.overlay.hidden = lambda: self._follow_replies(None)
         self._quitting = False
@@ -991,8 +994,11 @@ class MainWindow(UpdateFlow, QWidget):
         before = bar.value()
         at_end = before >= bar.maximum() - 4
         lines, replies = self.engine.messages()[-100:], bool(self.settings["suggest_replies"])
-        self._listed_replies = [r.text for ln in lines for r in ln.replies] if replies else []     # by the number in the link
-        self.history.setHtml(message_html(lines, self.settings["target"], replies))
+        listed = [r.text for ln in lines for r in ln.replies] if replies else []
+        if listed != self._listed_replies:                   # new numbers: a click that began on the old list copies nothing
+            self._first_link += len(self._listed_replies)
+            self._listed_replies = listed
+        self.history.setHtml(message_html(lines, self.settings["target"], replies, self._first_link))
         bar.setValue(bar.maximum() if at_end else before)       # reading older messages: stay there
 
     # ---------------------------------------------------------------- suggested answers
@@ -1000,15 +1006,17 @@ class MainWindow(UpdateFlow, QWidget):
         """A key was pressed: put that answer of the message on screen into the clipboard. Nothing else – the user pastes and
         sends it."""
         line = self.overlay.to_answer
-        if line is None or not self.overlay.isVisible() or not self._copy(line.replies[number].text):
+        if line is None or not self.overlay.isVisible() or time.monotonic() < self._answers_from:
+            return
+        if not self._copy(line.replies[number].text):
             return
         self._copied = (line, number, time.monotonic() + COPIED_S)
         QTimer.singleShot(0, self._refresh_overlay)          # not within the key's message: this may give the keys back
 
     def _copy_clicked(self, url):
         number = url.path()
-        if url.scheme() == "copy" and number.isdecimal() and int(number) < len(self._listed_replies):
-            self._copy(self._listed_replies[int(number)])
+        if url.scheme() == "copy" and number.isdecimal() and 0 <= int(number) - self._first_link < len(self._listed_replies):
+            self._copy(self._listed_replies[int(number) - self._first_link])
 
     def _copy(self, text: str) -> bool:
         board = QApplication.clipboard()
@@ -1025,6 +1033,10 @@ class MainWindow(UpdateFlow, QWidget):
         app = QApplication.instance()
         if line is None:
             self.reply_keys.stop(app)
+        answers = None if line is None else (line.key(), line.replies)
+        if answers != self._answers:
+            self._answers_from = time.monotonic() + SETTLE_S if answers and self._answers else 0.0
+            self._answers = answers
         works = line is not None and self.reply_keys.start(app)
         self.overlay.reply_keys = self._reply_keys_text(self.reply_keys.held) if works else ""
         held = self._copied
@@ -1274,13 +1286,12 @@ class MainWindow(UpdateFlow, QWidget):
         screen = QApplication.screenAt(self.overlay.geometry().center()) or QApplication.primaryScreen()
         g = screen.geometry()
         area = qtgeom.from_qt((g.x(), g.y(), g.width(), g.height()), qtgeom.ratio())
-        self._follow_replies(line)
         if place is not None:
             self.overlay.show_lines(lines, lambda size: geometry.placed_spot(place, size, area), line,
-                                    lambda rect: geometry.touches(rect, box))
+                                    lambda rect: geometry.touches(rect, box), self._follow_replies)
         else:
             self.overlay.show_lines(lines, lambda size: geometry.overlay_spot(box, size, area), line,
-                                    lambda rect: geometry.touches(rect, box))
+                                    lambda rect: geometry.touches(rect, box), self._follow_replies)
 
     def _refresh(self):
         self._show_confirmed()

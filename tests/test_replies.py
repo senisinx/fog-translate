@@ -127,6 +127,23 @@ def test_missing_or_broken_suggestions_leave_the_translation(service, broken):
     assert [(ln.translation, ln.replies) for ln in res.lines] == [("hallo 0", ())] and len(bodies) == 1
 
 
+@pytest.mark.parametrize("text", ["www.example.org", "discord.gg/abc", "look: example.com", "a.co/b", "HTTP://X", "t.me"])
+def test_an_address_is_no_answer(text):
+    assert parse({"lines": [_item(replies=[*THREE[:2], {"text": text, "meaning": "ja"}])]}, True)[0].replies == ()
+
+
+@pytest.mark.parametrize("text", ["gg. wp", "ok...", "3.5 gens", "gg.wp", "Mr.Bean", "хорошо.давай"])
+def test_a_full_stop_is_no_address(text):
+    assert parse({"lines": [_item(replies=[*THREE[:2], {"text": text, "meaning": "ja"}])]}, True)[0].replies[2].text == text
+
+
+def test_what_cannot_be_seen_is_not_copied():
+    odd = "g\u200fg\u200e\u061c\u202e\u2066!\u200b\ufeff\U000e0041"
+    family = "\U0001f468\u200d\U0001f469"                                 # one picture, held together by an unseen sign
+    line = parse({"lines": [_item(replies=[{"text": odd, "meaning": odd}, {"text": family, "meaning": "x"}, THREE[2]])]}, True)[0]
+    assert line.replies[0] == Reply("gg!", "gg!") and line.replies[1].text == family
+
+
 def test_a_message_without_the_field_is_read_as_well():
     item = _item()
     del item["replies"]
@@ -169,6 +186,14 @@ def test_an_answer_cut_within_the_suggestions_keeps_the_messages(service):
     with pytest.raises(TranslateError) as e:                       # as before without suggestions
         _ask(service, cut)
     assert e.value.kind == "answer"
+
+
+@pytest.mark.parametrize("end", ['"translate": true', '"translate": true, "rep', '"translate": true, "replies": [{"text": "а, б", "meaning": "x"}, {"te'])
+def test_the_last_message_is_kept_once_its_translation_is_whole(end):
+    """Codex 01.01.2027: cut before the word "replies" was whole, the message was lost and never asked for again."""
+    start = TEXT[:TEXT.rindex('"translate": true')]
+    assert [ln.translation for ln in answer_lines(start + end, True)] == ["hallo 0", "hallo 1"]
+    assert [ln.translation for ln in answer_lines(start + '"translate": tr', True)] == ["hallo 0"]
 
 
 def test_an_answer_cut_anywhere_gives_whole_messages_or_an_error():

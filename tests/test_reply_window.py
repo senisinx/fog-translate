@@ -17,7 +17,7 @@ import test_switching  # noqa: E402
 from fogtranslate import geometry, hotkey, i18n  # noqa: E402
 from fogtranslate.config import Settings  # noqa: E402
 from fogtranslate.lines import ChatLine, Reply  # noqa: E402
-from fogtranslate.overlay import MAX_W, PAD, TranslationOverlay  # noqa: E402
+from fogtranslate.overlay import MAX_W, PAD, WRAP, TranslationOverlay, wrap  # noqa: E402
 from fogtranslate.translate import Result  # noqa: E402
 from fogtranslate.widgets import message_html  # noqa: E402
 
@@ -221,6 +221,20 @@ def test_nothing_of_it_is_in_the_log(chat, caplog, app):
         assert word not in caplog.text, word
 
 
+def test_a_key_just_after_other_answers_came_copies_nothing(chat, app, monkeypatch):
+    """It was meant for the answers that stood there before."""
+    now = [50.0]
+    monkeypatch.setattr("fogtranslate.app.time.monotonic", lambda: now[0])
+    chat.says(ASKED)
+    chat.says(ChatLine("Bo", "trop fort ce match", "fr", "Starkes Spiel", True, replies=ES))
+    chat.win.copy_reply(0)
+    assert chat.board.texts == []
+    now[0] += 0.5
+    chat.win._refresh_overlay()
+    chat.win.copy_reply(0)
+    assert chat.board.texts == [ES[0].text]
+
+
 # ---------------------------------------------------------------- the user's own message
 def test_an_answer_the_user_pasted_gets_no_answers(chat, app):
     chat.says(ASKED)
@@ -258,6 +272,18 @@ def test_the_list_has_a_link_for_every_answer(chat):
     assert "Danke, dir auch!" not in chat.win.history.toPlainText()
 
 
+def test_a_click_that_began_on_the_old_list_copies_nothing(chat):
+    chat.says(ASKED)
+    chat.win._render_history()
+    chat.says(ChatLine("Bo", "trop fort ce match", "fr", "Starkes Spiel", True, replies=ES))
+    chat.win._render_history()
+    chat.win.history.anchorClicked.emit(QUrl("copy:0"))
+    assert chat.board.texts == []
+    assert 'href="copy:3"' in message_html([ASKED], "de", True, 3)
+    chat.win.history.anchorClicked.emit(QUrl("copy:%d" % (chat.win._first_link + 3)))
+    assert chat.board.texts == [ES[0].text]
+
+
 def test_an_answer_is_plain_text_in_the_list():
     bad = replace(ASKED, replies=(Reply('<a href="copy:0">x</a>', "<b>ja</b>"), *RU[1:]))
     html = message_html([bad], "de", True)
@@ -289,15 +315,44 @@ def test_the_chat_stays_free_and_the_newest_message_keeps_its_answers(app, px, t
         return geometry.touches(rect, chat)
     o = _overlay(ASKED, lines, spot, covers, px)
     alone = _overlay(ASKED, [ASKED], spot, covers, px)
-    assert o.lines == lines[-len(o.lines):] and o.lines[-1] is ASKED and o.to_answer is ASKED
-    if covers(alone.rect_on_screen):                                  # no room even for the one: it stays all the same
+    bare = _overlay(None, [ASKED], spot, covers, px)
+    assert o.lines == lines[-len(o.lines):] and o.lines[-1] is ASKED
+    if covers(bare.rect_on_screen):                                   # no room even for the one: it stays all the same
         assert o.lines == [ASKED]
     else:
         assert not covers(o.rect_on_screen)
+    assert (o.to_answer is ASKED) == (alone.to_answer is ASKED)       # the older messages go before the answers
     if top == 700 and px == 18:
         assert o.lines == lines                                       # room enough: nothing is left out
     o.close()
     alone.close()
+    bare.close()
+
+
+def test_without_room_the_answers_go_and_their_keys_too(chat, monkeypatch):
+    """One message has its place beside the chat, with the block it would stand on it."""
+    chat.says(ASKED)
+    high = chat.overlay.height() - 20
+    monkeypatch.setattr("fogtranslate.app.geometry.touches", lambda rect, box: rect[3] > high)
+    for _ in range(3):
+        chat.win._refresh_overlay()
+        assert chat.overlay.isVisible() and chat.overlay.to_answer is None and chat.keys.now == []
+    assert chat.keys.log == THREE                                     # not registered again with every look
+    monkeypatch.setattr("fogtranslate.app.geometry.touches", lambda rect, box: True)
+    chat.win._refresh_overlay()                                       # on the chat either way: the user put it there
+    assert chat.overlay.to_answer == ASKED and chat.keys.now == THREE
+
+
+@pytest.mark.parametrize("px", [18, 48])
+def test_a_word_wider_than_the_window_is_seen_to_its_end(app, px):
+    o = _overlay(None, [ASKED], px=px)
+    wide, word = MAX_W - 2 * PAD, "W" * 80
+    lines = -(-QFontMetrics(o.font_answer).horizontalAdvance(word) // wide)
+    assert o._height(word, o.font_answer, wide) >= lines * QFontMetrics(o.font_answer).height()
+    seen = QFontMetrics(o.font_answer).boundingRect(QRect(0, 0, wide, 100000), wrap(word, o.font_answer, wide), word)
+    assert seen.width() <= wide
+    assert wrap("Warum lasst ihr den Generator liegen? " * 4, o.font_answer, wide) == WRAP      # no word is torn apart
+    o.close()
 
 
 def test_without_answers_nothing_is_left_out(app):

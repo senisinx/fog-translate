@@ -170,7 +170,7 @@ release. An urgent repair may go there directly. Only a folder on `main` is upda
   holds them, the line over the answers does not name them. On "Translations" the answers also stand with older messages,
   each with **Copy**. Only the three newest foreign messages of a request get suggestions, never system lines, "gg" or your own
   language. An answer you copied and sent gets none itself. Without enough room above and below the chat, older
-  translations are left out so that the chat stays free. The service writes more for this: a request costs about 1.5 to 2
+  translations are left out so that the chat stays free, and if that is not enough, the answers, too. The service writes more for this: a request costs about 1.5 to 2
   times as much (estimated) and takes longer. Small Ollama models do not always give usable answers; the translation
   stays all the same. Read the meaning before you send something: an AI writes these answers.
 - **Only with the chat:** translations are on screen only while the marked area shows the chat. When it goes away

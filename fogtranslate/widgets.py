@@ -415,13 +415,13 @@ def _font_style(language: str) -> str:
     return "" if fonts == theme.fonts(current()) else "; font-family:" + ",".join("'%s'" % f for f in fonts)
 
 
-def message_html(lines, target: str = "", replies: bool = False) -> str:
+def message_html(lines, target: str = "", replies: bool = False, first: int = 0) -> str:
     """The message list as HTML – every text from the service escaped, so it can only ever be plain text. ``target`` is
     the language of the translations. ``replies``: with the suggested answers, each with a link that copies it – the link
-    holds only its number, counted over all ``lines``."""
+    holds only its number, counted from ``first`` over all ``lines``."""
     from html import escape
     c = theme.colours()
-    out, number = [], 0
+    out, number = [], first
     for ln in lines:
         code = language_code(ln.language) if ln.translate else ""
         badge = '<img src="lang:%s" width="%d" height="%d">' % (code, px(24), px(24)) if code else ""

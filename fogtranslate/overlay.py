@@ -30,8 +30,15 @@ TEXT = QColor("#eef3f3")
 ORIGINAL = QColor(FOG["muted"])
 COPIED = QColor(FOG["ok"])
 WRAP = int(Qt.TextFlag.TextWordWrap)
+WRAP_WIDE = WRAP | int(Qt.TextFlag.TextWrapAnywhere)     # breaks any word, so only where one alone is too wide
 BLOCK_GAP = 11                           # above and below the line over the suggested answers
 COLUMN_GAP = 22                          # between an answer and its meaning beside it
+
+
+def wrap(text: str, font, width: int) -> int:
+    """How ``text`` is broken into lines of ``width``: between words, or within them when a word does not fit."""
+    fits = QFontMetrics(font).boundingRect(QRect(0, 0, width, 100000), WRAP, text).width() <= width
+    return WRAP if fits else WRAP_WIDE
 
 
 def exclude_from_capture(widget, on: bool) -> bool:
@@ -101,7 +108,7 @@ class TranslationOverlay(QWidget):
 
     def _height(self, text: str, font, width: int) -> int:
         fm = QFontMetrics(font)
-        return fm.boundingRect(QRect(0, 0, width, 100000), int(Qt.TextFlag.TextWordWrap), text).height()
+        return fm.boundingRect(QRect(0, 0, width, 100000), wrap(text, font, width), text).height()
 
     def layout_size(self, lines) -> tuple[int, int]:
         indent = self.badge()[1]
@@ -179,12 +186,13 @@ class TranslationOverlay(QWidget):
             p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), str(n + 1))
             p.setFont(answer)
             p.setPen(TEXT)
-            p.drawText(QRect(text_x, y, width - side - 9, high), WRAP, reply.text)
-            p.setFont(head if done else meaning)
+            p.drawText(QRect(text_x, y, width - side - 9, high), wrap(reply.text, answer, width - side - 9), reply.text)
+            small = head if done else meaning
+            p.setFont(small)
             p.setPen(COPIED if done else ORIGINAL)
             text = self._copied_text() if done else reply.meaning
             if meaning_x is None:
-                p.drawText(QRect(text_x, y + high, width - side - 9, whole - high), WRAP, text)
+                p.drawText(QRect(text_x, y + high, width - side - 9, whole - high), wrap(text, small, width - side - 9), text)
             else:
                 p.drawText(QRect(PAD + meaning_x, y, width - meaning_x, whole), int(Qt.AlignmentFlag.AlignVCenter), text)
 
@@ -206,12 +214,14 @@ class TranslationOverlay(QWidget):
         qx, qy = qtgeom.to_qt((x, y), r)
         return content, (qx, qy, w, h), (x, y, pw, ph)
 
-    def show_lines(self, lines, spot_for_size, to_answer: ChatLine | None = None, covers=lambda rect: False):
+    def show_lines(self, lines, spot_for_size, to_answer: ChatLine | None = None, covers=lambda rect: False,
+                   answering=lambda line: None):
         """``spot_for_size((w, h)) → (x, y)`` in physical screen pixels; hidden when there is nothing to show.
         The window asks five times a second; unchanged lines in the same place are neither measured nor painted
         again (0.12 – a translucent window over the game). ``to_answer``: one of the lines, its suggested answers are
         shown too. They take room: as long as ``covers((x, y, w, h))`` says that the window would stand on the chat, the
-        oldest other messages are left out."""
+        oldest other messages are left out, and then the answers, if that helps. ``answering(line)`` is told before the
+        painting whose answers stand there now (None = no one's)."""
         self.lines = list(lines)
         self.to_answer = to_answer if self.lines else None
         if not self.lines:
@@ -224,6 +234,13 @@ class TranslationOverlay(QWidget):
         while to_answer is not None and len(self.lines) > 1 and covers(outside):
             del self.lines[1 if self.lines[0] is to_answer else 0]
             content, inside, outside = self._place(r, spot_for_size)
+        if to_answer is not None and covers(outside):
+            self.to_answer = None
+            without = self._place(r, spot_for_size)
+            if covers(without[2]):                              # somebody put the window on the chat: leave it as it is
+                self.to_answer = to_answer
+        answering(self.to_answer)                               # may change the line over the answers
+        content, inside, outside = self._place(r, spot_for_size)
         state = (content, inside, self.hide_in_captures, self.copied)
         if self._shown == state and self.isVisible():
             return
@@ -261,7 +278,7 @@ class TranslationOverlay(QWidget):
                 p.setFont(font)
                 p.setPen(colour)
                 height = self._height(text, font, width)
-                p.drawText(QRect(left, y, width, height), int(Qt.TextFlag.TextWordWrap), text)
+                p.drawText(QRect(left, y, width, height), wrap(text, font, width), text)
                 y += height + ROW_GAP
             y += MSG_GAP
         if self.to_answer is not None:

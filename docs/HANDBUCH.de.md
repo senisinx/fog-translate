@@ -184,7 +184,7 @@ Ordner auf `main`.
   abschalten; belegt ein anderes Programm sie, fehlt der Hinweis auf die Tasten über den Antworten. Auf „Übersetzungen“ stehen die Antworten auch bei
   älteren Nachrichten, mit **Kopieren**. Vorschläge bekommen nur die drei neuesten fremden Nachrichten einer Anfrage, nie Systemzeilen, „gg“ oder deine
   eigene Sprache. Eine Antwort, die du kopiert und abgeschickt hast, bekommt selbst keine. Fehlt der Platz über und unter dem
-  Chat, fallen ältere Übersetzungen weg, damit der Chat frei bleibt. Der Dienst schreibt dafür mehr: Eine Anfrage kostet
+  Chat, fallen ältere Übersetzungen weg, damit der Chat frei bleibt, und wenn das nicht reicht, auch die Antworten. Der Dienst schreibt dafür mehr: Eine Anfrage kostet
   etwa 1,5- bis 2-mal so viel (geschätzt) und dauert länger. Kleine Ollama-Modelle liefern nicht immer brauchbare Antworten; die
   Übersetzung bleibt trotzdem. Lies die Bedeutung, bevor du etwas abschickst: Die Antworten schreibt eine KI.
 - **Nur mit Chat:** Die Übersetzungen stehen nur da, solange im markierten Bereich der Chat zu sehen ist. Verschwindet

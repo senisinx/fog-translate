@@ -10,6 +10,7 @@ import copy
 import io
 import json
 import logging
+import re
 import threading
 import time
 import unicodedata
@@ -174,14 +175,28 @@ def _clip(v) -> str:
     return s.strip()[:MAX_FIELD]
 
 
+# an address in an answer, also without "https": with a scheme, with "www.", with a path behind it, or with a usual ending
+_LINK = re.compile(r"://|\bwww\.|\w\.[a-z]{2,}/|\w\.(com|net|org|info|gg|tv|io|me|xyz|link|app|ru|cn)\b", re.IGNORECASE)
+_JOINERS = "\u200c\u200d"          # unseen, but words in Persian and some emoji need them
+
+
+def _seen(text: str) -> str:
+    """``text`` in one line, with nothing in it that one cannot see – it is what goes into the clipboard."""
+    out = []
+    for c in text:
+        kind = unicodedata.category(c)
+        if kind != "Cf" or c in _JOINERS:
+            out.append(" " if kind in ("Cc", "Cs", "Zl", "Zp") else c)
+    return " ".join(_clip("".join(out)).split())
+
+
 def _replies(items) -> tuple[Reply, ...]:
     """Three different short answers with their meaning, or none at all. Each is plain text in one line, like a message."""
     out = {}
     for item in (items if isinstance(items, list) else [])[:REPLIES]:
         if isinstance(item, dict) and isinstance(item.get("text"), str) and isinstance(item.get("meaning"), str):
-            text, meaning = (" ".join(_clip("".join(" " if unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") else c
-                                                    for c in item[k])).split()) for k in ("text", "meaning"))
-            if text and meaning and len(text) <= MAX_REPLY and "://" not in text:
+            text, meaning = _seen(item["text"]), _seen(item["meaning"])
+            if text and meaning and len(text) <= MAX_REPLY and not _LINK.search(text):
                 out.setdefault(text.casefold(), Reply(text, meaning))
     return tuple(out.values()) if len(out) == REPLIES else ()
 
@@ -237,14 +252,22 @@ def _cut_short(text) -> dict | None:
         try:
             item, used = read(rest)
         except ValueError:
-            head, mark, _ = rest.partition('"replies"')      # inside a message its quotes are escaped
-            try:
-                items += [json.loads(head.rstrip().rstrip(",") + "}")] if mark else []
-            except ValueError:
-                pass
+            items += _last_message(rest)
             return {"lines": items} if items else None
         items.append(item)
         at = len(text) - len(rest) + used
+
+
+def _last_message(rest: str) -> list:
+    """[the message that ``rest`` breaks off in, without its suggested answers], or [] when the break is before their place."""
+    wanted = set(SCHEMA["properties"]["lines"]["items"]["required"])
+    for end in [len(rest), *(i for i in range(len(rest) - 1, 0, -1) if rest[i] == ",")]:
+        try:
+            item = json.loads(rest[:end] + "}")
+        except ValueError:
+            continue
+        return [item] if wanted <= set(item) else []
+    return []
 
 
 @contextmanager
