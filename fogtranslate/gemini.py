@@ -15,7 +15,7 @@ import time
 
 from . import http
 from .i18n import N_
-from .translate import SCHEMA, SYSTEM, Result, TranslateError, answer_lines, answered, instruction, png_bytes
+from .translate import Result, TranslateError, answer_lines, answered, instruction, png_bytes, schema, system
 
 NAME = "gemini"
 HOST = "https://generativelanguage.googleapis.com"
@@ -115,12 +115,13 @@ def _openapi(schema):
 
 class Translator:
     def __init__(self, api_key: str, model: str = DEFAULT_MODEL, target: str = "de", post=http.request,
-                 sleep=time.sleep):
+                 sleep=time.sleep, replies: bool = False):
         if not api_key:
             raise TranslateError("key")
         self._key = api_key
         self.model = model if valid_model(model) else DEFAULT_MODEL
         self.target = target
+        self.replies = replies               # also ask for suggested answers
         self._post = post
         self._sleep = sleep
         self.timeout = TIMEOUT_PRO_S if "-pro" in self.model else TIMEOUT_S
@@ -134,11 +135,11 @@ class Translator:
         if self._think_less:
             config["thinkingConfig"] = {"thinkingLevel": "low"}
         if self._json_schema:
-            config["responseJsonSchema"] = SCHEMA
+            config["responseJsonSchema"] = schema(self.replies)
         else:
-            config["responseSchema"] = _openapi(SCHEMA)
+            config["responseSchema"] = _openapi(schema(self.replies))
         return {
-            "systemInstruction": {"parts": [{"text": SYSTEM}]},
+            "systemInstruction": {"parts": [{"text": system(self.replies)}]},
             "contents": [{"role": "user", "parts": [
                 {"inlineData": {"mimeType": "image/png", "data": picture}},
                 {"text": instruction(self.target)},
@@ -188,7 +189,7 @@ class Translator:
                 raise TranslateError("refused")
             parts = (cand.get("content") or {}).get("parts") or []
             text = "".join(p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought"))
-            return Result(answer_lines(text), cost_usd(self.model, data.get("usageMetadata")))
+            return Result(answer_lines(text, self.replies), cost_usd(self.model, data.get("usageMetadata")))
 
 
 def _message(data: dict) -> str:

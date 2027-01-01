@@ -14,8 +14,8 @@ import time
 
 from . import http
 from .i18n import N_
-from .translate import (MAX_TOKENS_DEFAULT, SCHEMA, SYSTEM, Result, TranslateError, answer_lines, answered, instruction,
-                        png_bytes)
+from .translate import (MAX_TOKENS_DEFAULT, MORE_TOKENS, Result, TranslateError, answer_lines, answered, instruction,
+                        png_bytes, schema, system)
 
 NAME = "claude"
 HOST = "https://api.anthropic.com"
@@ -115,25 +115,27 @@ def cost_usd(model: str, usage) -> float:
 class Translator:
     """``post`` (like ``http.exchange``) and ``sleep`` are injectable for tests."""
 
-    def __init__(self, api_key: str, model: str = OFFLINE["haiku"], target: str = "de", post=None, sleep=time.sleep):
+    def __init__(self, api_key: str, model: str = OFFLINE["haiku"], target: str = "de", post=None, sleep=time.sleep,
+                 replies: bool = False):
         if not api_key:
             raise TranslateError("key")
         self._key = api_key
         self.model = model if valid_model(model) else OFFLINE["haiku"]
         self.target = target
+        self.replies = replies               # also ask for suggested answers
         self._post = post or http.exchange
         self._sleep = sleep
 
     def body(self, picture: str) -> dict:
         body = {
-            "max_tokens": MAX_TOKENS_DEFAULT,
+            "max_tokens": MAX_TOKENS_DEFAULT + (MORE_TOKENS if self.replies else 0),
             "messages": [{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": picture}},
                 {"type": "text", "text": instruction(self.target)},
             ]}],
             "model": self.model,
-            "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
-            "system": [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}],
+            "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": schema(self.replies)}},
+            "system": [{"type": "text", "text": system(self.replies), "cache_control": {"type": "ephemeral"}}],
         }
         if self.model in FALLBACK_MODELS:
             body["fallbacks"] = "default"
@@ -173,7 +175,7 @@ class Translator:
                 raise TranslateError("answer", "schema")
             content = data.get("content") if isinstance(data.get("content"), list) else []
             text = next((b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"), "")
-            return Result(answer_lines(text if isinstance(text, str) else ""), cost_usd(self.model, data.get("usage")))
+            return Result(answer_lines(text if isinstance(text, str) else "", self.replies), cost_usd(self.model, data.get("usage")))
 
 
 def _should_retry(status: int, headers: dict) -> bool:

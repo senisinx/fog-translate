@@ -13,7 +13,8 @@ from datetime import date
 
 from . import http
 from .i18n import N_
-from .translate import SCHEMA, SYSTEM, Result, TranslateError, answer_lines, answered, instruction, png_bytes
+from .translate import (MORE_TOKENS, Result, TranslateError, answer_lines, answered, instruction, png_bytes, schema,
+                        system)
 
 NAME = "openai"
 HOST = "https://api.openai.com"
@@ -94,26 +95,28 @@ class Translator:
     """``post`` (like ``http.request``) and ``sleep`` are injectable for tests."""
 
     def __init__(self, api_key: str, model: str = OFFLINE["luna"], target: str = "de", post=http.request,
-                 sleep=time.sleep):
+                 sleep=time.sleep, replies: bool = False):
         if not api_key:
             raise TranslateError("key")
         self._key = api_key
         self.model = model if valid_model(model) else OFFLINE["luna"]
         self.target = target
+        self.replies = replies               # also ask for suggested answers
         self._post = post
         self._sleep = sleep
 
     def body(self, picture: str) -> dict:
         return {
             "model": self.model,
-            "instructions": SYSTEM,
+            "instructions": system(self.replies),
             "input": [{"role": "user", "content": [
                 {"type": "input_image", "image_url": "data:image/png;base64," + picture, "detail": "auto"},
                 {"type": "input_text", "text": instruction(self.target)},
             ]}],
-            "text": {"format": {"type": "json_schema", "name": "chat_lines", "strict": True, "schema": SCHEMA}},
+            "text": {"format": {"type": "json_schema", "name": "chat_lines", "strict": True,
+                                "schema": schema(self.replies)}},
             "reasoning": {"effort": "low"},                 # the lowest that every line takes
-            "max_output_tokens": MAX_TOKENS,
+            "max_output_tokens": MAX_TOKENS + (MORE_TOKENS if self.replies else 0),
             "store": False,
         }
 
@@ -143,7 +146,7 @@ class Translator:
                     or (isinstance(why, dict) and why.get("reason") == "content_filter")):
                 raise TranslateError("refused")
             text = "".join(str(p.get("text", "")) for p in parts if p.get("type") == "output_text")
-            return Result(answer_lines(text), cost_usd(self.model, data.get("usage")))
+            return Result(answer_lines(text, self.replies), cost_usd(self.model, data.get("usage")))
 
 
 def _error(status: int, data: dict) -> TranslateError:

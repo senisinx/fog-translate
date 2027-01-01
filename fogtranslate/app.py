@@ -828,7 +828,7 @@ class MainWindow(UpdateFlow, QWidget):
     def _asks(self) -> tuple:
         """What a translator is made of. Another one starts anew: what waits is dropped, what is being asked is asked again."""
         s, service = self.settings, self.settings["service"]
-        return service, s[services.MODEL_SETTING[service]], s["target"], s.accepted(service), s.key_changes.get(service, 0)
+        return service, s[services.MODEL_SETTING[service]], s["target"], s["suggest_replies"], s.accepted(service), s.key_changes.get(service, 0)
 
     def _key_replaced(self) -> bool:
         """Another key was saved for the service that is translating (also by the assistant beside the window)."""

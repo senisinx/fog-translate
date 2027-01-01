@@ -241,7 +241,7 @@ def test_the_real_start_knows_what_it_was_made_of(win, monkeypatch):
                                                                           join=lambda wait: None))
     _pick(win, "ollama")
     win._start_looper()
-    assert win._asked == win._asks() == ("ollama", "auto", win.settings["target"], True, 0)
+    assert win._asked == win._asks() == ("ollama", "auto", win.settings["target"], False, True, 0)
 
 
 def test_reading_behind_another_window_ends_at_once():
