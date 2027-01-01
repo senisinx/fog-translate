@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+from html import escape
 from types import SimpleNamespace
 
 import pytest
@@ -110,9 +111,11 @@ def start(app):
 def test_after_an_update_the_news_come_at_every_start_until_they_are_closed(start):
     w = start("1.0")
     assert w.news.isVisible() and w.news_title.text() == "New since 1.0"
-    title, sentence = whatsnew.read("en")[0][1:]
-    assert title in w.news_text.text() and sentence in w.news_text.text()
-    assert whatsnew.read("en")[1][1] not in w.news_text.text()     # 1.0 itself is not new
+    told = whatsnew.read("en")
+    old = [version for version, _title, _sentence in told].index("1.0")
+    for _version, title, sentence in told[:old]:
+        assert escape(title) in w.news_text.text() and escape(sentence) in w.news_text.text()
+    assert old and told[old][1] not in w.news_text.text()          # 1.0 itself is not new
     w.settings.save()
     w.close()                                                      # the program ended without "Close"
     w = start()
