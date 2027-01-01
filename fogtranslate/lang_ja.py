@@ -229,4 +229,15 @@ T = {
     "Fog Translate is already running elsewhere and uses these settings. Quit it there first, then start it again.":
         "Fog Translate は別の場所ですでに起動しており、この設定を使用しています。先にそちらを終了してから、もう一度起動してください。",
     "An update of Fog Translate is not complete. Please start the program with start.bat in its folder.": "Fog Translate の更新が完了していません。プログラムのフォルダーにある start.bat から起動してください。",
+    "Suggest answers": "返信を提案する",
+    "Three short answers in their language to the newest messages, each with its meaning. A request to Claude, Gemini or ChatGPT then costs about 1.5 to 2 times as much (estimated), and the translation takes longer. The program only copies an answer, you paste and send it yourself.": "最新のメッセージに対して、相手の言語で短い返信を 3 つ、意味を添えて提案します。Claude、Gemini、ChatGPT へのリクエスト 1 回の費用は約 1.5〜2 倍になり(概算)、翻訳にも時間がかかります。プログラムは返信をコピーするだけです。貼り付けと送信はご自分で行ってください。",
+    "None (copy in this window)": "なし(このウィンドウでコピー)",
+    "Keys that copy an answer:": "返信をコピーするキー:",
+    "Copied – paste the answer into the chat yourself.": "コピーしました – 返信はご自分でチャットに貼り付けてください。",
+    "Not copied: another program is using the clipboard. Please try again.": "コピーできませんでした: 別のプログラムがクリップボードを使用中です。もう一度お試しください。",
+    "Answers": "返信",
+    "Answers · %s copies one": "返信 · %s でコピー",
+    "Thank you!": "ありがとう!",
+    "Good game!": "いい試合でした!",
+    "One more?": "もう一戦どう?",
 }

@@ -11,6 +11,13 @@ _SPACE = re.compile(r"\s+")
 
 
 @dataclass(frozen=True)
+class Reply:
+    """A suggested answer to a message: in the message's language, and what it means in the target language."""
+    text: str
+    meaning: str
+
+
+@dataclass(frozen=True)
 class ChatLine:
     sender: str
     text: str
@@ -18,6 +25,7 @@ class ChatLine:
     translation: str
     translate: bool          # False: already in the target language, or nothing to translate (gg, emoji, numbers)
     at: str = field(default="", compare=False)      # "21:04", when it was first read
+    replies: tuple[Reply, ...] = field(default=(), compare=False)      # none or three (``translate.REPLIES``)
 
     def key(self) -> str:
         return normal(self.sender) + "\x1f" + normal(self.text)
@@ -54,6 +62,12 @@ def same_message(a: ChatLine, b: ChatLine) -> bool:
     if len(short) >= MIN_PART and short in long_:
         return True
     return SequenceMatcher(None, x, y, autojunk=False).ratio() >= SIMILAR
+
+
+def same_words(a: str, b: str) -> bool:
+    """Two readings of one whole text – not one within the other, unlike ``same_message``."""
+    x, y = normal(a), normal(b)
+    return bool(x) and (x == y or SequenceMatcher(None, x, y, autojunk=False).ratio() >= SIMILAR)
 
 
 def _repeats(old: str, new: str) -> bool:

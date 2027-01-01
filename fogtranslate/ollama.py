@@ -9,7 +9,7 @@ import base64
 from typing import NamedTuple
 
 from . import http
-from .translate import SCHEMA, SYSTEM, Result, TranslateError, answer_lines, answered, instruction, png_bytes
+from .translate import Result, TranslateError, answer_lines, answered, instruction, png_bytes, schema, system
 
 NAME = "ollama"
 HOST = "127.0.0.1"
@@ -134,9 +134,10 @@ STAND_IN: dict = {}              # a local model that is slow stays: loading ano
 
 class Translator:
     def __init__(self, model: str = DEFAULT_MODEL, target: str = "de", port: int = DEFAULT_PORT,
-                 post=http.request):
+                 post=http.request, replies: bool = False):
         self.model = model if valid_model(model) else DEFAULT_MODEL
         self.target = target
+        self.replies = replies               # also ask for suggested answers
         self.url = base_url(port) + "/api/chat"
         self._post = post
 
@@ -145,10 +146,10 @@ class Translator:
         body = {
             "model": self.model,
             "stream": False,
-            "format": SCHEMA,
+            "format": schema(self.replies),
             "options": {"temperature": 0.2},
             "messages": [
-                {"role": "system", "content": SYSTEM},
+                {"role": "system", "content": system(self.replies)},
                 {"role": "user", "content": instruction(self.target), "images": [picture]},
             ],
         }
@@ -164,4 +165,4 @@ class Translator:
             raise TranslateError("other", str(status))
         with answered():
             text = (data.get("message") or {}).get("content", "")
-            return Result(answer_lines(text), 0.0)
+            return Result(answer_lines(text, self.replies), 0.0)

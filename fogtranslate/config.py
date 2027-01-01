@@ -47,6 +47,7 @@ DEFAULTS = {
     "daily_cap": 300,                # requests per day at most
     "show_s": 25.0,                  # how long new translations stay on screen
     "show_all": False,               # also show lines already in the target language
+    "suggest_replies": False,        # ask for suggested answers, too: every answer is longer, so it costs more
     "hide_in_captures": False,       # True: the overlay is left out of screenshots/recordings (Windows)
     "read_background": True,         # also read with DBD behind another window – only if nothing covers the chat
     "auto_start": True,              # start watching when the program opens (area marked, notice confirmed, key there)
@@ -61,6 +62,7 @@ DEFAULTS = {
     "update_tried": "",              # version last installed without a click – never tried twice (restart loop)
     "seen_version": __version__,     # the version whose news were closed (whatsnew.py); a new installation has none to show
     "hide_hotkey": "Ctrl+Alt+T",     # hides/shows the translations ("" = none)
+    "reply_keys": "Ctrl+Shift",      # with 1, 2 or 3: copies a suggested answer, only while they are on screen ("" = none)
     "spent": {},                     # "YYYY-MM" → estimated USD
     "requests": {},                  # "YYYY-MM-DD" → count
 }

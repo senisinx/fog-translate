@@ -17,6 +17,8 @@ Fog Translate ist ein Programm für Windows mit öffentlich einsehbarem Quelltex
 | Updates (installiertes Programm) | GitHub (`api.github.com`, Downloads von `github.com` und dessen Speicher-Host) | Nur die Anfrage selbst mit der Kennung `FogTranslate-updater` | Kurz nach dem Start (ohne Antwort bis zu drei weitere Versuche; abschaltbar: „Nicht nach Updates suchen“) und auf Klick. Das Setup wird erst nach deinem Klick geladen, mit „Automatisch installieren“ ohne Klick |
 | Updates (Start über `start.bat`) | GitHub (`github.com` oder `raw.githubusercontent.com`), Pakete von `pypi.org` | `git fetch` oder das Lesen der Versionsnummer; Download der Pakete | Updates nur auf Klick, Pakete beim ersten Start und wenn sie sich geändert haben |
 
+„Antworten vorschlagen“ (Optionen, anfangs aus) schickt keine eigene Anfrage und nichts Weiteres über dich: Die Anweisung im Übersetzen ist dann länger, und der Dienst schreibt zu den neuesten Nachrichten Antworten dazu. Die Vorschläge stehen nur im Arbeitsspeicher. Kopierst du einen, liegt er in der Zwischenablage von Windows, auch in deren Verlauf oder in der Cloud, wenn du das in Windows eingeschaltet hast. Was schon in der Zwischenablage ist, liest das Programm nicht.
+
 Jeder dieser Dienste sieht dabei, wie bei jeder Internetverbindung, deine IP-Adresse. Die Anfragen an Claude, Gemini und ChatGPT laufen über **deinen eigenen API-Key und dein Konto** dort. Was der Anbieter mit den Daten macht und wie lange er sie aufbewahrt, bestimmen seine Bedingungen:
 
 - Anthropic: <https://www.anthropic.com/legal/privacy>
@@ -81,6 +83,8 @@ Fog Translate is a program for Windows with publicly viewable source code (terms
 | "Test service" | The chosen service | A made-up sample chat instead of your screen, otherwise as for translating. When called with `--test PICTURE`, the picture you name | Only on your click or call |
 | Updates (installed program) | GitHub (`api.github.com`, downloads from `github.com` and its storage host) | Only the request itself, with the name `FogTranslate-updater` | Shortly after the start (without an answer up to three more tries; can be switched off: "Do not look for updates") and on your click. The setup is downloaded only after your click, with "Install automatically" without one |
 | Updates (started with `start.bat`) | GitHub (`github.com` or `raw.githubusercontent.com`), packages from `pypi.org` | `git fetch` or reading the version number; download of the packages | Updates only on your click, packages at the first start and when they changed |
+
+"Suggest answers" (Options, off at first) sends no request of its own and nothing more about you: the instruction for translating is longer then, and the service adds answers to the newest messages. The suggestions are in memory only. When you copy one, it is in the Windows clipboard, also in its history or in the cloud if you switched that on in Windows. What is in the clipboard already is never read.
 
 As with every internet connection, each of these services sees your IP address. Requests to Claude, Gemini and ChatGPT use **your own API key and your account** there. What the provider does with the data and how long it keeps them is set by its terms:
 

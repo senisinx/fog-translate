@@ -204,7 +204,7 @@ def make(settings, service: str = ""):
     once."""
     service = service or settings["service"]
     model = settings[MODEL_SETTING[service]]
-    target = settings["target"]
+    target, replies = settings["target"], settings["suggest_replies"]
     module = MODULES[service]
 
     def watched(send, *args, **kwargs):      # the last step before it goes out
@@ -218,7 +218,7 @@ def make(settings, service: str = ""):
     if service == "ollama":
         port = int(settings["ollama_port"])
         post = _only_here(port, _only_while_chosen(settings, service, lambda *a, **kw: watched(ollama.http.request, *a, **kw)))
-        chooser = models.Chooser(model, lambda m: ollama.Translator(m, target, port, post), lambda: ollama.available(port),
+        chooser = models.Chooser(model, lambda m: ollama.Translator(m, target, port, post, replies), lambda: ollama.available(port),
                                  ollama.rank, ollama.offline, ollama.STAND_IN)
         return chooser
     _confirmed(settings, service)
@@ -253,7 +253,7 @@ def make(settings, service: str = ""):
     key = settings.api_key(service)
     if not key:
         raise TranslateError("key")
-    chooser = models.Chooser(model, lambda m: module.Translator(key, m, target, post=post),
+    chooser = models.Chooser(model, lambda m: module.Translator(key, m, target, post=post, replies=replies),
                              lambda: module.available(key, get), module.rank, module.offline, module.STAND_IN,
                              none_left=getattr(module, "NONE_LEFT", "model"))
     chooser.area = lambda: settings["region"]

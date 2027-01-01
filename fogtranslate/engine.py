@@ -14,11 +14,12 @@ from datetime import datetime
 
 from . import field, geometry
 from .change import MIN_TEXT_PX, ChangeGate, differs, first_new_row, scroll_shift
-from .lines import ChatLine, Transcript
+from .lines import ChatLine, Transcript, same_words
 from .translate import Result, TranslateError
 
 log = logging.getLogger(__name__)
 KEEP_SHOWN = 6
+KEEP_COPIED = 20             # suggested answers the user copied: read in the chat, they are the user's own messages
 KEEP_AT = 0.35                   # scrolled this share of the area since the last kept picture → keep another one
 BACKLOG_MAX = 4                  # kept pictures waiting for the next request: the newest ones …
 SAVED_MAX = 2                    # … and of those pushed out the ones most likely to be the chat (``_keep``)
@@ -66,6 +67,7 @@ class Engine:
         self.now = now
         self.gate = ChangeGate()
         self.transcript = Transcript()
+        self._copied: list[str] = []           # suggested answers the user copied (in memory only)
         self.shown: dict[str, float] = {}      # key of a message on screen → when it (last) changed
         self.status = "idle"         # idle | no_region | no_game | background | covered | watching | asking | cap | error
         self.error = ""
@@ -689,7 +691,9 @@ class Engine:
             # the service found no message in what was sent: whatever the area shows, asking again at once only
             # costs – wait longer each time until an answer reads something
             self._nothing_read(asked, n)
-        added, replaced = self.transcript.add([replace(ln, at=n.strftime("%H:%M")) for ln in outcome.lines])
+        added, replaced = self.transcript.add([
+            replace(ln, at=n.strftime("%H:%M"), replies=() if ln.replies and self._own(ln) else ln.replies)
+            for ln in outcome.lines])
         self.last_counts = {"read": len(outcome.lines), "foreign": sum(1 for ln in outcome.lines if ln.translate),
                             "new": len(added), "replaced": len(replaced),
                             "seconds": round(float(getattr(outcome, "seconds", 0.0)), 2)}
@@ -716,6 +720,22 @@ class Engine:
                 self._pending = self._whole          # came meanwhile: the whole area, not only its new line
                 self._look_again(self._seen_now[0])
         self._not_before = self._empty_at + self._empty_wait(n.strftime("%Y-%m-%d"))
+
+    @_locked
+    def copied(self, text: str) -> None:
+        """The user took this suggested answer: once it stands in the chat, nobody needs answers to it."""
+        self._copied = [*self._copied, text][-KEEP_COPIED:]
+
+    def _own(self, line: ChatLine) -> bool:
+        return any(same_words(line.text, text) for text in self._copied)
+
+    def to_answer(self, lines) -> ChatLine | None:
+        """The message whose suggested answers are shown: the newest foreign one of ``lines``, if it has some – never an
+        older one in its place."""
+        if not self.settings["suggest_replies"]:
+            return None
+        newest = next((ln for ln in reversed(lines) if ln.translate and ln.sender), None)
+        return newest if newest is not None and newest.replies else None
 
     def wanted(self, line: ChatLine) -> bool:
         return line.translate or bool(self.settings["show_all"])
