@@ -8,9 +8,10 @@ import pytest
 
 pytest.importorskip("PySide6.QtWidgets")
 
-from PySide6.QtCore import QRect, QUrl  # noqa: E402
-from PySide6.QtGui import QFontMetrics, QImage  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, Qt, QUrl  # noqa: E402
+from PySide6.QtGui import QFontMetrics, QImage, QRegion  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 import test_requests_limit  # noqa: E402
 import test_switching  # noqa: E402
@@ -138,11 +139,11 @@ def test_switched_off_there_are_no_answers_and_no_keys(chat):
 def test_all_three_keys_or_none_and_the_line_names_only_keys_that_work(chat):
     chat.keys.taken = {"Ctrl+Shift+2"}
     chat.says(ASKED)
-    assert chat.keys.now == [] and chat.overlay.to_answer == ASKED and chat.overlay._heading() == "Answers"
+    assert chat.keys.now == [] and chat.overlay.to_answer == ASKED and chat.overlay._heading() == "Answers · click to copy"
     chat.overlay.hide()
     chat.keys.taken = set()
     chat.win._refresh_overlay()                                       # the other program is gone
-    assert chat.keys.now == THREE and chat.overlay._heading() == "Answers · Ctrl+Shift+1 / 2 / 3 copies one"
+    assert chat.keys.now == THREE and chat.overlay._heading() == "Answers · click or Ctrl+Shift+1 / 2 / 3 to copy"
 
 
 def test_other_keys_are_taken_at_once_and_kept(chat):
@@ -154,7 +155,7 @@ def test_other_keys_are_taken_at_once_and_kept(chat):
         box.activated.emit(box.currentIndex())
         chat.win._refresh_overlay()
         assert chat.keys.now == now and Settings()["reply_keys"] == held
-    assert chat.overlay._heading() == "Answers"
+    assert chat.overlay._heading() == "Answers · click to copy"
 
 
 @pytest.mark.parametrize("held", ["Shift", "Banana", "x+y"])
@@ -452,3 +453,78 @@ def test_the_keys_at_first_leave_altgr_alone():
     from fogtranslate.config import DEFAULTS
     mods = [hotkey.parse("%s+%d" % (DEFAULTS["reply_keys"], n))[0] for n in (1, 2, 3)]
     assert mods == [hotkey.MODS["ctrl"] | hotkey.MODS["shift"]] * 3 and DEFAULTS["reply_keys"] == hotkey.REPLY_KEYS[0]
+
+
+# ---------------------------------------------------------------- a click on an answer over the game
+def _mouse(app, buttons, number, then=None, button="LeftButton"):
+    """Down on answer ``number``, up on ``then`` (the same)."""
+    button = getattr(Qt.MouseButton, button)
+    QTest.mousePress(buttons, button, Qt.KeyboardModifier.NoModifier, buttons.fields[number].center())
+    QTest.mouseRelease(buttons, button, Qt.KeyboardModifier.NoModifier, buttons.fields[number if then is None else then].center())
+    app.processEvents()
+
+
+def test_a_click_on_an_answer_copies_it(chat, app):
+    chat.says(OLDER, ASKED)
+    buttons = chat.overlay.buttons
+    assert buttons.isVisible() and len(buttons.fields) == 3
+    _mouse(app, buttons, 2)
+    assert chat.board.texts == ["В другой раз!"] and chat.overlay.copied == 2
+    _mouse(app, buttons, 0, then=1)                                   # drawn away: taken back
+    _mouse(app, buttons, 0, button="RightButton")
+    assert chat.board.texts == ["В другой раз!"]
+
+
+def test_only_the_answers_can_be_clicked_and_never_take_the_focus(chat):
+    chat.says(ChatLine("Bo", "gg", "en", "gg", False))
+    assert not chat.overlay.buttons.isVisible()
+    chat.says(ASKED)
+    o, b = chat.overlay, chat.overlay.buttons
+    through, no_focus = Qt.WindowType.WindowTransparentForInput, Qt.WindowType.WindowDoesNotAcceptFocus
+    assert o.windowFlags() & through and o.windowFlags() & no_focus
+    assert not b.windowFlags() & through and b.windowFlags() & no_focus and b.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    assert QRect(o.pos(), o.size()).contains(QRect(b.pos(), b.size()))      # within what the look thread blacks out
+    top = o.height() - PAD - o._answers()[1]
+    assert b.y() >= o.y() + top                                       # the messages and the line over the answers are not in it
+    o.hide()
+    assert not b.isVisible()
+
+
+def test_the_fields_are_where_the_answers_are_painted(app):
+    for px in (12, 18, 30):
+        o = _overlay(ASKED, [OLDER, ASKED], px=px)
+        rows, height, _w = o._answers()
+        top = o.height() - PAD - height
+        assert len(o._fields()) == len(rows)
+        for (y, whole, *_), f in zip(rows, o._fields()):
+            assert f.top() <= top + y and f.bottom() >= top + y + whole - 1 and o.rect().contains(f)
+        for a, b in zip(o._fields(), o._fields()[1:]):
+            assert not a.intersects(b)
+        o.hide()
+
+
+def test_a_click_that_began_on_other_answers_copies_nothing(chat, app):
+    chat.says(ASKED)
+    b = chat.overlay.buttons
+    QTest.mousePress(b, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, b.fields[0].center())
+    chat.win._answers_from = 0.0
+    chat.says(ChatLine("Bo", "trop fort ce match", "fr", "Starkes Spiel", True, replies=ES))
+    chat.win._answers_from = 0.0
+    QTest.mouseRelease(b, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, b.fields[0].center())
+    app.processEvents()
+    assert chat.board.texts == []
+
+
+def test_the_fields_are_unseen_but_not_wholly_transparent(app):
+    """Windows passes a click on a wholly transparent pixel of such a window on to the game."""
+    o = _overlay(ASKED, [ASKED])
+    img = QImage(o.buttons.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(0)
+    o.buttons.render(img, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+    at = o.buttons.fields[1].center()
+    assert 1 <= img.pixelColor(at).alpha() <= 3
+    o.buttons._hover(1)
+    img.fill(0)
+    o.buttons.render(img, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+    assert img.pixelColor(at).alpha() > 10 and img.pixelColor(o.buttons.fields[0].center()).alpha() <= 3
+    o.hide()

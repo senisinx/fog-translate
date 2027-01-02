@@ -142,8 +142,13 @@ def _rect(hwnd):
     return rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top
 
 
+SEEN_THROUGH: set[int] = set()   # our own clickable windows that hide nothing (overlay.AnswerButtons)
+
+
 def _covers(h) -> bool:
-    """It can hide something: visible, not minimised, drawn, not click-through, not the taskbar."""
+    """It can hide something: visible, not minimised, drawn, not click-through, not the taskbar, not our own SEEN_THROUGH."""
+    if int(h or 0) in SEEN_THROUGH:
+        return False
     click_through = WS_EX_LAYERED | WS_EX_TRANSPARENT
     return bool(user32.IsWindowVisible(h) and not user32.IsIconic(h) and not _cloaked(h)
                 and (user32.GetWindowLongW(h, GWL_EXSTYLE) & click_through) != click_through and _class(h) not in NOT_COVERING)

@@ -31,7 +31,7 @@ Nach dem Start fragt Fog Translate bei GitHub nach einer neuen Version und insta
 2. Dead by Daylight in einer Lobby mit sichtbarem Chat öffnen und „Chat-Bereich markieren“ klicken. Zieh einen Rahmen um den ganzen Chat, samt der Eingabezeile („Enter text…“ im englischen Spiel) und etwas breiter als die längste Zeile.
 3. „Speichern“ klicken. Danach startet die Übersetzung von selbst, sonst mit „Start“.
 
-`Strg+Alt+T` blendet die Übersetzungen aus und wieder ein. Auf Wunsch schlägt Fog Translate Antworten in deren Sprache vor; `Strg+Umschalt+1`, `2` oder `3` kopiert eine davon.
+`Strg+Alt+T` blendet die Übersetzungen aus und wieder ein. Auf Wunsch schlägt Fog Translate Antworten in deren Sprache vor; ein Klick oder `Strg+Umschalt+1`, `2` oder `3` kopiert eine davon.
 
 ## Dienste und Kosten
 
