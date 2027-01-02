@@ -362,3 +362,16 @@ def test_the_setup_shows_the_terms_in_the_chosen_language():
         else:
             assert "LICENSE" in text.split("\n8. ", 1)[1], code       # the closing note names the text that applies
             assert len(text) > 0.3 * len(en), code
+
+
+@pytest.mark.parametrize("own, expected", [(None, "1"), ("3", "3")])
+def test_numpy_sets_no_memory_aside_for_a_thread_per_core(own, expected):
+    """FTR-0033: OpenBLAS reserves tens of megabytes per thread when numpy loads – the package limits it first."""
+    env = {k: v for k, v in os.environ.items() if k != "OPENBLAS_NUM_THREADS"}
+    if own:
+        env["OPENBLAS_NUM_THREADS"] = own
+    code = ("import sys, os, fogtranslate; assert 'numpy' not in sys.modules; "
+            "print(os.environ['OPENBLAS_NUM_THREADS'])")
+    out = subprocess.run([sys.executable, "-c", code], env=env, cwd=os.path.dirname(ROOT), capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == expected
