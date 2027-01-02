@@ -79,6 +79,7 @@ class MainWindow(UpdateFlow, QWidget):
         self._listed_replies, self._first_link = [], 0
         self.reply_keys = hotkey.ReplyKeys(settings["reply_keys"], self.copy_reply)
         self.overlay.hidden = lambda: self._follow_replies(None)
+        self.overlay.chosen = self.copy_reply
         self._quitting = False
         self._preview_lines = None   # what it shows instead of the made-up one (a warning)
         self._preview_until = 0.0    # a made-up translation is on screen until then ("Preview")
@@ -434,7 +435,7 @@ class MainWindow(UpdateFlow, QWidget):
                             "muted", wrap=True))
         self.reply_held = Combo()
         for held in dict.fromkeys((*hotkey.REPLY_KEYS[:-1], s["reply_keys"], "")):
-            self.reply_held.addItem(self._reply_keys_text(held) or tr("None (copy in this window)"), held)
+            self.reply_held.addItem(self._reply_keys_text(held) or tr("None (copy with a click)"), held)
         self.reply_held.setCurrentIndex(self.reply_held.findData(s["reply_keys"]))
         self.reply_held.activated.connect(self._reply_keys_changed)
         row = margins(QHBoxLayout(), 0, 12, 0, 0, 14)
@@ -1003,7 +1004,7 @@ class MainWindow(UpdateFlow, QWidget):
 
     # ---------------------------------------------------------------- suggested answers
     def copy_reply(self, number: int):
-        """A key was pressed: put that answer of the message on screen into the clipboard. Nothing else – the user pastes and
+        """A key was pressed, or the answer clicked: put that answer of the message on screen into the clipboard. Nothing else – the user pastes and
         sends it."""
         line = self.overlay.to_answer
         if line is None or not self.overlay.isVisible() or time.monotonic() < self._answers_from:
@@ -1064,7 +1065,7 @@ class MainWindow(UpdateFlow, QWidget):
 
     def pick_spot(self):
         """Choose where the translations appear – on a still picture like the chat area: the translation window
-        lets every click through, and over the game a window of ours gets no clicks, so it cannot be dragged."""
+        lets every click through but those on suggested answers, so it cannot be dragged."""
         game = window.find_game()
         if game is None or game.minimized:
             self._say(tr("Open Dead by Daylight first (not minimised), then choose the position."))

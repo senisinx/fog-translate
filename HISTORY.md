@@ -4,7 +4,7 @@
 
 What is new for users in each version, the newest first; of the older versions only a selection.
 
-- **Suggested answers 1.2** – Fog Translate suggests three short answers to the newest message, in the other player's language and with their meaning. Ctrl+Shift+1, 2 or 3 copies one, you paste and send it yourself. Switch it on under “Options”; a request then costs an estimated 1.5 to 2 times as much.
+- **Suggested answers 1.2** – Fog Translate suggests three short answers to the newest message, in the other player's language and with their meaning. A click on one or Ctrl+Shift+1, 2 or 3 copies it, you paste and send it yourself. Switch it on under “Options”; a request then costs an estimated 1.5 to 2 times as much.
 - **News after an update 1.1** – After an update the window shows what is new since the version you used before. Requests and their costs are counted to the end, also those of a test. For Ollama the setup assistant shows the next step. Messages are held back for minutes less often when the input line lies at the edge of the marked area.
 - **Knows when the chat is open 1.0** – The program tells by the chat's entry line whether the chat is open, speaks German too, never changes to a dearer model by itself, uses Gemini only with billing and from the age of 18, and cleans up pasted keys.
 - **One window 0.16** – A second start brings the open window to the front, and the setup begins only when no program file is in use.

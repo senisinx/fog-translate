@@ -1,4 +1,5 @@
-"""The translation window: frameless, always on top, click-through, never takes focus.
+"""The translation window: frameless, always on top, click-through, never takes focus. Only its suggested answers can be
+clicked (``AnswerButtons``): a click copies one, the game keeps the focus and every other click.
 
 It shows up in screenshots and recordings (Saru's wish). The program never reads it back: the look thread blacks
 out its rectangle (``grab.blank``). Optionally (``hide_in_captures``) it is excluded from capture on Windows
@@ -12,7 +13,7 @@ from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from . import qtgeom, theme
+from . import qtgeom, theme, window
 from .i18n import current, tr
 from .lines import ChatLine
 from .widgets import language_code, paint_badge
@@ -52,6 +53,75 @@ def exclude_from_capture(widget, on: bool) -> bool:
     return bool(user32.SetWindowDisplayAffinity(ctypes.c_void_p(int(widget.winId())), 0x11 if on else 0))
 
 
+class AnswerButtons(QWidget):
+    """What can be clicked over the game: one field on each suggested answer, a window of its own on the overlay. It takes no
+    focus, so the chat's input line keeps it and the user can paste at once. Windows gives a click to such a window only where
+    it is not wholly transparent: the fields have an alpha of 1, unseen, and between them every click goes to the game."""
+
+    UNSEEN, UNDER_MOUSE = QColor(0, 0, 0, 1), QColor(255, 255, 255, 26)
+
+    def __init__(self, overlay, chosen):
+        super().__init__(overlay, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+                         | Qt.WindowType.Tool | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMouseTracking(True)
+        self._chosen = chosen                # (number) – that answer was clicked
+        self.fields: list[QRect] = []
+        self._answers = None                 # whose answers the fields are
+        self._pressed = None                 # (number, answers) where the button went down
+        self._over: int | None = None
+
+    def place(self, corner, fields, answers):
+        """``fields`` in the overlay's pixels, ``corner`` its top left one on the screen."""
+        box = QRect()
+        for f in fields:
+            box = box.united(f)
+        self.fields, self._answers = [f.translated(-box.topLeft()) for f in fields], answers
+        self.setGeometry(box.translated(corner))
+        if sys.platform == "win32":
+            window.SEEN_THROUGH.add(int(self.winId()))      # before it is there: it must not count as lying over the chat
+        self.show()
+        self.update()
+
+    def _at(self, event) -> int | None:
+        at = event.position().toPoint()
+        return next((n for n, f in enumerate(self.fields) if f.contains(at)), None)
+
+    def _hover(self, number):
+        if number != self._over:
+            self._over = number
+            self.update()
+
+    def mouseMoveEvent(self, event):
+        self._hover(self._at(event))
+
+    def leaveEvent(self, event):
+        self._hover(None)
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event):
+        number = self._at(event)
+        left = event.button() == Qt.MouseButton.LeftButton and number is not None
+        self._pressed = (number, self._answers) if left else None
+
+    def mouseReleaseEvent(self, event):
+        pressed, self._pressed = self._pressed, None
+        if event.button() == Qt.MouseButton.LeftButton and pressed is not None and pressed == (self._at(event), self._answers):
+            self._chosen(pressed[0])                        # other answers came under the mouse meanwhile: nothing
+
+    def hideEvent(self, event):
+        self._pressed = self._over = None
+        super().hideEvent(event)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        for n, f in enumerate(self.fields):
+            p.fillRect(f, self.UNDER_MOUSE if n == self._over else self.UNSEEN)
+        p.end()
+
+
 class TranslationOverlay(QWidget):
     def __init__(self, font_px: int = 18, show_original: bool = True):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
@@ -67,6 +137,8 @@ class TranslationOverlay(QWidget):
         self.reply_keys = ""                 # the keys that copy one, as the line over them names them ("" = none work)
         self.copied: int | None = None       # the answer just copied
         self.hidden = lambda: None           # called when the window goes away, whoever hides it
+        self.chosen = lambda number: None    # called when an answer was clicked
+        self.buttons = AnswerButtons(self, lambda number: self.chosen(number))
         self.set_font_px(font_px)
         self.hide_in_captures = False
         self._affinity = None
@@ -157,11 +229,17 @@ class TranslationOverlay(QWidget):
         return round(self.font_main.pixelSize() * 1.15)
 
     def _heading(self) -> str:
-        return tr("Answers · %s copies one") % self.reply_keys if self.reply_keys else tr("Answers")
+        return tr("Answers · click or %s to copy") % self.reply_keys if self.reply_keys else tr("Answers · click to copy")
 
     @staticmethod
     def _copied_text() -> str:
         return "✓ " + tr("Copied")
+
+    def _fields(self) -> list[QRect]:
+        """Where a click takes each answer: its number, its text and its meaning, in pixels of this window."""
+        rows, height, _width = self._answers()
+        top = self.height() - PAD - height
+        return [QRect(PAD - 4, top + y - 3, self.width() - 2 * PAD + 8, whole + 6) for y, whole, _r, _x, _high in rows]
 
     def _paint_answers(self, p: QPainter):
         rows, height, _width = self._answers()
@@ -248,8 +326,13 @@ class TranslationOverlay(QWidget):
         self.rect_on_screen = outside                           # physical, for blacking it out
         if not self.isVisible():
             self.show()
+        if self.to_answer is None:
+            self.buttons.hide()
+        else:
+            self.buttons.place(self.pos(), self._fields(), (self.to_answer.key(), self.to_answer.replies))
         if self._affinity is not self.hide_in_captures:
             exclude_from_capture(self, self.hide_in_captures)
+            exclude_from_capture(self.buttons, self.hide_in_captures)
             self._affinity = self.hide_in_captures
         self._shown = state
         self.update()
@@ -257,6 +340,7 @@ class TranslationOverlay(QWidget):
     def hideEvent(self, event):
         self.rect_on_screen = None
         self._shown = None
+        self.buttons.hide()
         self.hidden()
         super().hideEvent(event)
 

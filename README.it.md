@@ -33,7 +33,7 @@ Dopo l'avvio Fog Translate chiede a GitHub se c'è una nuova versione e, con l'i
 2. Apri Dead by Daylight in una lobby con la chat visibile e fai clic su «Seleziona area della chat». Traccia un riquadro intorno a tutta la chat, compresa la riga di immissione («Enter text…» nel gioco in inglese) e un po' più largo della riga più lunga.
 3. Fai clic su «Salva». La traduzione parte poi da sola, altrimenti fai clic su «Avvia».
 
-`Ctrl+Alt+T` nasconde e mostra le traduzioni. Se vuoi, Fog Translate suggerisce risposte nella loro lingua; `Ctrl+Shift+1`, `2` o `3` ne copia una.
+`Ctrl+Alt+T` nasconde e mostra le traduzioni. Se vuoi, Fog Translate suggerisce risposte nella loro lingua; un clic o `Ctrl+Shift+1`, `2` o `3` ne copia una.
 
 ## Servizi e costi
 
