@@ -230,7 +230,7 @@ T = {
         "Fog Translate 已在别处运行并正在使用这些设置。请先在那里退出，然后重新启动。",
     "An update of Fog Translate is not complete. Please start the program with start.bat in its folder.": "Fog Translate 的更新未完成。请通过程序文件夹中的 start.bat 启动程序。",
     "Suggest answers": "建议回复",
-    "Three short answers in their language to the newest messages, each with its meaning. A request to Claude, Gemini or ChatGPT then costs about 1.5 to 2 times as much (estimated), and the translation takes longer. The program only copies an answer, you paste and send it yourself.": "针对最新的消息，用对方的语言给出三条简短回复，并附上含义。启用后，每次向 Claude、Gemini 或 ChatGPT 发送请求的费用约为原来的 1.5 到 2 倍（估算），翻译也会更慢。程序只负责复制回复，粘贴和发送由你自己完成。",
+    "Three short answers in their language to the newest messages, each with its meaning. They come shortly after the translation, with a second request to the same service: it gets the text of up to three messages once more, without the senders' names. It counts toward the daily limit; with Claude, Gemini or ChatGPT a new message then costs about 2 to 2.5 times as much (estimated). The program only copies an answer, you paste and send it yourself.": "针对最新的消息，用对方的语言给出三条简短回复，并附上含义。回复会在翻译之后不久出现，为此会向同一服务发送第二次请求：再次发送最多三条消息的文字，不含发送者的名字。该请求计入每日上限；使用 Claude、Gemini 或 ChatGPT 时，一条新消息的费用约为原来的 2 到 2.5 倍（估算）。程序只负责复制回复，粘贴和发送由你自己完成。",
     "None (copy with a click)": "无（点击复制）",
     "Keys that copy an answer:": "复制回复的按键：",
     "Copied – paste the answer into the chat yourself.": "已复制，请自行将回复粘贴到聊天中。",

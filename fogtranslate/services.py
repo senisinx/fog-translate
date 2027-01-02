@@ -1,6 +1,7 @@
 """The translation services the user can choose, and building the chosen one from the settings."""
 from __future__ import annotations
 
+import functools
 import threading
 import time
 
@@ -204,26 +205,38 @@ def make(settings, service: str = ""):
     once."""
     service = service or settings["service"]
     model = settings[MODEL_SETTING[service]]
-    target, replies = settings["target"], settings["suggest_replies"]
+    target = settings["target"]
     module = MODULES[service]
+    asker: list = []                         # [the chooser, the one for the suggested answers]: each has its own way out
 
-    def watched(send, *args, **kwargs):      # the last step before it goes out
-        if chooser.stopped.is_set():
+    def watched(who: int, send, *args, **kwargs):      # the last step before it goes out
+        if asker[who].stopped.is_set():
             raise TranslateError("changed")  # never sent, so never counted
         try:
             return send(*args, **kwargs)
         except ollama.http.NoAnswer:
-            chooser.unanswered = True        # also when the next try is answered with an error, or does not go out
+            asker[who].unanswered = True     # also when the next try is answered with an error, or does not go out
             raise
+
+    def complete(chooser, build):            # ``build(who)``: a model's translator on the way out of that one
+        chooser.area = lambda: settings["region"]
+        asker.append(chooser)
+        if settings["suggest_replies"]:
+            chooser.answerer = models.Answerer(chooser, build(1))
+            asker.append(chooser.answerer)
+        return chooser
     if service == "ollama":
         port = int(settings["ollama_port"])
-        post = _only_here(port, _only_while_chosen(settings, service, lambda *a, **kw: watched(ollama.http.request, *a, **kw)))
-        chooser = models.Chooser(model, lambda m: ollama.Translator(m, target, port, post, replies), lambda: ollama.available(port),
-                                 ollama.rank, ollama.offline, ollama.STAND_IN)
-        return chooser
+
+        def local(who: int):
+            post = _only_here(port, _only_while_chosen(settings, service, lambda *a, **kw: watched(who, ollama.http.request, *a, **kw)))
+            return lambda m: ollama.Translator(m, target, port, post)
+        return complete(models.Chooser(model, local(0), lambda: ollama.available(port), ollama.rank, ollama.offline,
+                                       ollama.STAND_IN), local)
     _confirmed(settings, service)
 
-    def noted(*args, **kwargs):
+    def noted(who: int, *args, **kwargs):
+        chooser = asker[who]
         if service in SERVICE_GAP_S and not chooser.stopped.is_set():
             with _SENDING:                   # one after the other: the second sees when the first went out
                 now = time.monotonic()
@@ -231,9 +244,9 @@ def make(settings, service: str = ""):
                 if chooser.first and not chooser.test and rest > 0:
                     raise _NotYet(rest)      # a test, or another translator, was faster
                 chooser.first, chooser.sent_at, settings.went_out[service] = False, now, now
-        return watched(module.POST, *args, **kwargs)
+        return watched(who, module.POST, *args, **kwargs)
 
-    def in_turn(send):
+    def in_turn(who: int, send):
         """After the wait everything is looked at again: the area, service, confirmation, key, "Stop" (that also ends the
         wait)."""
         def call(*args, **kwargs):
@@ -241,23 +254,27 @@ def make(settings, service: str = ""):
                 try:
                     return send(*args, **kwargs)
                 except _NotYet as e:
+                    chooser = asker[who]
                     chooser.stopped.wait(e.rest)
                     if settings["region"] is not chooser.pictured:       # marked again (``Engine.new_area``): not this picture
                         raise TranslateError("changed") from None
         return call
-    get, post = (_only_while_kept(settings, service, send)       # before the key is read
-                 for send in (module.GET, noted))
-    post = in_turn(_only_while_confirmed(settings, service, _only_while_chosen(settings, service, post)))
+
+    def kept(send):
+        return _only_while_kept(settings, service, send)
+    get, posts = kept(module.GET), [                             # before the key is read
+        in_turn(who, _only_while_confirmed(settings, service, _only_while_chosen(
+            settings, service, kept(functools.partial(noted, who))))) for who in (0, 1)]
     if service in CONFIRMED_AS:
         get = _only_while_confirmed(settings, service, get)
     key = settings.api_key(service)
     if not key:
         raise TranslateError("key")
-    chooser = models.Chooser(model, lambda m: module.Translator(key, m, target, post=post, replies=replies),
-                             lambda: module.available(key, get), module.rank, module.offline, module.STAND_IN,
-                             none_left=getattr(module, "NONE_LEFT", "model"))
-    chooser.area = lambda: settings["region"]
-    return chooser
+
+    def build(who: int):
+        return lambda m: module.Translator(key, m, target, post=posts[who])
+    return complete(models.Chooser(model, build(0), lambda: module.available(key, get), module.rank, module.offline,
+                                   module.STAND_IN, none_left=getattr(module, "NONE_LEFT", "model")), build)
 
 
 def _make_for_test(settings, service: str):

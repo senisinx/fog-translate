@@ -1,7 +1,8 @@
 """The loop without Qt: look at the region, ask Claude when something new has settled, keep what to show.
 
 Rules: look only while nothing lies over the region (then it shows the game, not another program); at most
-one request at a time, at least ``min_gap_s`` apart, at most ``daily_cap`` a day.
+one picture at a time, at least ``min_gap_s`` apart, at most ``daily_cap`` requests a day – the one for suggested answers
+(FTR-0035, beside the next picture where the service allows it) counts like every other.
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from datetime import datetime
 from . import field, geometry
 from .change import MIN_TEXT_PX, ChangeGate, differs, first_new_row, scroll_shift
 from .lines import ChatLine, Transcript, same_words
-from .translate import Result, TranslateError
+from .translate import REPLIES_FOR, Result, ToAnswer, TranslateError
 
 log = logging.getLogger(__name__)
 KEEP_SHOWN = 6
@@ -67,6 +68,9 @@ class Engine:
         self.now = now
         self.gate = ChangeGate()
         self.transcript = Transcript()
+        self._unanswered: list[str] = []       # keys of messages just read that get suggested answers with the next request
+        self._answers_at = -1e9                # when that last went out …
+        self._no_answers_before = -1e9         # … and not again before this, after one that failed
         self._copied: list[str] = []           # suggested answers the user copied (in memory only)
         self.shown: dict[str, float] = {}      # key of a message on screen → when it (last) changed
         self.status = "idle"         # idle | no_region | no_game | background | covered | watching | asking | cap | error
@@ -146,6 +150,7 @@ class Engine:
         ``read_background`` must be on as well. ``stopped``: the look thread was, so it changes nothing any more."""
         if stopped():
             return
+        self._try_answers()
         held, self._held = self._held, None      # a look that does not get as far as ``_read`` ends the steady time
         if self.settings["region"] is None:
             self.status = "no_region"
@@ -490,6 +495,7 @@ class Engine:
             self.error = ""
             if self.status == "error":
                 self.status = "watching"
+        self._unanswered = []
         self.transcript.clear()
         self.shown.clear()
 
@@ -517,8 +523,8 @@ class Engine:
         return True
 
     def current(self, outcome) -> bool:
-        """Whether this answer comes from the worker in use (``Worker`` puts itself on it)."""
-        return getattr(outcome, "worker", self.worker) is self.worker
+        """Whether this answer comes from the worker in use (``Worker`` puts itself on it), or from its one for suggestions."""
+        return getattr(outcome, "worker", self.worker) in (self.worker, getattr(self.worker, "answers", None))
 
     @_locked
     def starting(self, worker):
@@ -542,6 +548,7 @@ class Engine:
             self._not_before = max(self._not_before, self._blocked)
         self._waits = self._stale = False
         self._held = None
+        self._unanswered, self._no_answers_before = [], -1e9
         self.status, self.error = "starting", ""
 
     @_locked
@@ -586,11 +593,72 @@ class Engine:
         """``hurry``: a pause after an empty answer does not count, one after an error or a reached limit does."""
         if self.asks_another_service():
             return False                     # the user has just chosen another one: nothing more to the one before
-        gap = SERVICE_GAP_S.get(self._service, 0.0)
-        soon = t - self._last_request < max(float(self.settings["min_gap_s"]), gap) or t - self._sent_at < gap
-        soon = soon or (gap > 0 and self._service in self._places.values())      # a test of it is out: when is not known yet
+        soon = t - self._last_request < float(self.settings["min_gap_s"]) or self._too_close(t)
         paused = t < self._blocked or (t < self._not_before and not (hurry and self._empty_at is not None))
         return not (self._waits or self.worker.busy or soon or paused)
+
+    def _too_close(self, t: float) -> bool:
+        """``SERVICE_GAP_S``: the service was asked just now, by whatever part of the program."""
+        gap = SERVICE_GAP_S.get(self._service, 0.0)
+        if not gap:
+            return False
+        last = max(self._last_request, self._answers_at, self._sent_at)
+        return t - last < gap or self._service in self._places.values()     # a test of it is out: when is not known yet
+
+    def _room(self) -> bool:
+        """Whether another request stays below the daily limit."""
+        day = self.now().strftime("%Y-%m-%d")
+        return self.settings.requests_today(day) + self.open_requests() < int(self.settings["daily_cap"])
+
+    def _ask_answers(self, lines):
+        """These messages were just read: the newest of them that others wrote get suggested answers."""
+        if getattr(self.worker, "answers", None) is None:
+            return
+        new = {*self._unanswered, *(ln.key() for ln in lines)}
+        newest = [ln for ln in self.transcript.entries if ln.translate and ln.sender][-REPLIES_FOR:]
+        self._unanswered = [ln.key() for ln in newest if ln.key() in new and not ln.replies and not self._own(ln)]
+        self._try_answers()
+
+    def _try_answers(self):
+        """Send the request for suggested answers. The translation goes first: with a service that wants a distance
+        between two requests, what waits for it is sent before."""
+        if not self._unanswered or self.asks_another_service():
+            return
+        worker, t = getattr(self.worker, "answers", None), self.clock()
+        first = self._service in SERVICE_GAP_S and (self._waits or self._pending is not None)
+        paused = t < max(self._blocked, self._no_answers_before) or (t < self._not_before and self._empty_at is None)
+        if worker is None or worker.busy or first or paused or self._too_close(t):
+            return
+        keys, self._unanswered = self._unanswered, []
+        lines = tuple(ln for ln in self.transcript.entries if ln.key() in keys)
+        if not lines or not self._room():
+            return                           # at the daily limit there are none, and nothing else changes
+        if worker.submit(ToAnswer(lines)):
+            self._open += 1
+            self._asked_by.append(worker)
+            self._answers_at = t
+            worker.asks = self._service
+
+    @_locked
+    def replied(self, outcome) -> bool:
+        """A finished request for suggested answers (in the Qt thread). True when messages got some. Nothing that went wrong
+        with it is said or holds up the translation – but a limit, which is the service's. Each message is asked about once."""
+        self._count(outcome)
+        current, failed = self.current(outcome), isinstance(outcome, TranslateError)
+        if failed and current:
+            self._no_answers_before = self.clock() + ERROR_WAIT_S
+        if failed and (not current or outcome.kind in ("quota", "credit")):
+            self._pause(getattr(getattr(outcome, "worker", None), "asks", self._service), outcome)
+        if failed or not current:
+            return False
+        found = {ln.key(): ln.replies for ln in outcome.lines if ln.replies and not self._own(ln)}
+        changed = False
+        for i, ln in enumerate(self.transcript.entries):
+            if ln.key() in found:            # a better reading since then is another message: it gets its own
+                self.transcript.entries[i] = replace(ln, replies=found[ln.key()])
+                self.shown[ln.key()] = self.clock()
+                changed = True
+        return changed
 
     def _try_send(self):
         if self._pending is None:
@@ -637,27 +705,15 @@ class Engine:
         worker before does nothing else (but a limit holds for its service, ``_pause``), and one about the area before only
         makes the program wait after an error."""
         n = self.now()
-        worker = getattr(outcome, "worker", self.worker)
-        early = self._counted > 0 and worker not in self._asked_by       # this very request was counted before (``count_open``)
-        if early:
-            self._counted -= 1
-        else:
-            self._open = max(0, self._open - 1)
-            if worker in self._asked_by:
-                self._asked_by.remove(worker)
-        self._sent_at = max(self._sent_at, getattr(getattr(outcome, "worker", None), "sent_at", -1e9))
         current, stale = self.current(outcome), self._stale
         if current:                          # before anything that may fail: the next request waits for this
             self._waits = self._stale = False
-        failed = isinstance(outcome, TranslateError)
-        billed = not failed or outcome.kind in BILLED_ERRORS
-        if (billed or outcome.unanswered) and not early:
-            self.settings.count_request(n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), outcome.cost_usd)
+        failed, billed = isinstance(outcome, TranslateError), self._count(outcome)
         self.last_counts = {}
         if current and billed:
             self._silent = 0
         if not current:
-            self._pause(getattr(worker, "asks", self._service), outcome)
+            self._pause(getattr(outcome.worker, "asks", self._service), outcome)
             return False
         if stale and billed:
             self.status, self.error = "watching", ""
@@ -692,8 +748,7 @@ class Engine:
             # costs – wait longer each time until an answer reads something
             self._nothing_read(asked, n)
         added, replaced = self.transcript.add([
-            replace(ln, at=n.strftime("%H:%M"), replies=() if ln.replies and self._own(ln) else ln.replies)
-            for ln in outcome.lines])
+            replace(ln, at=n.strftime("%H:%M")) for ln in outcome.lines])
         self.last_counts = {"read": len(outcome.lines), "foreign": sum(1 for ln in outcome.lines if ln.translate),
                             "new": len(added), "replaced": len(replaced),
                             "seconds": round(float(getattr(outcome, "seconds", 0.0)), 2)}
@@ -704,7 +759,25 @@ class Engine:
             self.shown[line.key()] = t
         for line in added:
             self.shown[line.key()] = t
+        self._ask_answers([*added, *replaced.values()])
         return bool(added or replaced)
+
+    def _count(self, outcome) -> bool:
+        """Count a finished request once, with its cost. True when the service answered, and so charged for it."""
+        worker = getattr(outcome, "worker", self.worker)
+        early = self._counted > 0 and worker not in self._asked_by       # this very request was counted before (``count_open``)
+        if early:
+            self._counted -= 1
+        else:
+            self._open = max(0, self._open - 1)
+            if worker in self._asked_by:
+                self._asked_by.remove(worker)
+        self._sent_at = max(self._sent_at, getattr(worker, "sent_at", -1e9))
+        billed = not isinstance(outcome, TranslateError) or outcome.kind in BILLED_ERRORS
+        if (billed or outcome.unanswered) and not early:
+            n = self.now()
+            self.settings.count_request(n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), outcome.cost_usd)
+        return billed
 
     def _nothing_read(self, asked, n):
         """A charged answer without a message: wait, longer each time in a row, and show the service the same text only

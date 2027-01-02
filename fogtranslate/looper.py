@@ -65,7 +65,11 @@ class Looper(threading.Thread):
             translator.stopped = self.stop_event         # from "Stop" on it sends no picture any more, also none under way
         if self.stop_event.is_set():
             return
-        if not self.engine.install(Worker(translator, lambda outcome: self.post(("answer", outcome))), self.stop_event):
+        worker = Worker(translator, lambda outcome: self.post(("answer", outcome)))
+        answerer = getattr(translator, "answerer", None)
+        if answerer is not None:
+            worker.answers = Worker(answerer, lambda outcome: self.post(("replies", outcome)))
+        if not self.engine.install(worker, self.stop_event):
             return
         log.info("Übersetzer bereit nach %.1f s", time.monotonic() - t0)
         self.post(("started", self))

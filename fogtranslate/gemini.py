@@ -9,13 +9,12 @@ refuses the field, the translation stops (error "store").
 """
 from __future__ import annotations
 
-import base64
 import re
 import time
 
 from . import http
 from .i18n import N_
-from .translate import Result, TranslateError, answer_lines, answered, instruction, png_bytes, schema, system
+from .translate import Ask, Result, TranslateError, answered, ask
 
 NAME = "gemini"
 HOST = "https://generativelanguage.googleapis.com"
@@ -115,13 +114,12 @@ def _openapi(schema):
 
 class Translator:
     def __init__(self, api_key: str, model: str = DEFAULT_MODEL, target: str = "de", post=http.request,
-                 sleep=time.sleep, replies: bool = False):
+                 sleep=time.sleep):
         if not api_key:
             raise TranslateError("key")
         self._key = api_key
         self.model = model if valid_model(model) else DEFAULT_MODEL
         self.target = target
-        self.replies = replies               # also ask for suggested answers
         self._post = post
         self._sleep = sleep
         self.timeout = TIMEOUT_PRO_S if "-pro" in self.model else TIMEOUT_S
@@ -130,31 +128,31 @@ class Translator:
         self._think_less = "-flash" in self.model and "-lite" not in self.model
         self._json_schema = True          # newer field; falls back once to responseSchema if refused
 
-    def _body(self, picture: str) -> dict:
+    def _body(self, asked: Ask) -> dict:
         config = {"responseMimeType": "application/json"}
         if self._think_less:
             config["thinkingConfig"] = {"thinkingLevel": "low"}
         if self._json_schema:
-            config["responseJsonSchema"] = schema(self.replies)
+            config["responseJsonSchema"] = asked.schema
         else:
-            config["responseSchema"] = _openapi(schema(self.replies))
+            config["responseSchema"] = _openapi(asked.schema)
+        parts = [{"text": asked.text}]
+        if asked.picture:
+            parts.insert(0, {"inlineData": {"mimeType": "image/png", "data": asked.picture}})
         return {
-            "systemInstruction": {"parts": [{"text": system(self.replies)}]},
-            "contents": [{"role": "user", "parts": [
-                {"inlineData": {"mimeType": "image/png", "data": picture}},
-                {"text": instruction(self.target)},
-            ]}],
+            "systemInstruction": {"parts": [{"text": asked.system}]},
+            "contents": [{"role": "user", "parts": parts}],
             "generationConfig": config,
             "store": False,
         }
 
-    def request(self, img) -> Result:
-        picture = base64.standard_b64encode(png_bytes(img)).decode("ascii")
+    def request(self, what) -> Result:
+        asked = ask(what, self.target)
         url = HOST + "/v1beta/models/" + self.model + ":generateContent"
         retried = not self.retry
         while True:
             try:
-                status, data = self._post("POST", url, {"x-goog-api-key": self._key}, self._body(picture),
+                status, data = self._post("POST", url, {"x-goog-api-key": self._key}, self._body(asked),
                                           self.timeout)
             except http.Unread as e:
                 raise TranslateError("answer", str(e)) from None
@@ -189,7 +187,7 @@ class Translator:
                 raise TranslateError("refused")
             parts = (cand.get("content") or {}).get("parts") or []
             text = "".join(p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought"))
-            return Result(answer_lines(text, self.replies), cost_usd(self.model, data.get("usageMetadata")))
+            return Result(asked.read(text), cost_usd(self.model, data.get("usageMetadata")))
 
 
 def _message(data: dict) -> str:

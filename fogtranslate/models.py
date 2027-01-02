@@ -56,6 +56,7 @@ class Chooser:
         self.stopped = threading.Event()                     # set: no picture goes out any more (``Looper``: "Stop")
         self.area = lambda: None                             # the chat area the pictures are of (``services.make``)
         self.unanswered = False                              # no answer came to a picture of this request (``services.make``)
+        self.answerer: Answerer | None = None                # for the suggested answers, None while they are off
 
     def _candidates(self) -> list[tuple[str, str]]:
         try:
@@ -148,3 +149,31 @@ class Chooser:
             log.info("Model in use: %s (setting: %s)", model, self.wanted)
         self.model, self._inner = model, translator
         self.replaced = self.wanted if not is_open(self.wanted) and model != self.wanted else ""
+
+
+class Answerer:
+    """The request for suggested answers (``translate.ToAnswer``): to the model the translation has just used and to no
+    other – it never looks for one, so what goes wrong here changes nothing for the translation."""
+    test = False
+
+    def __init__(self, chooser: Chooser, build):
+        self._chooser, self._build = chooser, build
+        self.unanswered, self.first = False, True
+        self.sent_at = -1e9
+        self.pictured = None
+
+    @property
+    def stopped(self) -> threading.Event:
+        return self._chooser.stopped
+
+    def request(self, what) -> Result:
+        self.unanswered, self.first = False, True
+        self.pictured = self._chooser.area()
+        if not self._chooser.model:
+            raise TranslateError("changed")                  # nothing was translated yet: not sent, so not counted
+        translator = self._build(self._chooser.model)
+        try:
+            return translator.request(what)
+        except TranslateError as e:
+            e.unanswered = self.unanswered
+            raise

@@ -6,15 +6,13 @@ the API – it needs its own key and credit.
 """
 from __future__ import annotations
 
-import base64
 import re
 import time
 from datetime import date
 
 from . import http
 from .i18n import N_
-from .translate import (MORE_TOKENS, Result, TranslateError, answer_lines, answered, instruction, png_bytes, schema,
-                        system)
+from .translate import Ask, Result, TranslateError, answered, ask
 
 NAME = "openai"
 HOST = "https://api.openai.com"
@@ -95,33 +93,32 @@ class Translator:
     """``post`` (like ``http.request``) and ``sleep`` are injectable for tests."""
 
     def __init__(self, api_key: str, model: str = OFFLINE["luna"], target: str = "de", post=http.request,
-                 sleep=time.sleep, replies: bool = False):
+                 sleep=time.sleep):
         if not api_key:
             raise TranslateError("key")
         self._key = api_key
         self.model = model if valid_model(model) else OFFLINE["luna"]
         self.target = target
-        self.replies = replies               # also ask for suggested answers
         self._post = post
         self._sleep = sleep
 
-    def body(self, picture: str) -> dict:
+    def body(self, asked: Ask) -> dict:
+        content = [{"type": "input_text", "text": asked.text}]
+        if asked.picture:
+            content.insert(0, {"type": "input_image", "image_url": "data:image/png;base64," + asked.picture, "detail": "auto"})
         return {
             "model": self.model,
-            "instructions": system(self.replies),
-            "input": [{"role": "user", "content": [
-                {"type": "input_image", "image_url": "data:image/png;base64," + picture, "detail": "auto"},
-                {"type": "input_text", "text": instruction(self.target)},
-            ]}],
-            "text": {"format": {"type": "json_schema", "name": "chat_lines", "strict": True,
-                                "schema": schema(self.replies)}},
+            "instructions": asked.system,
+            "input": [{"role": "user", "content": content}],
+            "text": {"format": {"type": "json_schema", "name": "chat_lines", "strict": True, "schema": asked.schema}},
             "reasoning": {"effort": "low"},                 # the lowest that every line takes
-            "max_output_tokens": MAX_TOKENS + (MORE_TOKENS if self.replies else 0),
+            "max_output_tokens": MAX_TOKENS,
             "store": False,
         }
 
-    def request(self, img) -> Result:
-        body = self.body(base64.standard_b64encode(png_bytes(img)).decode("ascii"))
+    def request(self, what) -> Result:
+        asked = ask(what, self.target)
+        body = self.body(asked)
         for attempt in range(2):
             try:
                 status, data = self._post("POST", URL, {"Authorization": "Bearer " + self._key}, body, TIMEOUT_S)
@@ -146,7 +143,7 @@ class Translator:
                     or (isinstance(why, dict) and why.get("reason") == "content_filter")):
                 raise TranslateError("refused")
             text = "".join(str(p.get("text", "")) for p in parts if p.get("type") == "output_text")
-            return Result(answer_lines(text, self.replies), cost_usd(self.model, data.get("usage")))
+            return Result(asked.read(text), cost_usd(self.model, data.get("usage")))
 
 
 def _error(status: int, data: dict) -> TranslateError:

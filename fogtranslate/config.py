@@ -47,7 +47,7 @@ DEFAULTS = {
     "daily_cap": 300,                # requests per day at most
     "show_s": 25.0,                  # how long new translations stay on screen
     "show_all": False,               # also show lines already in the target language
-    "suggest_replies": False,        # ask for suggested answers, too: every answer is longer, so it costs more
+    "suggest_replies": False,        # ask for suggested answers, too: a second request, so it costs more
     "hide_in_captures": False,       # True: the overlay is left out of screenshots/recordings (Windows)
     "read_background": True,         # also read with DBD behind another window – only if nothing covers the chat
     "auto_start": True,              # start watching when the program opens (area marked, notice confirmed, key there)

@@ -230,7 +230,7 @@ T = {
         "Fog Translate は別の場所ですでに起動しており、この設定を使用しています。先にそちらを終了してから、もう一度起動してください。",
     "An update of Fog Translate is not complete. Please start the program with start.bat in its folder.": "Fog Translate の更新が完了していません。プログラムのフォルダーにある start.bat から起動してください。",
     "Suggest answers": "返信を提案する",
-    "Three short answers in their language to the newest messages, each with its meaning. A request to Claude, Gemini or ChatGPT then costs about 1.5 to 2 times as much (estimated), and the translation takes longer. The program only copies an answer, you paste and send it yourself.": "最新のメッセージに対して、相手の言語で短い返信を 3 つ、意味を添えて提案します。Claude、Gemini、ChatGPT へのリクエスト 1 回の費用は約 1.5〜2 倍になり(概算)、翻訳にも時間がかかります。プログラムは返信をコピーするだけです。貼り付けと送信はご自分で行ってください。",
+    "Three short answers in their language to the newest messages, each with its meaning. They come shortly after the translation, with a second request to the same service: it gets the text of up to three messages once more, without the senders' names. It counts toward the daily limit; with Claude, Gemini or ChatGPT a new message then costs about 2 to 2.5 times as much (estimated). The program only copies an answer, you paste and send it yourself.": "最新のメッセージに対して、相手の言語で短い返信を 3 つ、意味を添えて提案します。返信は翻訳の少し後に、同じサービスへの 2 回目のリクエストで届きます。最大 3 件のメッセージの本文がもう一度送られますが、送信者の名前は含まれません。このリクエストも 1 日の上限に数えられ、Claude、Gemini、ChatGPT では新しいメッセージの費用が約 2〜2.5 倍になります(概算)。プログラムは返信をコピーするだけです。貼り付けと送信はご自分で行ってください。",
     "None (copy with a click)": "なし(クリックでコピー)",
     "Keys that copy an answer:": "返信をコピーするキー:",
     "Copied – paste the answer into the chat yourself.": "コピーしました – 返信はご自分でチャットに貼り付けてください。",
