@@ -172,7 +172,7 @@ release. An urgent repair may go there directly. Only a folder on `main` is upda
   language. An answer you copied and sent gets none itself. Without enough room above and below the chat, older
   translations are left out so that the chat stays free, and if that is not enough, the answers, too. The translation does not wait for the answers: a
   second request to the same service fetches them, with the text of the messages only, without the senders' names. It counts toward the daily limit, and together a new
-  message costs about 2 to 2.5 times as much (estimated). With Gemini the answers follow a few seconds later because of the distance between two requests, and messages to translate go first. Small Ollama models do not always give usable answers; the translation
+  message costs about 1.5 to 2.5 times as much (estimated). With Gemini the answers follow a few seconds later because of the distance between two requests, and messages to translate go first. Small Ollama models do not always give usable answers; the translation
   stays all the same. Read the meaning before you send something: an AI writes these answers.
 - **Only with the chat:** translations are on screen only while the marked area shows the chat. When it goes away
   (match, a menu without chat, another window over it, DBD minimised) they are gone after about a second and come

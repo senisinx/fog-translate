@@ -432,7 +432,7 @@ class MainWindow(UpdateFlow, QWidget):
         col.addWidget(label(tr("Three short answers in their language to the newest messages, each with its meaning. They come "
                                "shortly after the translation, with a second request to the same service: it gets the text of "
                                "up to three messages once more, without the senders' names. It counts toward the daily limit; "
-                               "with Claude, Gemini or ChatGPT a new message then costs about 2 to 2.5 times as much "
+                               "with Claude, Gemini or ChatGPT a new message then costs about 1.5 to 2.5 times as much "
                                "(estimated). The program only copies an answer, you paste and send it yourself."),
                             "muted", wrap=True))
         self.reply_held = Combo()
