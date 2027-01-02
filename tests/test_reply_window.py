@@ -81,7 +81,8 @@ def chat(win, keys, board, monkeypatch):
     win.running = True
 
     def says(*lines):
-        win.engine.answer(Result(list(lines), 0.0))
+        win.engine.answer(Result([replace(ln, replies=()) for ln in lines], 0.0))
+        win.engine.replied(Result(list(lines), 0.0))               # the suggestions come with a request of their own
         win._refresh_overlay()
     yield SimpleNamespace(win=win, keys=keys, board=board, says=says, clock=clock, overlay=win.overlay)
     win.running = False

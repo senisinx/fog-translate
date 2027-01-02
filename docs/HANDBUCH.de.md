@@ -182,10 +182,11 @@ Ordner auf `main`.
   kopiert eine davon; das Spiel bleibt dabei vorn. Einfügen (Strg+V) und senden musst du sie selbst, das Programm tippt nie etwas ins Spiel. Die Tasten
   gehören Fog Translate nur, solange Antworten zu sehen sind. Unter „Optionen“ lassen sie sich auf Strg+Alt ändern (dann schreibt AltGr+1, 2 und 3 so lange nichts, etwa kein @ oder #) oder
   abschalten; belegt ein anderes Programm sie, fehlt der Hinweis auf die Tasten über den Antworten. Auf „Übersetzungen“ stehen die Antworten auch bei
-  älteren Nachrichten, mit **Kopieren**. Vorschläge bekommen nur die drei neuesten fremden Nachrichten einer Anfrage, nie Systemzeilen, „gg“ oder deine
+  älteren Nachrichten, mit **Kopieren**. Vorschläge bekommen nur die drei neuesten fremden Nachrichten, nie Systemzeilen, „gg“ oder deine
   eigene Sprache. Eine Antwort, die du kopiert und abgeschickt hast, bekommt selbst keine. Fehlt der Platz über und unter dem
-  Chat, fallen ältere Übersetzungen weg, damit der Chat frei bleibt, und wenn das nicht reicht, auch die Antworten. Der Dienst schreibt dafür mehr: Eine Anfrage kostet
-  etwa 1,5- bis 2-mal so viel (geschätzt) und dauert länger. Kleine Ollama-Modelle liefern nicht immer brauchbare Antworten; die
+  Chat, fallen ältere Übersetzungen weg, damit der Chat frei bleibt, und wenn das nicht reicht, auch die Antworten. Die Übersetzung wartet nicht auf die Antworten: Diese
+  holt eine zweite Anfrage an denselben Dienst, nur mit dem Text der Nachrichten, ohne die Namen der Absender. Sie zählt zum Tageslimit, zusammen kostet
+  eine neue Nachricht etwa 1,5- bis 2,5-mal so viel (geschätzt). Bei Gemini folgen die Antworten wegen des Abstands zwischen zwei Anfragen einige Sekunden später, und sind Nachrichten zum Übersetzen da, gehen diese vor. Kleine Ollama-Modelle liefern nicht immer brauchbare Antworten; die
   Übersetzung bleibt trotzdem. Lies die Bedeutung, bevor du etwas abschickst: Die Antworten schreibt eine KI.
 - **Nur mit Chat:** Die Übersetzungen stehen nur da, solange im markierten Bereich der Chat zu sehen ist. Verschwindet
   er (Match, Menü ohne Chat, anderes Fenster darüber, DBD minimiert), sind sie nach etwa einer Sekunde weg und

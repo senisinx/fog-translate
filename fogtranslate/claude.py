@@ -7,15 +7,13 @@ goes only in the ``Authorization`` header, as the SDK sent it.
 """
 from __future__ import annotations
 
-import base64
 import random
 import re
 import time
 
 from . import http
 from .i18n import N_
-from .translate import (MAX_TOKENS_DEFAULT, MORE_TOKENS, Result, TranslateError, answer_lines, answered, instruction,
-                        png_bytes, schema, system)
+from .translate import MAX_TOKENS_DEFAULT, Ask, Result, TranslateError, answered, ask
 
 NAME = "claude"
 HOST = "https://api.anthropic.com"
@@ -115,27 +113,25 @@ def cost_usd(model: str, usage) -> float:
 class Translator:
     """``post`` (like ``http.exchange``) and ``sleep`` are injectable for tests."""
 
-    def __init__(self, api_key: str, model: str = OFFLINE["haiku"], target: str = "de", post=None, sleep=time.sleep,
-                 replies: bool = False):
+    def __init__(self, api_key: str, model: str = OFFLINE["haiku"], target: str = "de", post=None, sleep=time.sleep):
         if not api_key:
             raise TranslateError("key")
         self._key = api_key
         self.model = model if valid_model(model) else OFFLINE["haiku"]
         self.target = target
-        self.replies = replies               # also ask for suggested answers
         self._post = post or http.exchange
         self._sleep = sleep
 
-    def body(self, picture: str) -> dict:
+    def body(self, asked: Ask) -> dict:
+        content = [{"type": "text", "text": asked.text}]
+        if asked.picture:
+            content.insert(0, {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": asked.picture}})
         body = {
-            "max_tokens": MAX_TOKENS_DEFAULT + (MORE_TOKENS if self.replies else 0),
-            "messages": [{"role": "user", "content": [
-                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": picture}},
-                {"type": "text", "text": instruction(self.target)},
-            ]}],
+            "max_tokens": MAX_TOKENS_DEFAULT,
+            "messages": [{"role": "user", "content": content}],
             "model": self.model,
-            "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": schema(self.replies)}},
-            "system": [{"type": "text", "text": system(self.replies), "cache_control": {"type": "ephemeral"}}],
+            "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": asked.schema}},
+            "system": [{"type": "text", "text": asked.system, "cache_control": {"type": "ephemeral"}}],
         }
         if self.model in FALLBACK_MODELS:
             body["fallbacks"] = "default"
@@ -147,9 +143,9 @@ class Translator:
             headers["anthropic-beta"] = FALLBACK_BETA
         return headers
 
-    def request(self, img) -> Result:
-        picture = base64.standard_b64encode(png_bytes(img)).decode("ascii")
-        body, headers = self.body(picture), self.headers()
+    def request(self, what) -> Result:
+        asked = ask(what, self.target)
+        body, headers = self.body(asked), self.headers()
         for attempt in range(2):                     # one retry, like the SDK with max_retries=1
             try:
                 status, data, answer_headers = self._post("POST", URL, headers, body, TIMEOUT_S)
@@ -175,7 +171,7 @@ class Translator:
                 raise TranslateError("answer", "schema")
             content = data.get("content") if isinstance(data.get("content"), list) else []
             text = next((b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"), "")
-            return Result(answer_lines(text if isinstance(text, str) else "", self.replies), cost_usd(self.model, data.get("usage")))
+            return Result(asked.read(text if isinstance(text, str) else ""), cost_usd(self.model, data.get("usage")))
 
 
 def _should_retry(status: int, headers: dict) -> bool:

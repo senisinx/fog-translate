@@ -429,9 +429,11 @@ class MainWindow(UpdateFlow, QWidget):
                                       bool(s["hide_in_captures"]), self._settings_changed)
         self.suggest = self._switch(col, tr("Suggest answers"), bool(s["suggest_replies"]), self._settings_changed)
         col.addSpacing(px(8))
-        col.addWidget(label(tr("Three short answers in their language to the newest messages, each with its meaning. A request "
-                               "to Claude, Gemini or ChatGPT then costs about 1.5 to 2 times as much (estimated), and the "
-                               "translation takes longer. The program only copies an answer, you paste and send it yourself."),
+        col.addWidget(label(tr("Three short answers in their language to the newest messages, each with its meaning. They come "
+                               "shortly after the translation, with a second request to the same service: it gets the text of "
+                               "up to three messages once more, without the senders' names. It counts toward the daily limit; "
+                               "with Claude, Gemini or ChatGPT a new message then costs about 1.5 to 2.5 times as much "
+                               "(estimated). The program only copies an answer, you paste and send it yourself."),
                             "muted", wrap=True))
         self.reply_held = Combo()
         for held in dict.fromkeys((*hotkey.REPLY_KEYS[:-1], s["reply_keys"], "")):
@@ -1260,6 +1262,17 @@ class MainWindow(UpdateFlow, QWidget):
                     if value.kind in ("dearer", "store") and self.running and self.engine.current(value):
                         self._stop_and_warn(value.kind)
                 self.settings.save()
+            elif kind == "replies":
+                if self.engine.replied(value):
+                    self._render_history()
+                if hasattr(value, "kind"):                 # as above: never text of the chat or the key
+                    log.info("Suggested answers: error %s (%s)", value.kind, value.detail or "-")
+                    if value.kind == "store" and self.running and self.engine.current(value):
+                        self._stop_and_warn(value.kind)
+                else:
+                    log.info("Suggested answers in %.2f s: for %d of %d messages", value.seconds,
+                             sum(bool(ln.replies) for ln in value.lines), len(value.lines))
+                self.settings.save()
         if self._update_note[0] and self._update_note[1] <= time.monotonic():
             self._update_note = ("", 0.0)
             self._update_button()                      # back to "Check for updates"
@@ -1378,6 +1391,8 @@ class MainWindow(UpdateFlow, QWidget):
                 break
             if kind == "answer":
                 self.engine.answer(value)
+            elif kind == "replies":
+                self.engine.replied(value)
             elif kind == "test":
                 self._tested(*value)
             else:

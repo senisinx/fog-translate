@@ -5,11 +5,10 @@ read pictures (a vision model such as qwen2.5vl or gemma3); the user pulls it wi
 """
 from __future__ import annotations
 
-import base64
 from typing import NamedTuple
 
 from . import http
-from .translate import Result, TranslateError, answer_lines, answered, instruction, png_bytes, schema, system
+from .translate import Result, TranslateError, answered, ask
 
 NAME = "ollama"
 HOST = "127.0.0.1"
@@ -134,23 +133,23 @@ STAND_IN: dict = {}              # a local model that is slow stays: loading ano
 
 class Translator:
     def __init__(self, model: str = DEFAULT_MODEL, target: str = "de", port: int = DEFAULT_PORT,
-                 post=http.request, replies: bool = False):
+                 post=http.request):
         self.model = model if valid_model(model) else DEFAULT_MODEL
         self.target = target
-        self.replies = replies               # also ask for suggested answers
         self.url = base_url(port) + "/api/chat"
         self._post = post
 
-    def request(self, img) -> Result:
-        picture = base64.standard_b64encode(png_bytes(img)).decode("ascii")
+    def request(self, what) -> Result:
+        asked = ask(what, self.target)
+        pictures = {"images": [asked.picture]} if asked.picture else {}
         body = {
             "model": self.model,
             "stream": False,
-            "format": schema(self.replies),
+            "format": asked.schema,
             "options": {"temperature": 0.2},
             "messages": [
-                {"role": "system", "content": system(self.replies)},
-                {"role": "user", "content": instruction(self.target), "images": [picture]},
+                {"role": "system", "content": asked.system},
+                {"role": "user", "content": asked.text, **pictures},
             ],
         }
         try:
@@ -165,4 +164,4 @@ class Translator:
             raise TranslateError("other", str(status))
         with answered():
             text = (data.get("message") or {}).get("content", "")
-            return Result(answer_lines(text, self.replies), 0.0)
+            return Result(asked.read(text), 0.0)
